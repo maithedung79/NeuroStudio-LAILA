@@ -264,10 +264,23 @@ Issue T2 là phân công hiện hành; roadmap T3–T5 trong tài liệu cũ s�
 
 auth/... trong bảng là src/neurostudio/auth/.... Xem issue để biết đầy đủ file test và tiêu chí.
 
-- Bắt đầu từ docs/API.md, mock/fake và test riêng. PR hợp đồng #6 mở trước 05/12 để merge sớm; các nhánh cập nhật chung, không chờ implementation thật của nhau.
-- Nộp PR trước 09/12; review/bàn giao 10/12. Ghép module thật vào app chính được lên lịch riêng.
+- Bắt đầu từ docs/API.md, mock/fake và test riêng. Có thể mở draft PR hợp đồng #6 sớm khi thuận tiện; đây không phải hạn nộp bắt buộc. Các nhánh dùng đặc tả đã có, không yêu cầu người khác hoàn thành trước hạn để mình bắt đầu làm.
+- T2 nộp PR chậm nhất **23:59 ngày 10/12/2026**, giờ Việt Nam. Review/tích hợp bắt đầu **từ 11/12/2026**, sau hạn nộp; không bớt ngày làm của cộng tác viên để dành ngày review.
 - Không tự sửa api.py, storage.py, main.tsx, CSS/i18n chung, tests/conftest.py, package/lockfile hoặc CI trong các PR T2.
 - Đề nghị đổi giao diện trong issue; người sở hữu hợp đồng cập nhật một lần để mọi nhánh đồng bộ. Không tự viết thay chức năng người khác để test.
+
+### Hạn nộp đủ 7 ngày từ T2 trở đi
+
+Tuần làm việc tính từ thứ Sáu đến hết thứ Năm. Hạn cuối là 23:59 ngày cuối tuần, giờ Việt Nam (UTC+7), áp dụng cho nội dung và dự án. Tuần 1 đã qua giữ nguyên dữ liệu và thời hạn cũ.
+
+| Tuần | Thời gian làm việc (đủ 7 ngày) | Hạn cuối | Review/tích hợp bắt đầu |
+| --- | --- | --- | --- |
+| T2 | 04–10/12/2026 | 23:59 ngày 10/12/2026 | Từ 11/12/2026 |
+| T3 | 11–17/12/2026 | 23:59 ngày 17/12/2026 | Từ 18/12/2026 |
+| T4 | 18–24/12/2026 | 23:59 ngày 24/12/2026 | Từ 25/12/2026 |
+| T5 | 25–31/12/2026 | 23:59 ngày 31/12/2026 | Từ 01/01/2027 |
+
+Các mốc trao đổi hoặc draft giữa tuần là khuyến khích, không phải hạn hoàn thành sớm. Việc phụ thuộc module thật được ghép sau hạn nộp; trong tuần dùng hợp đồng và fake để làm song song. Mốc bắt đầu review không phải cam kết hoàn tất review/merge trong cùng ngày.
 
 ## 8. Checklist xin review
 
