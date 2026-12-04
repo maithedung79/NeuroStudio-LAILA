@@ -11,7 +11,7 @@
 - Chỉ sửa file được giao. Nếu cần sửa file chung hoặc file của người khác, thống nhất trong issue/PR và chỉ định một người thực hiện.
 - Không commit mật khẩu, token, .env, database đang sử dụng, dữ liệu riêng, log, môi trường ảo, node_modules hoặc file tạm.
 - Không tự đổi hợp đồng API, thêm thư viện, sửa lockfile, CI hay cấu hình bảo mật ngoài phạm vi.
-- Không tự approval hoặc tự merge PR của mình. CI xanh chưa thay thế review.
+- Không tự approval PR của mình. Cộng tác viên chỉ push lên branch công việc và mở PR; chỉ @maithedung79 được chốt merge vào main qua PR sau kiểm tra/review. CI xanh chưa thay thế review.
 - Cài đặt và lệnh chạy: [SETUP.md](SETUP.md). Hợp đồng module: [API.md](API.md).
 
 ## 2. Tên branch
@@ -164,7 +164,7 @@ Dán link PR vào đúng dòng của mình, cột Pull Request trong tab DỰ Á
 
 - Bắt buộc xanh hai check build (ubuntu-latest) và build (windows-latest).
 - PR cần ít nhất một approval, review CODEOWNER và xử lý hết conversation theo cấu hình repo.
-- CODEOWNER hiện tại là @maithedung79. Tác giả không thể tự approval; nếu CODEOWNER là tác giả, nhờ người có quyền review và phối hợp quản trị viên theo chính sách repo. Không tự tắt bảo vệ để merge.
+- CODEOWNER hiện tại là @maithedung79. Tác giả không thể tự approval; PR do trưởng ban viết cần người khác có quyền Write review trước khi trưởng ban chốt theo bảo vệ hiện hành. Không tự tắt bảo vệ để merge.
 - CI đỏ: đọc log, sửa và push vào chính branch đó. Không tạo PR mới cho cùng việc.
 - Trả lời từng góp ý; khi đã xử lý thì ghi commit/kết quả kiểm tra. Commit mới có thể làm approval cũ mất hiệu lực, cần review lại.
 - Người review kiểm tra hành vi, hợp đồng, test và phạm vi; tránh góp ý mơ hồ hoặc chỉ bấm approve mà chưa đọc diff.
@@ -182,7 +182,9 @@ Nếu có conflict, xử lý theo mục 6. Sau khi gộp, chạy lại test/buil
 
 ### Bước 9 — Merge, bàn giao và đồng bộ máy
 
-Người có quyền merge chốt PR sau khi CI/review/conversation đạt yêu cầu. Ưu tiên Squash and merge nếu có; tên commit squash theo quy ước ở mục 3.
+Chỉ @maithedung79 chốt merge vào main sau khi CI/review/conversation đạt yêu cầu. Quy tắc main đang chặn cập nhật trực tiếp, xóa và force push; chỉ chủ repo được cập nhật qua PR. Cộng tác viên Write vẫn tạo/cập nhật branch công việc và mở PR bình thường. Quyền này áp dụng cho các branch không được bảo vệ, không phải cơ chế khóa từng branch theo tác giả.
+
+Ưu tiên Squash and merge nếu có; tên commit squash theo quy ước ở mục 3. Người khác review PR do trưởng ban viết; tác giả không tự approval.
 
 Khi PR đã merge trên GitHub, cập nhật trạng thái bàn giao và đồng bộ máy:
 
@@ -251,4 +253,4 @@ auth/... trong bảng là src/neurostudio/auth/.... Xem issue để biết đầ
 - [ ] Đọc diff, chạy kiểm tra phù hợp và báo kết quả thực tế.
 - [ ] PR có mô tả, Closes/Refs đúng ý nghĩa, ảnh/demo hoặc giới hạn nếu cần.
 - [ ] Link PR và trạng thái bàn giao trên hai sheet nhất quán.
-- [ ] CI xanh, đã xử lý góp ý, có người review và không tự merge PR của mình.
+- [ ] CI xanh, đã xử lý góp ý, có người khác review; chỉ chủ repo chốt merge vào main.
