@@ -16,18 +16,40 @@
 
 ## 2. Tên branch
 
-Mẫu: `<loại>/<số-issue>-<mô-tả-ngắn>`. Dùng chữ thường không dấu và dấu gạch ngang, không dùng khoảng trắng.
+Mẫu: `<loại>/<số-issue>-<người-làm>-<tính-năng>`.
+
+Ví dụ `feat/3-phuclam-auth-api` cho biết: thêm tính năng, issue #3, Phúc Lâm phụ trách, phần API xác thực.
+
+- **Loại:** dùng các loại trong bảng dưới.
+- **Issue:** ghi số, không có dấu #.
+- **Người làm:** dùng tên viết liền, không dấu, chữ thường và thống nhất theo bảng phân công T2. Nếu trùng tên, thống nhất thêm họ/tên đệm.
+- **Tính năng:** mô tả ngắn bằng tiếng Anh, ngăn cách các từ bằng dấu gạch ngang.
+- Không dùng khoảng trắng hoặc tên chung chung như `fix`, `test`, `new-branch`, `code-cua-minh`.
 
 | Loại | Mục đích | Ví dụ |
 | --- | --- | --- |
-| feat | Tính năng | `feat/3-auth-routes` |
-| fix | Sửa lỗi | `fix/5-token-expiry` |
-| test | Chỉ bổ sung/sửa kiểm thử | `test/6-auth-contracts` |
-| docs | Tài liệu | `docs/7-docker-worker-rfc` |
-| refactor | Đổi cấu trúc, giữ hành vi | `refactor/3-auth-errors` |
-| chore | Bảo trì đã thống nhất | `chore/16-client-test-command` |
+| feat | Tính năng | `feat/3-phuclam-auth-api` |
+| fix | Sửa lỗi | `fix/5-trungkien-token-expiry` |
+| test | Chỉ bổ sung/sửa kiểm thử | `test/6-vanphong-auth-contracts` |
+| docs | Tài liệu | `docs/7-chienthang-docker-worker-rfc` |
+| refactor | Đổi cấu trúc, giữ hành vi | `refactor/3-phuclam-auth-errors` |
+| chore | Bảo trì đã thống nhất | `chore/16-thedung-client-test-command` |
 
-Việc nhỏ chưa có issue có thể dùng tên như `docs/contributing-workflow`. Tránh tên chung chung: `fix`, `test`, `new-branch`, `code-cua-minh`.
+### Tên branch cho các đầu việc T2
+
+| Người phụ trách | Issue | Tên branch |
+| --- | --- | --- |
+| Võ Trần Phúc Lâm | #3 | `feat/3-phuclam-auth-api` |
+| Trần Anh Minh | #4 | `feat/4-anhminh-user-repository` |
+| Phạm Đình Trung Kiên | #5 | `feat/5-trungkien-auth-service` |
+| Lê Văn Phong | #6 | `test/6-vanphong-auth-contracts` |
+| Bùi Chiến Thắng | #7 | `docs/7-chienthang-docker-worker-rfc` |
+| Trần Tuấn Khang | #8 | `feat/8-tuankhang-auth-ui` |
+| Mai Thế Dũng | #16 | `feat/16-thedung-auth-client` |
+
+Việc nhỏ chưa có issue dùng `<loại>/<người-làm>-<tính-năng>`, ví dụ `docs/thedung-contributing-workflow`. Khi tạo branch cho một đầu việc có issue, dùng đủ cả bốn phần.
+
+Tên branch là quy ước quản lí, không tự giới hạn quyền GitHub theo người có tên trên branch. Branch đang có PR giữ nguyên tên để tránh gián đoạn; áp dụng mẫu mới khi tạo branch tiếp theo.
 
 ## 3. Commit message và comment review
 
@@ -66,7 +88,7 @@ Hướng dẫn này giả định origin là repo maithedung79/NeuroStudio-LAILA
 
 ## 5. Quy trình cho mỗi đầu việc
 
-Ví dụ dưới đây dùng issue #3 và branch feat/3-auth-routes. Thay bằng số issue, branch và file thật của mình.
+Ví dụ dưới đây dùng issue #3 và branch feat/3-phuclam-auth-api. Thay bằng số issue, branch và file thật của mình.
 
 ### Bước 1 — Đọc issue, kiểm tra việc đang làm
 
@@ -86,7 +108,7 @@ Khi cây làm việc đã sạch:
 ```bash
 git switch main
 git pull --ff-only origin main
-git switch -c feat/3-auth-routes
+git switch -c feat/3-phuclam-auth-api
 ```
 
 Nếu --ff-only thất bại do main local có commit riêng, dừng kiểm tra lịch sử; không reset hoặc force push.
@@ -126,7 +148,7 @@ Chỉ stage file thực tế thuộc đầu việc của mình. Tránh git add .
 ### Bước 5 — Push branch
 
 ```bash
-git push -u origin feat/3-auth-routes
+git push -u origin feat/3-phuclam-auth-api
 ```
 
 Các lần sau trên cùng branch dùng git push. Không push branch công việc vào main hoặc dùng --force khi gặp lỗi.
@@ -136,7 +158,7 @@ Các lần sau trên cùng branch dùng git push. Không push branch công việ
 Base là main, compare là branch công việc. Mở bằng GitHub hoặc CLI:
 
 ```bash
-gh pr create --repo maithedung79/NeuroStudio-LAILA --base main --head feat/3-auth-routes
+gh pr create --repo maithedung79/NeuroStudio-LAILA --base main --head feat/3-phuclam-auth-api
 ```
 
 Chưa xong thì mở Draft PR; chuyển Ready for review khi đã tự kiểm tra.
@@ -191,7 +213,7 @@ Khi PR đã merge trên GitHub, cập nhật trạng thái bàn giao và đồng
 ```bash
 git switch main
 git pull --ff-only origin main
-git branch -d feat/3-auth-routes
+git branch -d feat/3-phuclam-auth-api
 ```
 
 Sau squash merge, git branch -d có thể báo chưa merge: giữ branch local, xác nhận PR và đối chiếu thay đổi trước khi dọn; không đổi ngay sang -D. Có thể bấm Delete branch trên PR đã merge để xóa branch remote không còn ai sử dụng.
