@@ -348,9 +348,11 @@ Docker container tiêu chuẩn (`runc`) **chỉ là cơ chế đóng gói và c�
 
 ### 7.2. Trạng thái chạy Demo trên môi trường hiện tại
 
-- **Bộ demo đã cập nhật tại:** [scripts/docker-worker-demo/](../scripts/docker-worker-demo/) (`Dockerfile`, `demo_worker.py`, `run_demo.sh`, `README.md`).
-- **Kết quả kiểm tra hiện tại (trên user `tabby`, `uid=1000`, `gid=1000`):**
-  - **Kiểm tra cú pháp & diff:** `python3 -m py_compile`, `bash -n`, `git diff --check` đều đạt (`exit 0`).
-  - **Dry-run `demo_worker.py` trên host (không có Docker isolation):** Xác nhận phát hiện vi phạm cách ly (`dataset_readonly: false`, `network_isolated: false`), ghi `status.json` = `FAILED`, `error.log` và thoát với mã lỗi `1`.
-  - **Chạy `docker build` / `docker run` (normal run & 3 negative cases `uid_zero`, `dataset_rw`, `network_bridge`):** **Chưa thực hiện được trong phiên hiện tại** do Docker daemon chưa chạy trên môi trường sandbox (`/var/run/docker.sock` không tồn tại). Sẽ chạy kiểm chứng thực tế cả normal run và negative cases trên Arch Linux + Docker (`./scripts/docker-worker-demo/run_demo.sh`) và cập nhật kết quả/UID thực tế vào mục này trước khi push.
-  - **Hướng dẫn chạy trên máy có Docker:** Xem chi tiết tại [scripts/docker-worker-demo/README.md](../scripts/docker-worker-demo/README.md).
+- **Bộ demo đã hoàn thiện tại:** [scripts/docker-worker-demo/](../scripts/docker-worker-demo/) (`Dockerfile`, `demo_worker.py`, `run_demo.sh`, `README.md`).
+- **Môi trường kiểm chứng thực tế:** Arch Linux, Docker Engine, chạy dưới tài khoản người dùng thường (`tabby`, `uid=1000`, `gid=963`; script từ chối thực thi nếu `UID=0` hoặc `GID=0`).
+- **Kết quả kiểm tra:**
+  - **Kiểm tra cú pháp & định dạng:** `python3 -m py_compile scripts/docker-worker-demo/demo_worker.py`, `bash -n scripts/docker-worker-demo/run_demo.sh` và `git diff --check` đều đạt (`exit 0`).
+  - **Chặn quyền root (`sudo ./scripts/docker-worker-demo/run_demo.sh`):** Từ chối thực thi ngay từ đầu với lỗi `UID=0, GID=0`, đảm bảo không ghi đè user non-root.
+  - **Chạy thật với Docker daemon (`./scripts/docker-worker-demo/run_demo.sh`):**
+    - **Normal run:** Build image `neurostudio-worker-demo:local` và chạy container thành công (`state: COMPLETED`, `rows: 3`, `mean: 15.0`, `uid=1000`, `gid=963`, `dataset_readonly: true`, `network_isolated: true`).
+    - **Negative cases:** Cả 3 kịch bản vi phạm cách ly (`uid_zero`, `dataset_rw`, `network_bridge`) đều bị phát hiện, chuyển sang `FAILED` và thoát với mã lỗi khác `0` đúng như thiết kế.

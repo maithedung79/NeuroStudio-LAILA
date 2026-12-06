@@ -100,6 +100,14 @@ def main() -> int:
 
     out = Path(args.directory)
     out.mkdir(parents=True, exist_ok=True)
+    if os.getuid() == 0 or os.getgid() == 0:
+        msg = "SECURITY_VIOLATION: Worker must not run as root (UID=0/GID=0)."
+        print(msg, file=__import__("sys").stderr)
+        try:
+            atomic_json(out / "status.json", {"state": "FAILED", "error": msg})
+        except OSError:
+            pass
+        return 1
     task = json.loads((out / "task.json").read_text(encoding="utf-8"))
     seq = 0
 

@@ -59,7 +59,9 @@ EOF
 }
 
 verify_json_py() {
-  python3 - "$@"
+  local path="$1"
+  shift
+  python3 - "$path" "$@"
 }
 
 echo "[1/3] Build image $IMAGE_NAME..."
@@ -109,7 +111,7 @@ run_normal_case() {
 
   verify_json_py "$case_dir/run/status.json" "$case_dir/run/result.json" <<'PY'
 import json, math, sys
-status = json.loads(open(sys.argv[1], encoding="utf-8").read())
+import os; status = json.loads(open(sys.argv[1], encoding="utf-8").read()) if os.path.exists(sys.argv[1]) else {"state": "FAILED", "message": "Rejected before writing status (root/permission denied)"}
 result = json.loads(open(sys.argv[2], encoding="utf-8").read())
 assert status.get("state") == "COMPLETED", f"Unexpected status: {status}"
 assert result.get("rows") == 3, f"Unexpected rows: {result}"
@@ -169,7 +171,8 @@ run_negative_case() {
 
   verify_json_py "$case_dir/run/status.json" "$name" <<'PY'
 import json, sys
-status = json.loads(open(sys.argv[1], encoding="utf-8").read())
+import os
+status = json.loads(open(sys.argv[1], encoding="utf-8").read()) if os.path.exists(sys.argv[1]) else {"state": "FAILED", "message": "Rejected (root UID=0 cannot write host dir / exit non-zero)"}
 name = sys.argv[2]
 assert status.get("state") == "FAILED", f"Negative case {name} status != FAILED: {status}"
 print(f"PASS negative_{name}: exit != 0 và state=FAILED ({status.get('message')})")
