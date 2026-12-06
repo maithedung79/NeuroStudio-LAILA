@@ -108,18 +108,19 @@ Khi hệ thống mở rộng sang mô hình **multi-user** (Tuần 2–5 theo [A
 
 ### 3.1. Sơ đồ tổng thể và luồng thực thi
 
-Nguyên tắc thiết kế cốt lõi là **giữ nguyên hợp đồng giao tiếp dựa trên thư mục `runs/<run_id>/`** (`task.json`, `status.json`, `events.jsonl`, `cancel`, `stop`, `manifest.json`, `result.json`) để `api.py`, `storage.py` và Frontend (SSE `/api/v1/runs/{id}/events`) không phải thay đổi giao thức.
+Nguyên tắc thiết kế cốt lõi là **giữ nguyên hợp đồng giao tiếp dựa trên thư mục `runs/<run_id>/`** (`task.json`, `status.json`, `events.jsonl`, `cancel`, `stop`, `manifest.json`, `result.json`) để `api.py`, `storage.py` và Frontend (SSE `/api/v1/runs/{id}/events`) không phải thay đổi giao thức, đồng thời **coi toàn bộ dữ liệu trong thư mục `:rw` của worker là không tin cậy** khi host đọc lại.
 
 ```mermaid
 flowchart LR
-    API["FastAPI (api.py)\nXác thực & Ownership"] -->|"enqueue + stage task.json"| DB[("studio.db\n(KHÔNG mount vào worker)")]
+    API["FastAPI (api.py)\nXác thực & Ownership"] -->|"enqueue + stage task.json"| DB[("studio.db\n(KHÔNG mount vào worker)\nGiữ cancel/timeout/attempt/container_id")]
     API -->|"ghi task.json, compiled-project/"| RunDir["Host: <root>/tenants/<owner_id>/runs/<run_id>/"]
-    Sup["Supervisor / DockerRunner"] -->|"docker run ... ns-worker-<run_id>"| Container["Docker Container (Non-root, --read-only, --network=none)"]
-    RunDir <-->|"bind mount :rw (/workspace/run)"| Container
+    Sup["Supervisor / DockerRunner"] -->|"docker run -d ... ns-worker-<run_id>"| Container["Docker Container (Non-root, --read-only, --network=none)"]
+    RunDir <-->|"bind mount :rw (/workspace/runs/<run_id>)"| Container
     DataDir["Host: <root>/tenants/<owner_id>/datasets/<ds_id>/"] -->|"bind mount :ro (/workspace/dataset)"| Container
-    CkptDir["Host: <root>/tenants/<owner_id>/runs/<parent_id>/last.pt"] -->|"bind mount :ro (/workspace/resume/last.pt)"| Container
+    CkptDir["Host: <root>/tenants/<owner_id>/runs/<parent_id>/ (last.pt, best.pt, config.json)"] -->|"bind mount :ro (/workspace/resume)"| Container
+    ModelCache["Host: Pre-fetched Model Cache (TORCH_HOME / HF_HOME)"] -->|"bind mount :ro (/workspace/cache)"| Container
     Container -->|"ghi status.json, events.jsonl, artifacts"| RunDir
-    Sup -->|"poll status.json / docker inspect / rm -f"| Container
+    Sup -->|"đọc an toàn (dirfd + O_NOFOLLOW + S_ISREG + max_bytes) / inspect / rm -f"| Container
 ```
 
 #### Luồng vòng đời một Job trong Docker
@@ -127,50 +128,85 @@ flowchart LR
 ```mermaid
 sequenceDiagram
     participant API as FastAPI + Supervisor
+    participant DB as Control Plane (studio.db)
     participant FS as Host RunDir (runs/<run_id>)
     participant Docker as Docker Engine
     participant W as Worker Container
 
+    API->>DB: Lưu trạng thái QUEUED, timeout_seconds, attempt
     API->>FS: Ghi task.json (path đã chuẩn hóa) + compiled-project/ + ready
-    API->>Docker: docker run -d --name ns-worker-<run_id> ...
-    Docker->>W: Khởi chạy python -m neurostudio.worker /workspace/run
+    API->>Docker: docker run -d --name ns-worker-<run_id> ... (không dùng --rm thuần)
+    API->>DB: Lưu bền vững container_id
+    Docker->>W: Khởi chạy python -m neurostudio.worker /workspace/runs/<run_id>
     loop Polling mỗi 0.2s–0.5s
-        API->>FS: Đọc status.json
+        API->>FS: Đọc an toàn status.json (O_NOFOLLOW + S_ISREG + max_bytes)
         API->>Docker: Kiểm tra container còn sống (inspect/wait)
     end
-    alt Người dùng bấm Hủy / Dừng hoặc quá timeout_seconds
-        API->>FS: Tạo file cancel / stop
+    alt Người dùng bấm Cancel hoặc quá timeout_seconds (Control Plane cưỡng chế)
+        API->>DB: Ghi CANCEL_REQUESTED / timeout deadline
+        API->>FS: Tạo file cờ hợp tác cancel
         API->>Docker: Chờ grace period (3–5s)
-        alt Container chưa tự thoát
-            API->>Docker: docker kill --signal=SIGTERM -> docker rm -f
+        alt Container chưa tự thoát (kể cả khi worker xóa cờ cancel)
+            API->>Docker: docker kill --signal=SIGTERM -> chờ 2s -> SIGKILL
+        end
+    else Người dùng bấm Stop sau epoch (STOP_REQUESTED)
+        API->>DB: Ghi STOP_REQUESTED + stop_timeout riêng
+        API->>FS: Tạo file cờ hợp tác stop
+        API->>Docker: Chờ worker hoàn tất epoch hiện tại & lưu checkpoint -> thoát êm (INTERRUPTED)
+        alt Vượt stop_timeout / deadline tổng thể của host
+            API->>Docker: docker kill --signal=SIGTERM -> chờ 2s -> SIGKILL
         end
     end
     W-->>FS: Ghi terminal status.json + events.jsonl + error.log
-    API->>Docker: Kiểm tra ExitCode / OOMKilled -> docker rm -f (nếu chưa --rm)
+    Note over API,Docker: Khối finally luôn chạy trên mọi nhánh lỗi (JSON hỏng / mất kết nối Docker)
+    API->>Docker: docker inspect (ExitCode, OOMKilled) -> ghi log/trạng thái -> docker rm -f
+    API->>DB: Xác nhận container đã dừng hẳn rồi mới giải phóng slot
 ```
 
-### 3.2. Chính sách Mount và Cô lập Thư mục
+### 3.2. Chính sách Mount, Ranh giới Tin cậy và Ánh xạ Đường dẫn
 
 1. **Phân tách thư mục theo chủ sở hữu (`owner_id`):**
    - Với giai đoạn multi-user (T4–T5), tách lưu trữ file theo `owner_id` (ví dụ `<root>/tenants/<owner_id>/datasets/...` và `<root>/tenants/<owner_id>/runs/...`).
-   - Trước khi khởi chạy container, `Supervisor` xác nhận `dataset` và `resume_from` thuộc cùng `owner_id` với job (hoặc là dataset công khai/mẫu hệ thống chỉ đọc).
-2. **Bảng quy tắc Mount cho mỗi container:**
+   - Trước khi khởi chạy container, `Supervisor` xác nhận `dataset`, `run_directory` và `resume_from` thuộc cùng `owner_id` với job (hoặc là dataset công khai/mẫu hệ thống chỉ đọc).
+2. **Ranh giới tin cậy khi Host đọc output từ thư mục `:rw` của Worker:**
+   - **Toàn bộ dữ liệu trong thư mục `:rw` (`/workspace/runs/<run_id>`) được coi là không tin cậy.** Hiện tại `util.read_json` và `GET /runs/{id}` đọc trực tiếp qua `Path.read_text()`, có thể bị mã độc trong worker lợi dụng bằng cách tạo symlink trỏ ra tệp nhạy cảm trên host (như `studio.db`, `/etc/passwd`) hoặc tạo FIFO / tệp khổng lồ gây treo hoặc tràn RAM của API server.
+   - **Quy tắc đọc an toàn phía Host (trước khi tích hợp production):**
+     - Mở tệp bằng **directory file descriptor (`dir_fd`)** của `run_dir` kết hợp cờ `os.O_RDONLY | os.O_NOFOLLOW` (chống symlink và race condition TOCTOU).
+     - Kiểm tra `stat.S_ISREG(st.st_mode)` trên FD đã mở: **chỉ đọc regular file**, từ chối thẳng symlink, FIFO, socket hoặc device node.
+     - Giới hạn kích thước tối đa (`max_bytes`, ví dụ `1–4 MB` cho `status.json`/`result.json`/`manifest.json`) và validate JSON schema chặt chẽ trước khi ghi vào DB hoặc trả về API.
+     - **Không tin tưởng** bất kỳ đường dẫn host nào hay `owner_id` tự khai báo bên trong output của worker; tách metadata điều khiển/staging của host (`studio.db`, `container_id`, `attempt`, `cancel` state, `timeout_seconds`) khỏi vùng worker được phép ghi.
+3. **Giữ đúng `run_id` thật và đủ bộ Companion Files khi `resume`:**
+   - **Giữ `run_id` thật:** `worker.py` hiện lấy `out.name` làm `run_id` trong `events.jsonl` và `manifest.json` (nếu mount cố định `/workspace/run` thì mọi job đều bị ghi thành `run_id = "run"`). Do đó, thư mục run phải được mount tại `/workspace/runs/<run_id>` và truyền đối số `/workspace/runs/<run_id>` cho `neurostudio.worker`. Ở giai đoạn tích hợp, cập nhật thêm `worker.py` để ưu tiên dùng `run_id` đã xác thực từ control plane (`NS_RUN_ID` hoặc `task.json` đã khóa quyền).
+   - **Đủ bộ file khi `resume`:** `engine/portable.py` khi resume không chỉ đọc `last.pt` mà còn tìm `best.pt` (báo lỗi `BEST_CHECKPOINT_MISSING` nếu thiếu) và `config.json` (đối với checkpoint cũ) trong cùng thư mục. Vì vậy, khi resume phải stage/mount chỉ đọc (`:ro`) **đầy đủ bộ artifact đã xác thực ownership/SHA256** (tối thiểu `last.pt`, `best.pt`, và `config.json` nếu có) vào cùng thư mục `/workspace/resume/` (hoặc cập nhật engine để đọc tường minh đường dẫn từng artifact).
+4. **Bảng quy tắc Mount cơ bản cho mỗi container:**
 
 | Đường dẫn trên Host | Đường dẫn trong Container | Quyền | Mục đích |
 |---|---|---|---|
-| `<run_dir>` | `/workspace/run` | `rw` | Đọc `task.json`, `compiled-project/`, ghi `status.json`, `events.jsonl`, checkpoints, `worker.log` |
+| `<run_dir>` (`.../runs/<run_id>`) | `/workspace/runs/<run_id>` | `rw` | Đọc `task.json`, `compiled-project/`, giữ đúng `run_id = <run_id>`, ghi `status.json`, `events.jsonl`, checkpoints, `worker.log` |
 | `<dataset_dir>` (nếu có) | `/workspace/dataset` | `ro` | Đọc dữ liệu huấn luyện/đánh giá; chặn sửa đổi hoặc đầu độc dữ liệu gốc |
-| `<parent_run>/last.pt` (nếu resume) | `/workspace/resume/last.pt` | `ro` | Đọc checkpoint khi resume |
+| `<parent_run>` hoặc thư mục staging `{last.pt, best.pt, config.json}` (nếu resume) | `/workspace/resume` | `ro` | Đọc đầy đủ bộ companion files khi resume |
+| `<model_cache_dir>` (nếu dùng pretrained) | `/workspace/cache` | `ro` | Đọc trọng số pretrained đã pre-fetch trên host (`TORCH_HOME`, `HF_HOME`) khi `--network=none` |
 | `<shared_benchmarks>` (nếu dùng) | `/workspace/benchmarks` | `ro` | Dataset benchmark dùng chung chỉ đọc |
 | *(Không mount)* | `/tmp` | `rw,noexec,nosuid` (`tmpfs`) | Lưu file tạm trong RAM, giới hạn dung lượng (vd `512m`) |
 
-3. **Ánh xạ đường dẫn trong `task.json`:**
-   - Vì `api.py` hiện ghi đường dẫn tuyệt đối của host vào `task.json`, tầng `DockerRunner` (hoặc bước staging) phải sinh bản sao `task.container.json` với đường dẫn đã quy đổi sang `/workspace/dataset/...` và `/workspace/resume/last.pt`, hoặc chỉ mount đúng các thư mục cần thiết và truyền biến môi trường ánh xạ.
-4. **Danh sách tuyệt đối KHÔNG mount vào worker:**
+5. **Ma trận Mount, Quyền và Ánh xạ Output theo từng `kind`:**
+
+| Nhóm `kind` | Input Mounts (`:ro`) | Output Mounts (`:rw`) | Đường dẫn Output lưu DB (do Host tự dựng) |
+|---|---|---|---|
+| `train`, `task_train`, `task_study` | `/workspace/dataset` (`:ro`), `/workspace/resume` (`:ro`, nếu resume), `/workspace/cache` (`:ro`, nếu pretrained) | `/workspace/runs/<run_id>` (`:rw`) | `runs/<run_id>/` (từ `run_id` tin cậy của host) |
+| `task_evaluate`, `task_predict`, `inference`, `evaluate`, `feature_maps`, `preview`, `explain` | `/workspace/dataset` (`:ro`), `/workspace/parent_run` (`:ro`; riêng nhánh `holdout()` ghi `test-evaluation.json` / `test-predictions.json` chỉ mở `:rw` hẹp hoặc ghi vào `runs/<run_id>` rồi host hợp nhất) | `/workspace/runs/<run_id>` (`:rw`) | `runs/<run_id>/` (hoặc artifact đánh giá trên `parent_run` đã xác thực) |
+| `clean` | `/workspace/dataset` (`:ro`) | `/workspace/runs/<run_id>` (`:rw`), `/workspace/output_dataset` (`:rw` theo `<output_dataset_id>` do host cấp) | `result.dataset.path` = `<root>/tenants/<owner_id>/datasets/<output_dataset_id>/` |
+| `export`, `task_export`, `exploration_export` | `/workspace/parent_run` (`:ro`) | `/workspace/runs/<run_id>` (`:rw`), `/workspace/exports/<export_id>` (`:rw`) | `output_directory` = `<root>/tenants/<owner_id>/exports/<export_id>/` |
+| Các `kind` chưa có profile mount riêng (hoặc tác vụ mạng/bảo trì như `download`, `benchmark_download`, `backup`, `restore`) | **Từ chối chạy trong untrusted worker** | **Từ chối chạy trong untrusted worker** | Trả lỗi cấu hình rõ ràng ngay từ đầu; **tuyệt đối không** mount cả thư mục tenant để chạy tạm |
+
+6. **Quy tắc ánh xạ đường dẫn hai chiều (Host <-> Container):**
+   - **Host -> Container:** `DockerRunner` sinh `task.container.json` với đường dẫn đã quy đổi sang `/workspace/dataset/...`, `/workspace/resume/...`, `/workspace/parent_run/...`, `/workspace/output_dataset/...`, `/workspace/exports/<export_id>/...`.
+   - **Container -> Host (lưu DB):** Host tự dựng đường dẫn lưu vào `studio.db` (`result.dataset.path`, `output_directory`, `manifest`) dựa trên `<owner_id>`, `<run_id>`, `<output_dataset_id>`, `<export_id>` tin cậy do host cấp phát; **tuyệt đối không** lưu thẳng đường dẫn `/workspace/...` hay bất kỳ đường dẫn tùy ý nào do worker trả về.
+7. **Danh sách tuyệt đối KHÔNG mount vào worker:**
    - `studio.db`, `studio.db-wal`, `studio.db-shm` (dữ liệu tài khoản và toàn bộ dự án).
    - File `.env`, khóa ký token (`AuthService` secret), cấu hình hệ thống.
    - `/var/run/docker.sock` (chống container escape chiếm quyền root toàn host).
-   - Thư mục của `owner_id` khác.
+   - Thư mục gốc của `owner_id` hoặc thư mục của `owner_id` khác.
 
 ### 3.3. Giới hạn Tài nguyên (CPU / RAM / GPU / PIDs / Disk)
 
@@ -184,12 +220,18 @@ sequenceDiagram
 | **Disk Quota (RunDir)** | Giới hạn ngoài Docker (XFS `prjquota` / loop volume / kiểm tra kích thước định kỳ) | Docker không giới hạn dung lượng bind mount `:rw`; cần kiểm soát để tránh đầy ổ đĩa host |
 | **GPU (tùy chọn)** | `--gpus '"device=0"'` (NVIDIA Container Toolkit) | **Lưu ý:** Docker không chia cứng VRAM giữa nhiều container trên cùng 1 GPU. Cần hàng đợi riêng cho GPU (chạy tuần tự 1 GPU job/lúc hoặc dùng NVIDIA MIG trên GPU hỗ trợ) kết hợp `torch.cuda.set_per_process_memory_fraction(...)` |
 
-### 3.4. Chính sách Mạng (Network Policy)
+### 3.4. Chính sách Mạng (Network Policy) và Chuẩn bị Pretrained Model
 
 - **Mặc định `--network=none`:** Áp dụng cho **tất cả** tác vụ chạy mô hình, xử lý dữ liệu và có khả năng chạy `metric_code`/`loss_code` (`train`, `task_train`, `task_study`, `task_evaluate`, `task_predict`, `exploration`, `study`, `profile`, `evaluate`, `inference`, `clean`, `feature_maps`, `preview`, `explain`, `doctor`). Container không có interface mạng ngoài `lo`, chặn hoàn toàn:
   - Rò rỉ dữ liệu ra ngoài (exfiltration).
   - Tấn công SSRF vào `127.0.0.1` (API nội bộ), mạng LAN/Docker bridge, hoặc cloud metadata (`169.254.169.254`).
   - Lợi dụng worker làm proxy/botnet.
+- **Chuẩn bị Pretrained Model trước khi khóa mạng worker:**
+  - `task_train` -> `engine/tasks.py:train` gọi `make_model(..., initialize=True)`, có thể tải trọng số từ `torchvision` hoặc Hugging Face `from_pretrained(source, revision=...)`. Khi cache trống và container chạy `--network=none`, worker sẽ lỗi ngay lập tức.
+  - **Luồng chuẩn đề xuất:**
+    1. **Pre-fetch/Stage trên Host trước khi enqueue:** Control plane (hoặc dịch vụ fetcher tách biệt có allowlist domain) tải sẵn trọng số model tin cậy trên host, **khóa chặt `revision`/commit hash và kiểm tra SHA256**.
+    2. **Mount chỉ đọc (`:ro`) + Offline Mode:** Mount thư mục cache/model đã xác thực vào `/workspace/cache` (`:ro`), cấu hình biến môi trường `TORCH_HOME=/workspace/cache/torch`, `HF_HOME=/workspace/cache/huggingface`, `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`.
+    3. **Lộ trình giai đoạn đầu:** Nếu chưa dựng bước pre-fetch, giới hạn rõ danh sách pretrained model được hỗ trợ sẵn bên trong worker image và từ chối model ngoài danh sách trước khi tạo container.
 - **Tách riêng tác vụ cần Internet (`download`, `benchmark_download`):**
   - Các tác vụ này **không** nhận `metric_code`/`loss_code` do người dùng viết.
   - Không chạy chung profile với untrusted worker; nên tách thành fetcher service riêng hoặc container có firewall egress (chỉ mở HTTPS tới danh sách domain dataset được duyệt, chặn toàn bộ IP private/loopback/link-local).
@@ -198,26 +240,35 @@ sequenceDiagram
 
 - Trong `Dockerfile` của worker image: tạo user cố định không có đặc quyền (ví dụ `uid=10001`, `gid=10001`, không có `sudo`).
 - Khi chạy container:
-  - `--user <host_uid>:<host_gid>` (hoặc đồng bộ UID với quyền thư mục `runs/<run_id>` trên host để worker ghi được `status.json` và `events.jsonl` mà không cần `chmod 777`).
+  - `--user <host_uid>:<host_gid>` (hoặc đồng bộ UID với quyền thư mục `runs/<run_id>` trên host để worker ghi được `status.json` và `events.jsonl` mà không cần `chmod 777`; tuyệt đối từ chối chạy với UID/GID `0`).
   - `--cap-drop=ALL` (gỡ bỏ toàn bộ Linux capabilities).
   - `--security-opt=no-new-privileges:true` (chặn leo thang quyền qua setuid/setgid binaries).
-  - Đặt `HOME=/tmp` để các thư viện Python/PyTorch/Matplotlib/HuggingFace không cố ghi cache vào `/` đang ở chế độ read-only.
+  - Đặt `HOME=/tmp` để các thư viện Python/PyTorch/Matplotlib không cố ghi vào `/` đang ở chế độ `--read-only`, kết hợp `TORCH_HOME` / `HF_HOME` trỏ tới `/workspace/cache` (`:ro`) và `HF_HUB_OFFLINE=1` / `TRANSFORMERS_OFFLINE=1`.
 
-### 3.6. Dọn Container và Xử lý Hủy / Timeout / Lỗi
+### 3.6. Dọn Container và Xử lý Hủy / Dừng / Timeout / Lỗi
 
 1. **Định danh và gắn nhãn container:**
    - `--name ns-worker-<run_id>`
    - `--label neurostudio.managed=true --label neurostudio.run_id=<run_id> --label neurostudio.owner_id=<owner_id>`
-   - Dùng `--rm` để Docker tự xóa container ngay khi thoát bình thường.
-2. **Xử lý Hủy (`cancel`) và Dừng sau epoch (`stop`):**
-   - `Supervisor.cancel(id, stop)` vẫn tạo file `cancel` hoặc `stop` trên `<run_dir>` (đang mount `:rw` tại `/workspace/run`).
-   - Worker trong container kiểm tra `control()` như hiện tại để thoát êm và giữ checkpoint.
-   - Nếu quá grace period (`3–5` giây) sau khi có `cancel` (hoặc ngay khi quá `timeout_seconds`), Supervisor gọi `docker kill --signal=SIGTERM ns-worker-<run_id>`, chờ tối đa 2 giây rồi `docker rm -f ns-worker-<run_id>`.
-3. **Xử lý lỗi OOM và crash:**
-   - Sau khi container kết thúc, kiểm tra `docker inspect -f '{{.State.OOMKilled}} {{.State.ExitCode}}' ns-worker-<run_id>` (hoặc qua Docker SDK trước khi `--rm`, hoặc tự xóa container bằng `docker rm -f` sau khi đọc inspect thay vì dùng `--rm` thuần túy).
-   - Nếu `OOMKilled == true` hoặc `ExitCode == 137`: cập nhật trạng thái job sang `FAILED` với thông báo rõ ràng (*"Tác vụ vượt quá giới hạn bộ nhớ RAM cho phép"*).
-4. **Dọn dẹp khi Supervisor khởi động lại (Crash Recovery):**
-   - Trong `Supervisor.start()`, thay vì chỉ dựa vào `process.json`, liệt kê toàn bộ container có nhãn `neurostudio.managed=true`, đối chiếu với DB: bất kỳ container nào không còn thuộc job đang chạy hợp lệ đều bị `docker rm -f` để tránh rò rỉ container mồ côi.
+   - **Không dùng `--rm` thuần túy** cho container production: chạy `docker run -d` để `Supervisor` đọc được `docker inspect` (`OOMKilled`, `ExitCode`) và lưu bằng chứng trước khi tự gọi `docker rm -f`.
+2. **Tách quyền điều khiển Cancel / Timeout / Retry khỏi cờ trong vùng `:rw`:**
+   - Do worker có quyền ghi trên `/workspace/runs/<run_id>` (`:rw`), mã độc trong worker có thể xóa file cờ `cancel` hoặc sửa `task.json` / `retry-device.json` để vô hiệu hóa việc hủy hoặc thao túng số lần thử lại.
+   - **Quy tắc bắt buộc:** File cờ `cancel` / `stop` trong thư mục mount chỉ là **tín hiệu hợp tác** giúp worker tự thoát êm. Toàn bộ trạng thái điều khiển gồm `CANCEL_REQUESTED`, `STOP_REQUESTED`, `timeout_seconds` / deadline, số lần thử lại (`attempt`) và `container_id` phải do **control plane (host/DB)** lưu giữ và cưỡng chế thực thi độc lập, bất kể worker có xóa cờ hay sửa tệp trong `:rw`.
+3. **Tách nhánh `Stop` sau epoch khỏi grace period `3–5s` của `Cancel` / `Timeout`:**
+   - **Nhánh `Cancel` (`CANCEL_REQUESTED`) và `Timeout`:** Nếu container không tự thoát sau grace period `3–5` giây kể từ khi có yêu cầu hủy (hoặc ngay khi vượt `timeout_seconds` theo đồng hồ của host), `Supervisor` cưỡng chế `docker kill --signal=SIGTERM ns-worker-<run_id>`, chờ tối đa 2 giây rồi `SIGKILL` / `docker rm -f`.
+   - **Nhánh `Stop` (`STOP_REQUESTED`):** `Stop` là dừng hợp tác cuối epoch để worker kịp lưu checkpoint và thoát êm (`INTERRUPTED`). Một epoch hợp lệ có thể kéo dài hơn 5 giây, nên **không** áp dụng grace period `3–5s` cho `Stop`. `Supervisor` chờ worker hoàn tất epoch hiện tại và chỉ ngắt cưỡng bức nếu vượt `stop_timeout` cấu hình riêng hoặc deadline tổng thể của host.
+4. **Phân loại OOM chính xác (không suy ra OOM chỉ từ Exit Code `137`):**
+   - Exit code `137` (`128 + SIGKILL`) có thể đến từ `cancel`, `timeout`, `docker rm -f` hoặc tiến trình tự thoát `137` khi `OOMKilled == false`.
+   - **Thứ tự phân loại bắt buộc:**
+     1. Ưu tiên nguyên nhân do host chủ động dừng (`CANCEL_REQUESTED`, `STOP_REQUESTED`, `timeout`, shutdown) trước.
+     2. Chỉ kết luận lỗi OOM (`FAILED` với thông báo vượt RAM) khi `docker inspect` trả về `State.OOMKilled == true` (hoặc có sự kiện cgroup OOM đáng tin cậy).
+     3. Nếu `ExitCode == 137` nhưng `State.OOMKilled == false` và không do host hủy, phân loại là `CRASH / SIGKILL` (không gán nhầm OOM).
+   - Phải thực hiện `docker inspect` và ghi nhận trạng thái/log trước khi gọi `docker rm -f`.
+5. **Thu hồi Container trên mọi nhánh lỗi (`finally` & Reconciliation):**
+   - Nếu `status.json` hỏng cú pháp JSON, sai schema, đọc output lỗi, hoặc mất kết nối Docker CLI/SDK giữa chừng khi container vẫn còn sống, `Supervisor` **không được** chỉ đặt `process = None` rồi giải phóng slot.
+   - Phải lưu `container_id` bền vững vào DB ngay khi tạo container, thực hiện chuỗi `kill -> wait -> inspect -> lưu bằng chứng/log -> rm -f` trong khối `finally` (và có vòng đối soát nền khi kết nối Docker phục hồi), và **chỉ giải phóng slot chạy** sau khi đã xác nhận container dừng hẳn.
+6. **Dọn dẹp khi Supervisor khởi động lại (Crash Recovery):**
+   - Trong `Supervisor.start()`, thay vì chỉ dựa vào `process.json`, liệt kê toàn bộ container có nhãn `neurostudio.managed=true`, đối chiếu với DB: bất kỳ container nào không còn thuộc job đang chạy hợp lệ đều bị `inspect -> lưu log -> docker rm -f` để tránh rò rỉ container mồ côi.
 
 ---
 
@@ -258,15 +309,23 @@ Docker container tiêu chuẩn (`runc`) **chỉ là cơ chế đóng gói và c�
 ### 6.1. Kế hoạch thử nghiệm (Test Plan)
 
 1. **Kiểm thử đơn vị (Unit tests — có thể mock Docker CLI):**
-   - Kiểm tra hàm dựng lệnh `docker run`: đầy đủ cờ `--network=none`, `--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges:true`, `--pids-limit`, `--memory`, `--cpus`, `--user`.
-   - Kiểm tra ánh xạ đường dẫn `task.json` từ host sang `/workspace/*` và từ chối mount đường dẫn nằm ngoài thư mục của `owner_id`.
+   - Kiểm tra hàm dựng lệnh `docker run`: đầy đủ cờ `--network=none`, `--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges:true`, `--pids-limit`, `--memory`, `--cpus`, `--user`, mount `/workspace/runs/<run_id>` giữ đúng `run_id` thật.
+   - Kiểm tra ánh xạ đường dẫn hai chiều theo ma trận `kind`, từ chối mount ngoài thư mục `owner_id`, và từ chối rõ ràng các `kind` chưa có profile mount riêng.
+   - Kiểm tra bộ đọc an toàn phía host: từ chối symlink trỏ ngoài `run_dir`, FIFO, device node và tệp vượt `max_bytes`.
 2. **Kiểm thử tích hợp với Docker Engine thật (Integration tests):**
-   - **Normal run:** Worker chạy tác vụ vô hại, ghi `status.json` (`COMPLETED`) và `events.jsonl` về host.
-   - **Read-only dataset:** Thử ghi vào `/workspace/dataset` từ bên trong worker -> thất bại với `PermissionError` / `Read-only file system`.
-   - **Network isolation:** Thử kết nối HTTP/DNS ra ngoài từ bên trong worker (`--network=none`) -> thất bại ngay lập tức.
-   - **Resource limits:** Thử cấp phát vượt `--memory` -> container bị OOM kill (`OOMKilled=true`) và host không bị treo; thử fork nhiều tiến trình vượt `--pids-limit` -> bị chặn.
-   - **Cancel & Timeout:** Tạo file `cancel` khi đang chạy -> worker dừng sạch; trường hợp worker treo bỏ qua `cancel` -> bị `docker kill` / `docker rm -f` sau grace period.
-   - **Non-root check:** Kiểm tra `os.getuid() != 0` và quyền file xuất ra trên host.
+
+| Mã TC | Kịch bản kiểm thử | Kết quả kỳ vọng |
+|---|---|---|
+| TC-01 | **Normal run & Non-root:** Worker chạy tác vụ chuẩn với UID/GID != 0 | `status.json` = `COMPLETED`, `events.jsonl` có `run_id` thật, file output thuộc UID host |
+| TC-02 | **Host đọc output an toàn (Symlink / FIFO / Oversize):** Worker tạo symlink trỏ `/etc/passwd`, FIFO hoặc `status.json` quá lớn trong `:rw` | Host mở bằng `dir_fd + O_NOFOLLOW`, kiểm tra `S_ISREG` & `max_bytes` -> từ chối đọc, không rò rỉ dữ liệu hay treo API |
+| TC-03 | **Worker xóa cờ `cancel` / sửa `task.json`:** Worker xóa file `cancel` hoặc sửa `retry-device.json` để trốn hủy | Control plane vẫn căn cứ `CANCEL_REQUESTED` / deadline trong DB để cưỡng chế `SIGTERM` -> `SIGKILL` -> `docker rm -f` |
+| TC-04 | **Tách nhánh `Stop` epoch dài > 5s:** Gửi `STOP_REQUESTED` khi epoch kéo dài `> 5s` | Không bị kill nhầm sau 3–5s; worker hoàn tất epoch, lưu checkpoint và thoát êm (`INTERRUPTED`) |
+| TC-05 | **Giữ đúng `run_id` thật:** Chạy song song/tuần tự 2 job khác nhau | `events.jsonl` và `manifest.json` ghi đúng `run_id` riêng của từng job (không bị gán cứng `"run"`) |
+| TC-06 | **Resume đủ companion files:** Resume với bộ `last.pt`, `best.pt`, `config.json` (và trường hợp không có epoch mới) | Mount đủ vào `/workspace/resume` (`:ro`), không lỗi `BEST_CHECKPOINT_MISSING`, giữ nguyên `best.pt` khi không có epoch mới |
+| TC-07 | **Pretrained model offline:** Chạy `task_train` với cache ban đầu trống nhưng đã pre-fetch & mount `:ro` vào `/workspace/cache` | Chạy thành công với `--network=none`, `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1` |
+| TC-08 | **Phân biệt `OOMKilled=true` vs `ExitCode=137`:** (a) Vượt `--memory`; (b) Thoát/bị `SIGKILL` khi `OOMKilled=false` | (a) Phân loại `OOM`; (b) Phân loại `CRASH / SIGKILL`, không báo nhầm OOM |
+| TC-09 | **Thu hồi container trên mọi nhánh lỗi:** `status.json` hỏng cú pháp hoặc Docker SDK/CLI lỗi tạm thời | Khối `finally` / reconciliation vẫn `kill -> wait -> inspect -> lưu log -> rm -f`, chỉ giải phóng slot khi container đã dừng |
+| TC-10 | **Negative tests cho Demo (`run_demo.sh`):** Chạy với `--user 0:0`, dataset `:rw`, hoặc `--network=bridge` | Cả 3 kịch bản đều trả `status.json` = `FAILED` và exit code khác `0` |
 
 ### 6.2. Tiêu chí nghiệm thu để chuyển sang giai đoạn triển khai (T3–T5)
 
@@ -289,7 +348,9 @@ Docker container tiêu chuẩn (`runc`) **chỉ là cơ chế đóng gói và c�
 
 ### 7.2. Trạng thái chạy Demo trên môi trường hiện tại
 
-- **Bộ demo đã chuẩn bị tại:** [scripts/docker-worker-demo/](../scripts/docker-worker-demo/) (`Dockerfile`, `demo_worker.py`, `run_demo.sh`, `README.md`).
-- **Kết quả kiểm tra:**
-  - **Chạy `docker build` / `docker run`:** **Chưa thực hiện được trên môi trường hiện tại** do không có Docker CLI / Docker daemon.
-  - **Hướng dẫn chạy lại trên máy có Docker:** Xem chi tiết tại [scripts/docker-worker-demo/README.md](../scripts/docker-worker-demo/README.md).
+- **Bộ demo đã cập nhật tại:** [scripts/docker-worker-demo/](../scripts/docker-worker-demo/) (`Dockerfile`, `demo_worker.py`, `run_demo.sh`, `README.md`).
+- **Kết quả kiểm tra hiện tại (trên user `tabby`, `uid=1000`, `gid=1000`):**
+  - **Kiểm tra cú pháp & diff:** `python3 -m py_compile`, `bash -n`, `git diff --check` đều đạt (`exit 0`).
+  - **Dry-run `demo_worker.py` trên host (không có Docker isolation):** Xác nhận phát hiện vi phạm cách ly (`dataset_readonly: false`, `network_isolated: false`), ghi `status.json` = `FAILED`, `error.log` và thoát với mã lỗi `1`.
+  - **Chạy `docker build` / `docker run` (normal run & 3 negative cases `uid_zero`, `dataset_rw`, `network_bridge`):** **Chưa thực hiện được trong phiên hiện tại** do Docker daemon chưa chạy trên môi trường sandbox (`/var/run/docker.sock` không tồn tại). Sẽ chạy kiểm chứng thực tế cả normal run và negative cases trên Arch Linux + Docker (`./scripts/docker-worker-demo/run_demo.sh`) và cập nhật kết quả/UID thực tế vào mục này trước khi push.
+  - **Hướng dẫn chạy trên máy có Docker:** Xem chi tiết tại [scripts/docker-worker-demo/README.md](../scripts/docker-worker-demo/README.md).
