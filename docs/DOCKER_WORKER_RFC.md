@@ -350,7 +350,7 @@ Docker container tiêu chuẩn (`runc`) **chỉ là cơ chế đóng gói và c�
 ### 7.2. Trạng thái chạy Demo trên môi trường hiện tại
 
 - **Bộ demo đã hoàn thiện tại:** [scripts/docker-worker-demo/](../scripts/docker-worker-demo/) (`Dockerfile`, `demo_worker.py`, `run_demo.sh`, `README.md`).
-- **Môi trường kiểm chứng thực tế:** Arch Linux, Docker Engine, chạy dưới tài khoản người dùng thường (`tabby`, `uid=1000`, `gid=963`; script từ chối thực thi nếu `UID=0` hoặc `GID=0`).
+- **Môi trường kiểm chứng thực tế:** Arch Linux, Docker Engine, chạy dưới tài khoản người dùng thường (`tabby`, `uid=1000`, `gid=1000`; script từ chối thực thi nếu `UID=0` hoặc `GID=0`).
 - **Cập nhật hoàn tất theo review:**
   - Đã bổ sung `os.O_NONBLOCK` kết hợp `os.O_NOFOLLOW | os.O_RDONLY` trước `os.fstat(fd)` trong thiết kế bộ đọc an toàn phía host (Mục 3.1, 3.2 và 6.1) để tránh treo trên FIFO.
   - Đã siết chặt negative runner trong `run_demo.sh`: từ chối `rc` `125/126/127`, loại bỏ fallback tự dựng `FAILED`, kiểm tra đúng nguyên nhân từng negative case (`dataset_readonly is False`, `network_isolated is False`, `SECURITY_VIOLATION` + `docker inspect` khi `uid_zero` không ghi được `status.json`), và bổ sung chế độ `--self-test` (mock Docker CLI).
@@ -359,5 +359,5 @@ Docker container tiêu chuẩn (`runc`) **chỉ là cơ chế đóng gói và c�
   - **Self-test harness (`./scripts/docker-worker-demo/run_demo.sh --self-test`):** Đạt (tất cả kịch bản giả lập lỗi `125/126/127`, thiếu `status.json`/log và `FAILED` sai nguyên nhân đều bị harness từ chối với exit code khác `0`; các kịch bản negative hợp lệ đều đạt).
   - **Chặn quyền root (`sudo ./scripts/docker-worker-demo/run_demo.sh`):** Từ chối thực thi ngay từ đầu với lỗi `UID=0, GID=0`, đảm bảo không ghi đè user non-root.
   - **Chạy thật với Docker daemon (`./scripts/docker-worker-demo/run_demo.sh`):**
-    - **Normal run:** Build image `neurostudio-worker-demo:local` và chạy container thành công (`state: COMPLETED`, `rows: 3`, `mean: 15.0`, `uid=1000`, `gid=963`, `dataset_readonly: true`, `network_isolated: true`).
-    - **Negative cases:** Cả 3 kịch bản vi phạm cách ly (`uid_zero`, `dataset_rw`, `network_bridge`) cần được chạy kiểm chứng lại trên máy có Docker Engine sau khi siết chặt negative runner (và cập nhật kết quả thực tế cùng normal run / `--self-test` nếu cần).
+    - **Normal run:** Build image `neurostudio-worker-demo:local` và chạy container thành công (`state: COMPLETED`, `rows: 3`, `mean: 15.0`, `uid=1000`, `gid=1000`, `dataset_readonly: true`, `network_isolated: true`).
+    - **Negative cases:** Đã chạy kiểm chứng thực tế cả 3 kịch bản (`uid_zero` xác nhận `rc=1` + log `SECURITY_VIOLATION` + `docker inspect` `User=0:0`; `dataset_rw` và `network_bridge` xác nhận `rc=1`, `state=FAILED` khớp đúng nguyên nhân probe thất bại).
