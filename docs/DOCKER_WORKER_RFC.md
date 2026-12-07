@@ -120,7 +120,7 @@ flowchart LR
     CkptDir["Host: <root>/tenants/<owner_id>/runs/<parent_id>/ (last.pt, best.pt, config.json)"] -->|"bind mount :ro (/workspace/resume)"| Container
     ModelCache["Host: Pre-fetched Model Cache (TORCH_HOME / HF_HOME)"] -->|"bind mount :ro (/workspace/cache)"| Container
     Container -->|"ghi status.json, events.jsonl, artifacts"| RunDir
-    Sup -->|"đọc an toàn (dirfd + O_NOFOLLOW + S_ISREG + max_bytes) / inspect / rm -f"| Container
+    Sup -->|"đọc an toàn (dirfd + O_NOFOLLOW + O_NONBLOCK + fstat/S_ISREG + max_bytes) / inspect / rm -f"| Container
 ```
 
 #### Luồng vòng đời một Job trong Docker
@@ -139,7 +139,7 @@ sequenceDiagram
     API->>DB: Lưu bền vững container_id
     Docker->>W: Khởi chạy python -m neurostudio.worker /workspace/runs/<run_id>
     loop Polling mỗi 0.2s–0.5s
-        API->>FS: Đọc an toàn status.json (O_NOFOLLOW + S_ISREG + max_bytes)
+        API->>FS: Đọc an toàn status.json (O_NOFOLLOW + O_NONBLOCK + fstat/S_ISREG + max_bytes)
         API->>Docker: Kiểm tra container còn sống (inspect/wait)
     end
     alt Người dùng bấm Cancel hoặc quá timeout_seconds (Control Plane cưỡng chế)
@@ -171,8 +171,9 @@ sequenceDiagram
 2. **Ranh giới tin cậy khi Host đọc output từ thư mục `:rw` của Worker:**
    - **Toàn bộ dữ liệu trong thư mục `:rw` (`/workspace/runs/<run_id>`) được coi là không tin cậy.** Hiện tại `util.read_json` và `GET /runs/{id}` đọc trực tiếp qua `Path.read_text()`, có thể bị mã độc trong worker lợi dụng bằng cách tạo symlink trỏ ra tệp nhạy cảm trên host (như `studio.db`, `/etc/passwd`) hoặc tạo FIFO / tệp khổng lồ gây treo hoặc tràn RAM của API server.
    - **Quy tắc đọc an toàn phía Host (trước khi tích hợp production):**
-     - Mở tệp bằng **directory file descriptor (`dir_fd`)** của `run_dir` kết hợp cờ `os.O_RDONLY | os.O_NOFOLLOW` (chống symlink và race condition TOCTOU).
-     - Kiểm tra `stat.S_ISREG(st.st_mode)` trên FD đã mở: **chỉ đọc regular file**, từ chối thẳng symlink, FIFO, socket hoặc device node.
+     - Mở tệp bằng **directory file descriptor (`dir_fd`)** của `run_dir` kết hợp đầy đủ cờ `os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK` trong lời gọi `os.open()` **trước khi** gọi `os.fstat(fd)` để kiểm tra `stat.S_ISREG(st.st_mode)` (chống symlink và race condition TOCTOU).
+     - **Lý do kỹ thuật của `os.O_NONBLOCK`:** Nếu worker tạo FIFO (named pipe) tại `result.json` hoặc `status.json`, lời gọi `open()` thông thường (blocking) sẽ bị treo ngay ở tầng kernel khi chưa có writer ở đầu kia, trước khi kịp chạy tới bước `os.fstat(fd)` để từ chối FIFO; việc truyền `os.O_NONBLOCK` giúp `os.open()` trả về tức thì để `os.fstat(fd)` phát hiện tệp không phải regular file và đóng FD ngay lập tức.
+     - Kiểm tra `stat.S_ISREG(st.st_mode)` trên FD đã mở (`os.fstat(fd)`): **chỉ đọc regular file**, từ chối thẳng symlink, FIFO, socket hoặc device node (đóng FD ngay trong khối `finally`).
      - Giới hạn kích thước tối đa (`max_bytes`, ví dụ `1–4 MB` cho `status.json`/`result.json`/`manifest.json`) và validate JSON schema chặt chẽ trước khi ghi vào DB hoặc trả về API.
      - **Không tin tưởng** bất kỳ đường dẫn host nào hay `owner_id` tự khai báo bên trong output của worker; tách metadata điều khiển/staging của host (`studio.db`, `container_id`, `attempt`, `cancel` state, `timeout_seconds`) khỏi vùng worker được phép ghi.
 3. **Giữ đúng `run_id` thật và đủ bộ Companion Files khi `resume`:**
@@ -311,13 +312,13 @@ Docker container tiêu chuẩn (`runc`) **chỉ là cơ chế đóng gói và c�
 1. **Kiểm thử đơn vị (Unit tests — có thể mock Docker CLI):**
    - Kiểm tra hàm dựng lệnh `docker run`: đầy đủ cờ `--network=none`, `--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges:true`, `--pids-limit`, `--memory`, `--cpus`, `--user`, mount `/workspace/runs/<run_id>` giữ đúng `run_id` thật.
    - Kiểm tra ánh xạ đường dẫn hai chiều theo ma trận `kind`, từ chối mount ngoài thư mục `owner_id`, và từ chối rõ ràng các `kind` chưa có profile mount riêng.
-   - Kiểm tra bộ đọc an toàn phía host: từ chối symlink trỏ ngoài `run_dir`, FIFO, device node và tệp vượt `max_bytes`.
+   - Kiểm tra bộ đọc an toàn phía host: mở bằng `dir_fd + O_NOFOLLOW + O_NONBLOCK` trước `os.fstat(fd)`, từ chối symlink trỏ ngoài `run_dir`, FIFO (không bị treo tại `open()`), device node và tệp vượt `max_bytes`.
 2. **Kiểm thử tích hợp với Docker Engine thật (Integration tests):**
 
 | Mã TC | Kịch bản kiểm thử | Kết quả kỳ vọng |
 |---|---|---|
 | TC-01 | **Normal run & Non-root:** Worker chạy tác vụ chuẩn với UID/GID != 0 | `status.json` = `COMPLETED`, `events.jsonl` có `run_id` thật, file output thuộc UID host |
-| TC-02 | **Host đọc output an toàn (Symlink / FIFO / Oversize):** Worker tạo symlink trỏ `/etc/passwd`, FIFO hoặc `status.json` quá lớn trong `:rw` | Host mở bằng `dir_fd + O_NOFOLLOW`, kiểm tra `S_ISREG` & `max_bytes` -> từ chối đọc, không rò rỉ dữ liệu hay treo API |
+| TC-02 | **Host đọc output an toàn (Symlink / FIFO / Oversize):** Worker tạo symlink trỏ `/etc/passwd`, FIFO hoặc `status.json` quá lớn trong `:rw` | Host mở bằng `dir_fd + O_NOFOLLOW + O_NONBLOCK` trước `os.fstat(fd)`, kiểm tra `S_ISREG` & `max_bytes` -> từ chối đọc ngay lập tức (không treo trên FIFO), không rò rỉ dữ liệu hay treo API |
 | TC-03 | **Worker xóa cờ `cancel` / sửa `task.json`:** Worker xóa file `cancel` hoặc sửa `retry-device.json` để trốn hủy | Control plane vẫn căn cứ `CANCEL_REQUESTED` / deadline trong DB để cưỡng chế `SIGTERM` -> `SIGKILL` -> `docker rm -f` |
 | TC-04 | **Tách nhánh `Stop` epoch dài > 5s:** Gửi `STOP_REQUESTED` khi epoch kéo dài `> 5s` | Không bị kill nhầm sau 3–5s; worker hoàn tất epoch, lưu checkpoint và thoát êm (`INTERRUPTED`) |
 | TC-05 | **Giữ đúng `run_id` thật:** Chạy song song/tuần tự 2 job khác nhau | `events.jsonl` và `manifest.json` ghi đúng `run_id` riêng của từng job (không bị gán cứng `"run"`) |
@@ -350,9 +351,13 @@ Docker container tiêu chuẩn (`runc`) **chỉ là cơ chế đóng gói và c�
 
 - **Bộ demo đã hoàn thiện tại:** [scripts/docker-worker-demo/](../scripts/docker-worker-demo/) (`Dockerfile`, `demo_worker.py`, `run_demo.sh`, `README.md`).
 - **Môi trường kiểm chứng thực tế:** Arch Linux, Docker Engine, chạy dưới tài khoản người dùng thường (`tabby`, `uid=1000`, `gid=963`; script từ chối thực thi nếu `UID=0` hoặc `GID=0`).
+- **Cập nhật hoàn tất theo review:**
+  - Đã bổ sung `os.O_NONBLOCK` kết hợp `os.O_NOFOLLOW | os.O_RDONLY` trước `os.fstat(fd)` trong thiết kế bộ đọc an toàn phía host (Mục 3.1, 3.2 và 6.1) để tránh treo trên FIFO.
+  - Đã siết chặt negative runner trong `run_demo.sh`: từ chối `rc` `125/126/127`, loại bỏ fallback tự dựng `FAILED`, kiểm tra đúng nguyên nhân từng negative case (`dataset_readonly is False`, `network_isolated is False`, `SECURITY_VIOLATION` + `docker inspect` khi `uid_zero` không ghi được `status.json`), và bổ sung chế độ `--self-test` (mock Docker CLI).
 - **Kết quả kiểm tra:**
   - **Kiểm tra cú pháp & định dạng:** `python3 -m py_compile scripts/docker-worker-demo/demo_worker.py`, `bash -n scripts/docker-worker-demo/run_demo.sh` và `git diff --check` đều đạt (`exit 0`).
+  - **Self-test harness (`./scripts/docker-worker-demo/run_demo.sh --self-test`):** Đạt (tất cả kịch bản giả lập lỗi `125/126/127`, thiếu `status.json`/log và `FAILED` sai nguyên nhân đều bị harness từ chối với exit code khác `0`; các kịch bản negative hợp lệ đều đạt).
   - **Chặn quyền root (`sudo ./scripts/docker-worker-demo/run_demo.sh`):** Từ chối thực thi ngay từ đầu với lỗi `UID=0, GID=0`, đảm bảo không ghi đè user non-root.
   - **Chạy thật với Docker daemon (`./scripts/docker-worker-demo/run_demo.sh`):**
     - **Normal run:** Build image `neurostudio-worker-demo:local` và chạy container thành công (`state: COMPLETED`, `rows: 3`, `mean: 15.0`, `uid=1000`, `gid=963`, `dataset_readonly: true`, `network_isolated: true`).
-    - **Negative cases:** Cả 3 kịch bản vi phạm cách ly (`uid_zero`, `dataset_rw`, `network_bridge`) đều bị phát hiện, chuyển sang `FAILED` và thoát với mã lỗi khác `0` đúng như thiết kế.
+    - **Negative cases:** Cả 3 kịch bản vi phạm cách ly (`uid_zero`, `dataset_rw`, `network_bridge`) cần được chạy kiểm chứng lại trên máy có Docker Engine sau khi siết chặt negative runner (và cập nhật kết quả thực tế cùng normal run / `--self-test` nếu cần).

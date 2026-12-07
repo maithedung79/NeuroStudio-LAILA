@@ -28,14 +28,16 @@ Các chế độ tùy chọn:
 - `./scripts/docker-worker-demo/run_demo.sh --all` (mặc định): chạy cả normal case và 3 negative cases.
 - `./scripts/docker-worker-demo/run_demo.sh --normal-only`: chỉ chạy normal case.
 - `./scripts/docker-worker-demo/run_demo.sh --negative-only`: chỉ chạy 3 negative cases (`--user 0:0`, dataset `:rw`, `--network=bridge`).
+- `./scripts/docker-worker-demo/run_demo.sh --self-test`: chạy kiểm thử harness bằng mock Docker CLI (không cần Docker daemon) để xác minh runner từ chối các lỗi `125/126/127`, thiếu `status.json`/log hoặc `FAILED` sai nguyên nhân.
 
-### Chạy kiểm thử cú pháp / dry-run không cần Docker
+### Chạy kiểm thử cú pháp / self-test không cần Docker
 
-Nếu máy chưa có Docker, có thể kiểm tra cú pháp Python và shell trực tiếp:
+Nếu máy chưa có Docker, có thể kiểm tra cú pháp Python/shell và chạy self-test harness trực tiếp:
 
 ```bash
 python3 -m py_compile scripts/docker-worker-demo/demo_worker.py
 bash -n scripts/docker-worker-demo/run_demo.sh
+./scripts/docker-worker-demo/run_demo.sh --self-test
 ```
 
 ## Kết quả kỳ vọng (khi có Docker)
@@ -45,7 +47,9 @@ bash -n scripts/docker-worker-demo/run_demo.sh
   - `result.json` trả về `rows: 3`, `mean: 15.0`, `min: 10.5`, `max: 20.0`, `isolation.uid != 0`, `isolation.gid != 0`, `isolation.dataset_readonly: true`, `isolation.network_isolated: true`.
   - `status.json` có `"state": "COMPLETED"`.
 - **Negative cases (`uid_zero`, `dataset_rw`, `network_bridge`):**
-  - Mỗi case đều thoát với exit code khác `0` và `status.json` có `"state": "FAILED"`.
+  - Mọi case đều phải thoát với exit code khác `0` và **không** thuộc nhóm lỗi CLI/daemon Docker (`125`, `126`, `127`); harness tuyệt đối không tự dựng `status = {"state": "FAILED"}` khi thiếu file.
+  - `dataset_rw` và `network_bridge`: bắt buộc có `status.json` (`"state": "FAILED"`), `error.log`, và thông báo khớp đúng probe thất bại (`dataset_readonly is False` hoặc `network_isolated is False`).
+  - `uid_zero`: nếu ghi được `status.json` thì kiểm tra `"state": "FAILED"` và `SECURITY_VIOLATION`; nếu môi trường rootless/userns-remap không cho `UID 0` ghi vào mount host thì phải đối chiếu đồng thời `rc == 1`, log container có `SECURITY_VIOLATION`, và `docker inspect` xác nhận container chạy với `User == "0:0"`.
 
 ## Hạn chế của bản demo
 
