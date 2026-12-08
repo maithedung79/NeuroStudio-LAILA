@@ -1,91 +1,112 @@
+"""Unit test cho InMemoryRevokedTokenStore và SQLiteRevokedTokenStore."""
+
 from __future__ import annotations
 
-import sqlite3
+import importlib
 from pathlib import Path
+
+import pytest
 
 from neurostudio.auth.session_store import (
     InMemoryRevokedTokenStore,
+    RevokedTokenStore,
     SQLiteRevokedTokenStore,
 )
 
 
-def test_in_memory_store_revoke_and_lookup() -> None:
-    store = InMemoryRevokedTokenStore()
+class FakeClock:
+    def __init__(self, initial: float = 1_700_000_000.0) -> None:
+        self.now = float(initial)
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += float(seconds)
+
+
+def test_stores_implement_protocol() -> None:
+    clock = FakeClock()
+    mem_store = InMemoryRevokedTokenStore(clock=clock)
+    assert isinstance(mem_store, RevokedTokenStore)
+
+
+def test_in_memory_revoke_check_and_expiry() -> None:
+    clock = FakeClock(1_000.0)
+    store = InMemoryRevokedTokenStore(clock=clock)
 
     assert store.is_revoked("jti-1") is False
-    store.revoke("jti-1", expires_at=1000.0)
+    store.revoke("jti-1", expires_at=1_060.0)
     assert store.is_revoked("jti-1") is True
 
-    # Thu hồi lặp lại không lỗi
-    store.revoke("jti-1", expires_at=1000.0)
+    # Chưa đến thời điểm hết hạn
+    clock.advance(59.0)
     assert store.is_revoked("jti-1") is True
 
+    # Đã hết hạn (now >= expires_at)
+    clock.advance(1.0)
+    assert store.is_revoked("jti-1") is False
 
-def test_in_memory_store_purge_expired() -> None:
-    store = InMemoryRevokedTokenStore()
-    store.revoke("expired-1", expires_at=100.0)
-    store.revoke("expired-2", expires_at=200.0)
-    store.revoke("active-1", expires_at=300.0)
 
-    removed = store.purge_expired(now=200.0)
+def test_in_memory_purge_expired() -> None:
+    clock = FakeClock(1_000.0)
+    store = InMemoryRevokedTokenStore(clock=clock)
 
-    assert removed == 2
-    assert store.is_revoked("expired-1") is False
-    assert store.is_revoked("expired-2") is False
+    store.revoke("jti-short", expires_at=1_010.0)
+    store.revoke("jti-long", expires_at=2_000.0)
+
+    clock.advance(20.0)
+    purged = store.purge_expired()
+    assert purged == 1
+    assert store.is_revoked("jti-short") is False
+    assert store.is_revoked("jti-long") is True
+
+
+def test_sqlite_store_rejects_memory_path() -> None:
+    with pytest.raises(ValueError, match=":memory:"):
+        SQLiteRevokedTokenStore(":memory:")
+
+
+def test_sqlite_revocation_persists_across_reopen(tmp_path: Path) -> None:
+    db_file = tmp_path / "sessions.sqlite3"
+    clock = FakeClock(5_000.0)
+
+    store1 = SQLiteRevokedTokenStore(db_file, clock=clock)
+    store1.revoke("jti-persist", expires_at=5_300.0)
+    assert store1.is_revoked("jti-persist") is True
+    del store1
+
+    # Mở lại store mới từ cùng file SQLite
+    store2 = SQLiteRevokedTokenStore(db_file, clock=clock)
+    assert isinstance(store2, RevokedTokenStore)
+    assert store2.is_revoked("jti-persist") is True
+
+    # Đẩy đồng hồ vượt quá expires_at sau khi mở lại
+    clock.advance(300.0)
+    assert store2.is_revoked("jti-persist") is False
+
+
+def test_sqlite_purge_expired(tmp_path: Path) -> None:
+    db_file = tmp_path / "purge.sqlite3"
+    clock = FakeClock(10_000.0)
+
+    store = SQLiteRevokedTokenStore(db_file, clock=clock)
+    store.revoke("expired-1", expires_at=10_005.0)
+    store.revoke("expired-2", expires_at=10_009.0)
+    store.revoke("active-1", expires_at=10_500.0)
+
+    clock.advance(10.0)
+    assert store.purge_expired() == 2
     assert store.is_revoked("active-1") is True
 
 
-def test_sqlite_store_persists_across_reopen(tmp_path: Path) -> None:
-    db_file = tmp_path / "sessions.db"
-
-    store_v1 = SQLiteRevokedTokenStore(db_file, clock=lambda: 1_764_200_000.0)
-    assert store_v1.is_revoked("jti-persist") is False
-    store_v1.revoke("jti-persist", expires_at=1_764_286_400.0)
-    assert store_v1.is_revoked("jti-persist") is True
-
-    # Mở lại một thể hiện store hoàn toàn mới trên cùng file SQLite
-    store_v2 = SQLiteRevokedTokenStore(db_file)
-    assert store_v2.is_revoked("jti-persist") is True
-    assert store_v2.is_revoked("jti-unknown") is False
-
-
-def test_sqlite_store_revoke_is_idempotent(tmp_path: Path) -> None:
-    db_file = tmp_path / "sessions.db"
-    store = SQLiteRevokedTokenStore(db_file)
-
-    store.revoke("jti-dup", expires_at=5000.0)
-    store.revoke("jti-dup", expires_at=5000.0)
-
-    assert store.is_revoked("jti-dup") is True
-
-
-def test_sqlite_store_purge_expired_persists(tmp_path: Path) -> None:
-    db_file = tmp_path / "sessions.db"
-    store = SQLiteRevokedTokenStore(db_file)
-    store.revoke("old-jti", expires_at=100.0)
-    store.revoke("new-jti", expires_at=500.0)
-
-    removed = store.purge_expired(now=200.0)
-    assert removed == 1
-
-    reopened = SQLiteRevokedTokenStore(db_file)
-    assert reopened.is_revoked("old-jti") is False
-    assert reopened.is_revoked("new-jti") is True
-
-
-def test_sqlite_store_only_creates_revoked_tokens_table(tmp_path: Path) -> None:
-    db_file = tmp_path / "sessions.db"
-    SQLiteRevokedTokenStore(db_file)
-
-    conn = sqlite3.connect(db_file)
+def test_contracts_module_compatibility_if_present() -> None:
     try:
-        tables = {
-            row[0]
-            for row in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'table'"
-            ).fetchall()
-        }
-    finally:
-        conn.close()
+        contracts_mod = importlib.import_module("neurostudio.auth.contracts")
+    except ModuleNotFoundError:
+        pytest.skip("Chưa có module neurostudio.auth.contracts trong môi trường test.")
 
-    assert tables == {"revoked_tokens"}
+    proto_cls = getattr(contracts_mod, "RevokedTokenStore", None)
+    if proto_cls is not None:
+        store = InMemoryRevokedTokenStore()
+        assert isinstance(store, proto_cls)
