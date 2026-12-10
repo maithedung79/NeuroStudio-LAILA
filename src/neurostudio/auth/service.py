@@ -57,14 +57,15 @@ class AuthError(_BaseAuthError):  # type: ignore[misc,valid-type]
         status_code: int = 401,
         detail: str | None = None,
     ) -> None:
+        resolved_detail = detail if detail is not None else message
         self.code = code
         self.message = message
-        self.detail = detail if detail is not None else message
+        self.detail = resolved_detail
         self.status_code = status_code
-        try:
-            super().__init__(message)
-        except TypeError:
-            super().__init__()
+        if _contracts is not None and hasattr(_contracts, "AuthError"):
+            super().__init__(code, resolved_detail)
+        else:
+            super().__init__(resolved_detail)
 
 
 @dataclass(frozen=True)
