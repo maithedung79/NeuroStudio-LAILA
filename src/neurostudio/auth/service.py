@@ -1,7 +1,7 @@
 """Dịch vụ xác thực thuần Python: băm mật khẩu scrypt, cấp/xác minh token HMAC-SHA256.
 
 Cách khởi tạo nhanh:
-    - Truyền trực tiếp: AuthService(secret="...", ttl_seconds=86400, session_store=store)
+    - Truyền trực tiếp: AuthService(secret="...", ttl_seconds=86400, session_store=store) (secret tối thiểu 16 bytes)
     - Hoặc qua biến môi trường: NEUROSTUDIO_AUTH_SECRET và NEUROSTUDIO_AUTH_TTL_SECONDS,
       rồi gọi AuthService().
 
@@ -58,14 +58,14 @@ class AuthError(_BaseAuthError):  # type: ignore[misc,valid-type]
         detail: str | None = None,
     ) -> None:
         resolved_detail = detail if detail is not None else message
+        if _contracts is not None and hasattr(_contracts, "AuthError"):
+            super().__init__(code, resolved_detail, status_code)
+        else:
+            super().__init__(resolved_detail)
         self.code = code
         self.message = message
         self.detail = resolved_detail
         self.status_code = status_code
-        if _contracts is not None and hasattr(_contracts, "AuthError"):
-            super().__init__(code, resolved_detail)
-        else:
-            super().__init__(resolved_detail)
 
 
 @dataclass(frozen=True)
@@ -148,7 +148,7 @@ def _b64url_decode_strict(segment: str) -> bytes:
     return raw
 
 
-def _resolve_ttl(ttl_seconds: int | float | str | None) -> float:
+def _resolve_ttl(ttl_seconds: int | float | None) -> float:
     candidate: Any = ttl_seconds
     if candidate is None:
         env_ttl = os.environ.get("NEUROSTUDIO_AUTH_TTL_SECONDS")
@@ -217,7 +217,7 @@ class AuthService:
         self,
         secret: str | bytes | None = None,
         *,
-        ttl_seconds: int | float | str | None = None,
+        ttl_seconds: int | float | None = None,
         session_store: RevokedTokenStore | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:

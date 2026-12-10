@@ -282,3 +282,10 @@ def test_contracts_compatibility_and_consumer_flow() -> None:
     if contract_auth_err is not None:
         with pytest.raises(contract_auth_err):
             service.verify_token(f"{token}tamper")
+
+
+def test_auth_error_preserves_custom_status_code_and_detail() -> None:
+    err = AuthError("FORBIDDEN_RESOURCE", "Không có quyền.", status_code=403)
+    assert err.code == "FORBIDDEN_RESOURCE"
+    assert err.detail == "Không có quyền."
+    assert err.status_code == 403
