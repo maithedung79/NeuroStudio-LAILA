@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import sqlite3
 import time
 from collections.abc import Callable
@@ -36,6 +37,14 @@ class RevokedTokenStore(Protocol):
         ...
 
 
+def _close_quietly(conn: sqlite3.Connection | None) -> None:
+    if conn is not None:
+        try:
+            conn.close()
+        except sqlite3.Error:
+            pass
+
+
 def _validate_jti(jti: str) -> str:
     if not isinstance(jti, str) or not jti.strip():
         msg = "jti phải là chuỗi không rỗng."
@@ -47,8 +56,12 @@ def _validate_expires_at(expires_at: float) -> float:
     if isinstance(expires_at, bool) or not isinstance(expires_at, (int, float)):
         msg = "expires_at phải là số thực."
         raise ValueError(msg)
-    value = float(expires_at)
-    if value != value or value in (float("inf"), float("-inf")):
+    try:
+        value = float(expires_at)
+    except OverflowError as exc:
+        msg = "expires_at vượt ngưỡng số thực."
+        raise ValueError(msg) from exc
+    if not math.isfinite(value):
         msg = "expires_at phải là số hữu hạn."
         raise ValueError(msg)
     return value
@@ -59,7 +72,6 @@ class InMemoryRevokedTokenStore:
 
     def __init__(self, *, clock: Callable[[], float] = time.time) -> None:
         self._clock = clock
-        # Ánh xạ jti -> expires_at
         self._revoked: dict[str, float] = {}
 
     def revoke(self, jti: str, expires_at: float) -> None:
@@ -74,6 +86,8 @@ class InMemoryRevokedTokenStore:
         if expires_at is None:
             return False
         now = float(self._clock())
+        if not math.isfinite(now):
+            return False
         if now >= expires_at:
             del self._revoked[jti]
             return False
@@ -81,6 +95,8 @@ class InMemoryRevokedTokenStore:
 
     def purge_expired(self) -> int:
         now = float(self._clock())
+        if not math.isfinite(now):
+            return 0
         expired_jtis = [jti for jti, exp in self._revoked.items() if now >= exp]
         for jti in expired_jtis:
             del self._revoked[jti]
@@ -115,47 +131,67 @@ class SQLiteRevokedTokenStore:
         return conn
 
     def _ensure_schema(self) -> None:
-        with self._connect() as conn:
-            conn.executescript(_SCHEMA_SQL)
+        conn = self._connect()
+        try:
+            with conn:
+                conn.executescript(_SCHEMA_SQL)
+        finally:
+            _close_quietly(conn)
 
     def revoke(self, jti: str, expires_at: float) -> None:
         valid_jti = _validate_jti(jti)
         valid_exp = _validate_expires_at(expires_at)
         revoked_at = float(self._clock())
-        with self._connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO revoked_tokens (jti, expires_at, revoked_at)
-                VALUES (?, ?, ?)
-                ON CONFLICT(jti) DO UPDATE SET
-                    expires_at = excluded.expires_at,
-                    revoked_at = excluded.revoked_at
-                """,
-                (valid_jti, valid_exp, revoked_at),
-            )
+        conn = self._connect()
+        try:
+            with conn:
+                conn.execute(
+                    """
+                    INSERT INTO revoked_tokens (jti, expires_at, revoked_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(jti) DO UPDATE SET
+                        expires_at = excluded.expires_at,
+                        revoked_at = excluded.revoked_at
+                    """,
+                    (valid_jti, valid_exp, revoked_at),
+                )
+        finally:
+            _close_quietly(conn)
 
     def is_revoked(self, jti: str) -> bool:
         if not isinstance(jti, str) or not jti:
             return False
-        with self._connect() as conn:
-            row = conn.execute(
-                "SELECT expires_at FROM revoked_tokens WHERE jti = ?",
-                (jti,),
-            ).fetchone()
-            if row is None:
-                return False
-            expires_at = float(row[0])
-            now = float(self._clock())
-            if now >= expires_at:
-                conn.execute("DELETE FROM revoked_tokens WHERE jti = ?", (jti,))
-                return False
-            return True
+        conn = self._connect()
+        try:
+            with conn:
+                row = conn.execute(
+                    "SELECT expires_at FROM revoked_tokens WHERE jti = ?",
+                    (jti,),
+                ).fetchone()
+                if row is None:
+                    return False
+                expires_at = float(row[0])
+                now = float(self._clock())
+                if not math.isfinite(now):
+                    return False
+                if now >= expires_at:
+                    conn.execute("DELETE FROM revoked_tokens WHERE jti = ?", (jti,))
+                    return False
+                return True
+        finally:
+            _close_quietly(conn)
 
     def purge_expired(self) -> int:
         now = float(self._clock())
-        with self._connect() as conn:
-            cursor = conn.execute(
-                "DELETE FROM revoked_tokens WHERE expires_at <= ?",
-                (now,),
-            )
-            return int(cursor.rowcount or 0)
+        if not math.isfinite(now):
+            return 0
+        conn = self._connect()
+        try:
+            with conn:
+                cursor = conn.execute(
+                    "DELETE FROM revoked_tokens WHERE expires_at <= ?",
+                    (now,),
+                )
+                return int(cursor.rowcount or 0)
+        finally:
+            _close_quietly(conn)

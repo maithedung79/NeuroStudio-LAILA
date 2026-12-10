@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -39,11 +40,9 @@ def test_in_memory_revoke_check_and_expiry() -> None:
     store.revoke("jti-1", expires_at=1_060.0)
     assert store.is_revoked("jti-1") is True
 
-    # Chưa đến thời điểm hết hạn
     clock.advance(59.0)
     assert store.is_revoked("jti-1") is True
 
-    # Đã hết hạn (now >= expires_at)
     clock.advance(1.0)
     assert store.is_revoked("jti-1") is False
 
@@ -56,8 +55,7 @@ def test_in_memory_purge_expired() -> None:
     store.revoke("jti-long", expires_at=2_000.0)
 
     clock.advance(20.0)
-    purged = store.purge_expired()
-    assert purged == 1
+    assert store.purge_expired() == 1
     assert store.is_revoked("jti-short") is False
     assert store.is_revoked("jti-long") is True
 
@@ -65,6 +63,33 @@ def test_in_memory_purge_expired() -> None:
 def test_sqlite_store_rejects_memory_path() -> None:
     with pytest.raises(ValueError, match=":memory:"):
         SQLiteRevokedTokenStore(":memory:")
+
+
+def test_sqlite_closes_connections_after_operations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_file = tmp_path / "closed_check.sqlite3"
+    opened: list[sqlite3.Connection] = []
+    real_connect = sqlite3.connect
+
+    def tracked_connect(*args: object, **kwargs: object) -> sqlite3.Connection:
+        conn = real_connect(*args, **kwargs)  # type: ignore[arg-type]
+        opened.append(conn)
+        return conn
+
+    monkeypatch.setattr(sqlite3, "connect", tracked_connect)
+
+    clock = FakeClock(2_000.0)
+    store = SQLiteRevokedTokenStore(db_file, clock=clock)
+    store.revoke("jti-a", expires_at=2_010.0)
+    assert store.is_revoked("jti-a") is True
+    clock.advance(20.0)
+    assert store.purge_expired() == 1
+
+    assert len(opened) == 4
+    for conn in opened:
+        with pytest.raises(sqlite3.ProgrammingError):
+            conn.execute("SELECT 1")
 
 
 def test_sqlite_revocation_persists_across_reopen(tmp_path: Path) -> None:
@@ -76,12 +101,10 @@ def test_sqlite_revocation_persists_across_reopen(tmp_path: Path) -> None:
     assert store1.is_revoked("jti-persist") is True
     del store1
 
-    # Mở lại store mới từ cùng file SQLite
     store2 = SQLiteRevokedTokenStore(db_file, clock=clock)
     assert isinstance(store2, RevokedTokenStore)
     assert store2.is_revoked("jti-persist") is True
 
-    # Đẩy đồng hồ vượt quá expires_at sau khi mở lại
     clock.advance(300.0)
     assert store2.is_revoked("jti-persist") is False
 

@@ -1,12 +1,9 @@
 """Dịch vụ xác thực thuần Python: băm mật khẩu scrypt, cấp/xác minh token HMAC-SHA256.
 
-Ví dụ khởi tạo nhanh:
-    store = InMemoryRevokedTokenStore()
-    service = AuthService(
-        secret="chuoi-bi-mat-du-dai-cho-hmac",
-        ttl_seconds=86400,
-        session_store=store,
-    )
+Cách khởi tạo nhanh:
+    - Truyền trực tiếp: AuthService(secret="...", ttl_seconds=86400, session_store=store)
+    - Hoặc qua biến môi trường: NEUROSTUDIO_AUTH_SECRET và NEUROSTUDIO_AUTH_TTL_SECONDS,
+      rồi gọi AuthService().
 
 Lưu ý bảo mật: Tuyệt đối không ghi log mật khẩu thô, hash hay secret ra console/log.
 """
@@ -16,8 +13,10 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import importlib
 import json
 import math
+import os
 import re
 import secrets
 import time
@@ -26,6 +25,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from neurostudio.auth.session_store import InMemoryRevokedTokenStore, RevokedTokenStore
+
+try:
+    _contracts: Any = importlib.import_module("neurostudio.auth.contracts")
+except ImportError:
+    _contracts = None
 
 DEFAULT_TTL_SECONDS: float = 86400.0
 
@@ -39,14 +43,28 @@ _SCRYPT_MAXMEM = 64 * 1024 * 1024
 _B64URL_STRICT_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _TOKEN_HEADER = {"alg": "HS256", "typ": "JWT"}
 
+_BaseAuthError = getattr(_contracts, "AuthError", Exception)
 
-class AuthError(Exception):
+
+class AuthError(_BaseAuthError):  # type: ignore[misc,valid-type]
     """Lỗi nghiệp vụ xác thực hoặc xác minh token."""
 
-    def __init__(self, code: str, message: str) -> None:
-        super().__init__(message)
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        status_code: int = 401,
+        detail: str | None = None,
+    ) -> None:
         self.code = code
         self.message = message
+        self.detail = detail if detail is not None else message
+        self.status_code = status_code
+        try:
+            super().__init__(message)
+        except TypeError:
+            super().__init__()
 
 
 @dataclass(frozen=True)
@@ -56,8 +74,9 @@ class UserRecord:
     id: str
     username: str
     email: str
-    display_name: str | None = None
-    is_active: bool = True
+    display_name: str
+    password_hash: str = ""
+    created_at: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -67,14 +86,44 @@ class AuthenticatedUser:
     id: str
     username: str
     email: str
-    display_name: str | None = None
-    is_active: bool = True
+    display_name: str
+    expires_at: float
+
+
+def _build_authenticated_user(
+    *,
+    user_id: str,
+    username: str,
+    email: str,
+    display_name: str,
+    expires_at: float,
+) -> Any:
+    contract_auth_user = getattr(_contracts, "AuthenticatedUser", None)
+    if contract_auth_user is not None:
+        return contract_auth_user(
+            id=user_id,
+            username=username,
+            email=email,
+            display_name=display_name,
+            expires_at=expires_at,
+        )
+    return AuthenticatedUser(
+        id=user_id,
+        username=username,
+        email=email,
+        display_name=display_name,
+        expires_at=expires_at,
+    )
 
 
 def _is_finite_number(value: Any) -> bool:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
-    return math.isfinite(float(value))
+    try:
+        num = float(value)
+    except OverflowError:
+        return False
+    return math.isfinite(num)
 
 
 def _b64url_encode(data: bytes) -> str:
@@ -92,46 +141,60 @@ def _b64url_decode_strict(segment: str) -> bytes:
 
     padded = segment + ("=" * (-len(segment) % 4))
     raw = base64.b64decode(padded.encode("ascii"), altchars=b"-_", validate=True)
-    # Kiểm tra round-trip để chặn các bit thừa ở cuối segment
     if _b64url_encode(raw) != segment:
         msg = "Segment base64url có bit đệm dư không hợp lệ."
         raise ValueError(msg)
     return raw
 
 
-def _resolve_ttl(ttl_seconds: int | float | None) -> float:
-    if ttl_seconds is None:
-        resolved = DEFAULT_TTL_SECONDS
-    else:
-        if not _is_finite_number(ttl_seconds):
-            msg = "ttl_seconds phải là số hữu hạn (không nhận bool, NaN hoặc vô cực)."
-            raise ValueError(msg)
-        resolved = float(ttl_seconds)
+def _resolve_ttl(ttl_seconds: int | float | str | None) -> float:
+    candidate: Any = ttl_seconds
+    if candidate is None:
+        env_ttl = os.environ.get("NEUROSTUDIO_AUTH_TTL_SECONDS")
+        if env_ttl is not None and env_ttl.strip() != "":
+            try:
+                candidate = float(env_ttl.strip())
+            except ValueError as exc:
+                msg = "NEUROSTUDIO_AUTH_TTL_SECONDS phải là số hợp lệ."
+                raise ValueError(msg) from exc
+        else:
+            candidate = DEFAULT_TTL_SECONDS
 
+    if not _is_finite_number(candidate):
+        msg = "ttl_seconds phải là số hữu hạn (không nhận bool, NaN hoặc vô cực)."
+        raise ValueError(msg)
+
+    resolved = float(candidate)
     if resolved <= 0 or not math.isfinite(resolved):
         msg = "ttl_seconds phải là số hữu hạn lớn hơn 0."
         raise ValueError(msg)
     return resolved
 
 
-def _resolve_secret(secret: str | bytes) -> bytes:
-    if isinstance(secret, bytes):
-        raw = secret
-    elif isinstance(secret, str):
-        raw = secret.encode("utf-8")
+def _resolve_secret(secret: str | bytes | None) -> bytes:
+    raw: str | bytes | None = secret
+    if raw is None:
+        env_secret = os.environ.get("NEUROSTUDIO_AUTH_SECRET")
+        if env_secret is not None and env_secret != "":
+            raw = env_secret
+
+    if isinstance(raw, bytes):
+        data = raw
+    elif isinstance(raw, str):
+        data = raw.encode("utf-8")
     else:
-        msg = "secret phải là str hoặc bytes."
+        msg = "Thiếu secret hoặc biến môi trường NEUROSTUDIO_AUTH_SECRET."
         raise ValueError(msg)
 
-    if len(raw) < 16:
+    if len(data) < 16:
         msg = "secret phải có độ dài tối thiểu 16 bytes."
         raise ValueError(msg)
-    return raw
+    return data
 
 
-def _validate_user_record(user: UserRecord) -> None:
-    if not isinstance(user, UserRecord):
-        msg = "user phải là instance của UserRecord."
+def _validate_user_record(user: Any) -> None:
+    if user is None:
+        msg = "user không được là None."
         raise ValueError(msg)
 
     for field_name in ("id", "username", "email"):
@@ -140,12 +203,9 @@ def _validate_user_record(user: UserRecord) -> None:
             msg = f"Trường bắt buộc '{field_name}' của UserRecord không được rỗng."
             raise ValueError(msg)
 
-    if user.display_name is not None and not isinstance(user.display_name, str):
-        msg = "Trường 'display_name' của UserRecord phải là str hoặc None."
-        raise ValueError(msg)
-
-    if not isinstance(user.is_active, bool):
-        msg = "Trường 'is_active' của UserRecord phải là bool."
+    display_name = getattr(user, "display_name", None)
+    if not isinstance(display_name, str):
+        msg = "Trường 'display_name' của UserRecord phải là str."
         raise ValueError(msg)
 
 
@@ -154,9 +214,9 @@ class AuthService:
 
     def __init__(
         self,
-        secret: str | bytes,
+        secret: str | bytes | None = None,
         *,
-        ttl_seconds: int | float | None = None,
+        ttl_seconds: int | float | str | None = None,
         session_store: RevokedTokenStore | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
@@ -167,15 +227,15 @@ class AuthService:
         )
         self._clock: Callable[[], float] = clock
 
-    def hash_password(self, password: str) -> str:
+    def hash_password(self, plain_password: str) -> str:
         """Băm mật khẩu bằng scrypt có salt ngẫu nhiên."""
-        if not isinstance(password, str) or not password:
-            msg = "password phải là chuỗi không rỗng."
+        if not isinstance(plain_password, str) or not plain_password.strip():
+            msg = "plain_password không được rỗng hoặc chỉ chứa khoảng trắng."
             raise ValueError(msg)
 
         salt = secrets.token_bytes(_SCRYPT_SALT_BYTES)
         dk = hashlib.scrypt(
-            password.encode("utf-8"),
+            plain_password.encode("utf-8"),
             salt=salt,
             n=_SCRYPT_N,
             r=_SCRYPT_R,
@@ -194,11 +254,11 @@ class AuthService:
             ]
         )
 
-    def verify_password(self, password: str, password_hash: str) -> bool:
+    def verify_password(self, plain_password: str, password_hash: str) -> bool:
         """Xác minh mật khẩu khớp với chuỗi hash scrypt đã lưu."""
-        if not isinstance(password, str) or not isinstance(password_hash, str):
+        if not isinstance(plain_password, str) or not isinstance(password_hash, str):
             return False
-        if not password or not password_hash:
+        if not plain_password.strip() or not password_hash:
             return False
 
         parts = password_hash.split("$")
@@ -217,7 +277,7 @@ class AuthService:
                 return False
 
             candidate_dk = hashlib.scrypt(
-                password.encode("utf-8"),
+                plain_password.encode("utf-8"),
                 salt=salt,
                 n=n,
                 r=r,
@@ -234,27 +294,36 @@ class AuthService:
         digest = hmac.new(self._secret, signing_input, hashlib.sha256).digest()
         return _b64url_encode(digest)
 
-    def issue_token(self, user: UserRecord) -> tuple[str, float]:
+    def issue_token(self, user: Any) -> tuple[str, float]:
         """Sinh token ký HMAC-SHA256 kèm jti và exp hữu hạn từ UserRecord."""
         _validate_user_record(user)
 
-        now = float(self._clock())
+        try:
+            now = float(self._clock())
+        except (ValueError, TypeError, OverflowError) as exc:
+            msg = "Clock trả về thời điểm không hợp lệ."
+            raise ValueError(msg) from exc
+
         if not _is_finite_number(now):
             msg = "Clock trả về thời điểm không hợp lệ."
             raise ValueError(msg)
 
-        expires_at = now + self._ttl_seconds
+        try:
+            expires_at = now + self._ttl_seconds
+        except OverflowError as exc:
+            msg = "Thời điểm hết hạn (exp) vượt ngưỡng số thực."
+            raise ValueError(msg) from exc
+
         if not _is_finite_number(expires_at):
             msg = "Thời điểm hết hạn (exp) không hữu hạn."
             raise ValueError(msg)
 
         jti = secrets.token_urlsafe(16)
         payload = {
-            "sub": user.id,
-            "username": user.username,
-            "email": user.email,
-            "display_name": user.display_name,
-            "is_active": user.is_active,
+            "sub": str(user.id),
+            "username": str(user.username),
+            "email": str(user.email),
+            "display_name": str(user.display_name),
             "jti": jti,
             "iat": now,
             "exp": expires_at,
@@ -318,28 +387,42 @@ class AuthService:
                 msg = f"Thiếu hoặc sai trường '{required_str}' trong payload."
                 raise AuthError("TOKEN_INVALID", msg)
 
-        exp = payload_obj.get("exp")
-        if not _is_finite_number(exp):
-            msg = "Trường exp trong token không hợp lệ."
-            raise AuthError("TOKEN_INVALID", msg)
-
         display_name = payload_obj.get("display_name")
-        if display_name is not None and not isinstance(display_name, str):
+        if not isinstance(display_name, str):
             msg = "Trường display_name trong token không hợp lệ."
             raise AuthError("TOKEN_INVALID", msg)
 
-        is_active = payload_obj.get("is_active", True)
-        if not isinstance(is_active, bool):
-            msg = "Trường is_active trong token không hợp lệ."
+        exp_raw = payload_obj.get("exp")
+        if isinstance(exp_raw, bool) or not isinstance(exp_raw, (int, float)):
+            msg = "Trường exp trong token không hợp lệ."
+            raise AuthError("TOKEN_INVALID", msg)
+        try:
+            exp_val = float(exp_raw)
+        except OverflowError as exc:
+            msg = "Trường exp vượt ngưỡng số thực."
+            raise AuthError("TOKEN_INVALID", msg) from exc
+        if not math.isfinite(exp_val):
+            msg = "Trường exp không hữu hạn."
             raise AuthError("TOKEN_INVALID", msg)
 
-        return payload_obj
+        normalized = dict(payload_obj)
+        normalized["exp"] = exp_val
+        return normalized
 
-    def verify_token(self, token: str) -> AuthenticatedUser:
-        """Xác minh chữ ký, trạng thái thu hồi và hạn dùng của token."""
+    def verify_token(self, token: str) -> Any:
+        """Xác minh chữ ký, hạn dùng và trạng thái thu hồi của token."""
         payload = self._decode_verified_payload(token)
 
-        now = float(self._clock())
+        try:
+            now = float(self._clock())
+        except (ValueError, TypeError, OverflowError) as exc:
+            msg = "Clock trả về thời điểm không hợp lệ."
+            raise AuthError("TOKEN_INVALID", msg) from exc
+
+        if not math.isfinite(now):
+            msg = "Clock trả về thời điểm không hợp lệ."
+            raise AuthError("TOKEN_INVALID", msg)
+
         exp = float(payload["exp"])
         if now >= exp:
             msg = "Token đã hết hạn."
@@ -347,15 +430,15 @@ class AuthService:
 
         jti = str(payload["jti"])
         if self._session_store.is_revoked(jti):
-            msg = "Token đã bị thu hồi."
-            raise AuthError("TOKEN_REVOKED", msg)
+            msg = "Token đã hết hiệu lực do đã bị thu hồi."
+            raise AuthError("TOKEN_EXPIRED", msg)
 
-        return AuthenticatedUser(
-            id=str(payload["sub"]),
+        return _build_authenticated_user(
+            user_id=str(payload["sub"]),
             username=str(payload["username"]),
             email=str(payload["email"]),
-            display_name=payload.get("display_name"),
-            is_active=bool(payload.get("is_active", True)),
+            display_name=str(payload["display_name"]),
+            expires_at=exp,
         )
 
     def revoke_token(self, token: str) -> None:
