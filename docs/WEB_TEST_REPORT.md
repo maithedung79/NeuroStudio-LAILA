@@ -1,15 +1,28 @@
 # Kết quả kiểm thử web · 14/12/2026
 
-Kiểm tra trên Linux x86-64, Python 3.12.14, Node.js 24.22.3, Playwright 1.62.0 và Chromium 156.0.8078.79. Mã ứng dụng và giao diện đóng gói ở `61cbd9d`. Bài kiểm tra quyền sử dụng router thử nghiệm riêng đã được sửa ở `dfedcf1` để nhận đúng dependency giả lập. Sau đó toàn bộ bộ kiểm thử được chạy lại.
+Kiểm tra trên Linux x86-64, Python 3.12.14, Node.js 24.22.3, Playwright 1.62.0 và Chromium 156.0.8078.79. Backend ở `016ae97`, giao diện ở `fed75cf`. Kịch bản Chromium toàn bộ với Docker chạy ở `016ae97`. Sau đó đã chỉnh bố cục Quản lý tác vụ và kiểm tra riêng trên wheel mới. Các bài thử dùng tài khoản và dữ liệu giả. Máy kiểm thử dùng Docker Engine 29.9.2, Nginx 1.26.3 và chứng chỉ HTTPS tự ký chỉ trên loopback. Chưa thử GPU, Windows hay máy chủ Internet.
 
 | Kiểm tra | Kết quả |
 |---|---|
 | Ruff và CLI | Đạt |
-| pytest với SQLite tạm, tài khoản độc lập và worker CPU | 97 đạt, 0 lỗi |
+| pytest với SQLite tạm, tài khoản độc lập và worker CPU | 127 đạt, bỏ qua 1 bài hủy Docker khi chưa đặt biến môi trường |
+| pytest với `NEUROSTUDIO_TEST_WORKER_IMAGE=neurostudio-worker:cpu` | 128 đạt, 0 bỏ qua, 0 lỗi |
 | Node với AuthClient, biểu mẫu và khởi tạo phiên | 38 đạt, 0 lỗi |
 | TypeScript, Vite và wheel | Đạt. `index.html` và cả 6 tệp JS/CSS của máy chủ đã cài trùng từng byte với bản build |
 | Chromium trên wheel | Đạt. Không có lỗi JavaScript chưa xử lý hoặc phản hồi HTTP 5xx |
 | Màn hình | Luồng chính chạy ở 1440×900 và 390×844. Có kiểm tra bổ sung ở chiều rộng 320 và 768 px |
+
+## Quản lý tác vụ trên thiết bị nhỏ
+
+Trên wheel mới, máy chủ dùng SQLite tạm với worker tạm dừng để giữ nguyên hàng đợi. Ba lượt đầu được nhận, lượt thứ tư bị từ chối. Kiểm tra giao diện VI/EN, không có thanh thông báo che hàng đợi và nút hủy nằm trong khung nhìn 320 và 390 px. Hủy lần lượt ba tác vụ, kiểm tra số chỗ tăng, danh sách trống và bộ lọc tất cả.
+
+## Kết quả bổ sung về máy chủ
+
+- Thử 4 tài khoản với 24 yêu cầu qua 8 luồng, hàng đợi nhận 12 và trả 429 cho 12. Bộ lập lịch lấy đúng 3 vòng, mỗi tài khoản một lượt mỗi vòng. Bài này kiểm tra xếp lịch trong SQLite, không đo tốc độ huấn luyện.
+- Kiểm tra cửa sổ giới hạn đăng nhập, đăng ký, đổi mật khẩu, phản hồi Retry-After và hết thời gian chờ. Kiểm tra giới hạn thân yêu cầu trên JSON và multipart khi không có kích thước khai báo, khai báo sai hoặc quá lớn.
+- Kiểm thử Docker thật đã nhập CSV, phân tích cột, huấn luyện Iris, đánh giá holdout và xuất ZIP. Tài khoản thứ hai không đọc được tệp. Một bài riêng hủy container đang chạy, kiểm tra container biến mất và chỗ trong hàng đợi được trả lại.
+- Nginx đã qua `nginx -t` với hai đường dẫn chứng chỉ thay bằng đường dẫn thử nghiệm. Kiểm tra đăng ký, cookie Secure/HttpOnly/SameSite, từ chối Origin khác và thiếu CSRF, huấn luyện Iris, nhận SSE, nhập CSV và đăng xuất qua HTTPS.
+- Khi chạy nhiều bản dựng trên ổ 7,9 GB dùng Docker VFS, máy thử từng hết dung lượng. Sau khi dọn image thử cũ và cache build, đã kiểm tra lại. Ứng dụng kiểm tra đĩa trước khi xếp hàng và khi thực hiện xuất ZIP. Chưa kiểm tra hạn mức đĩa ở cấp hệ thống tệp.
 
 ## Kịch bản đã chạy
 
@@ -49,10 +62,27 @@ Lần chạy trên máy kiểm thử dùng Chromium có sẵn với tùy chọn 
 
 Có hai cảnh báo từ thư viện phụ thuộc. Starlette sử dụng alias AnyIO đang bị loại bỏ dần và Vite bỏ qua chỉ thị `use client` của XYFlow. Cả hai bước đều hoàn tất. Chưa kiểm thử trên điện thoại vật lý, Safari, GPU, dịch vụ công khai hay máy chủ proxy thực tế. Máy chủ vẫn dùng chung hàng đợi và môi trường thực thi. Xem [phạm vi dùng thử riêng](WEB_ACCOUNTS.md).
 
+Kiểm tra riêng Quản lý tác vụ trên wheel đã cài với Chromium hệ thống.
+
+```bash
+python3 tests/browser/queue_journey.py --python .venv-wheel/bin/python --chromium /usr/bin/chromium --screenshots .venv-wheel/screenshots
+```
+
+## Chạy thêm chế độ Docker trên Linux
+
+Dùng tài khoản không phải root với Docker cục bộ và Python 3.12 có pip. Làm theo [hướng dẫn worker](DOCKER_CPU.md). Để tránh chồng các bản dựng trên máy ít đĩa, chạy lần lượt.
+
+```bash
+bash packaging/worker/build.sh
+NEUROSTUDIO_TEST_WORKER_IMAGE=neurostudio-worker:cpu uv run --no-sync pytest -q
+NEUROSTUDIO_TEST_WORKER_IMAGE=neurostudio-worker:cpu python3 tests/browser/web_journey.py --python .venv-wheel/bin/python --chromium /usr/bin/chromium
+```
+
 ## Ảnh từ bản wheel
 
 | Máy tính | Điện thoại |
 |---|---|
+| [Hàng đợi VI](../assets/screenshots/accounts/queue-desktop.png) | [Hàng đợi EN](../assets/screenshots/accounts/queue-mobile.png) |
 | [Đăng nhập](../assets/screenshots/accounts/login-desktop.png) | [Đăng ký](../assets/screenshots/accounts/register-mobile.png) |
 | [Dự án gần đây](../assets/screenshots/accounts/projects-desktop.png) | [Tài khoản](../assets/screenshots/accounts/account-mobile.png) |
 | [Lịch sử phiên bản](../assets/screenshots/accounts/versions-desktop.png) | [Huấn luyện](../assets/screenshots/accounts/training-mobile.png) |

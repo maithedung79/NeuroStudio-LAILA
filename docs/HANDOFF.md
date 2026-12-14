@@ -2,15 +2,23 @@
 
 **Tiếp tục ở nhánh [`feat/38-codex-account-workspace`](https://github.com/maithedung79/NeuroStudio-LAILA/tree/feat/38-codex-account-workspace).** Nhánh tích hợp dựa trên `d3691a6` của [PR #40](https://github.com/maithedung79/NeuroStudio-LAILA/pull/40), có cùng lịch sử với `main` tại `a4f4b05`. Mã của PR #40 đã có trong lịch sử nhánh. Không cần chép lại hoặc sửa nhánh của người khác.
 
-## Cập nhật sau 9bb16f2
+## Đọc trước khi tiếp tục
 
-Đã thêm 3 chỗ cho mỗi tài khoản, kiểm tra nguyên tử trong SQLite, luân phiên lượt giữa tài khoản và hiển thị số chỗ trong Quản lý tác vụ. Xem [hướng dẫn](WEB_ACCOUNTS.md#quản-lý-tác-vụ) và `tests/test_account_workspace.py`. Không thay đổi dữ liệu cũ. Tác vụ vượt hạn mức từ phiên trước vẫn chạy đến hết. Đây là giới hạn hàng đợi, chưa phải giới hạn thời gian CPU hay dung lượng ổ đĩa.
+Lần này bắt đầu từ `9bb16f2`. Đã kiểm tra `origin/main` ở `a4f4b05` và PR #40 ở `d3691a6`. Cả hai đã có trong lịch sử nhánh. Không merge vào main, không phát hành lên Internet. Bản thử nghiệm dành cho nhóm tin cậy. Không có dữ liệu tài khoản thật trong repo.
 
-Đã giới hạn đăng ký, đăng nhập, đổi mật khẩu và thêm phản hồi 429 song ngữ. Kiểm tra IP proxy theo WEB_ACCOUNTS.md. Chạy `uv run --no-sync pytest -q tests/test_auth_throttle.py` để kiểm tra.
+| Commit | Thay đổi | Vị trí kiểm tra |
+|---|---|---|
+| `fe26093` | Tối đa 3 tác vụ chưa kết thúc cho mỗi tài khoản. SQLite kiểm tra khi ghi và giữ yêu cầu gửi lại cùng khóa. Worker luân phiên tài khoản. Quản lý tác vụ hiện số chỗ. | `storage.py`, `supervisor.py`, `ProductPages.tsx`, `tests/test_account_workspace.py` |
+| `6232e80` | Giới hạn đăng ký, đăng nhập và đổi mật khẩu. HTTP 429 có Retry-After và thông báo VI/EN. | `auth/throttle.py`, `tests/test_auth_throttle.py` |
+| `252d503` | Tùy chọn Docker CPU trên Linux, một container mỗi tác vụ dữ liệu bảng. Giới hạn tài nguyên, tắt mạng ngoài, dọn tác vụ bị ngắt. | [Hướng dẫn Docker CPU](DOCKER_CPU.md), `docker_worker.py`, `packaging/worker/`, `tests/test_docker_worker.py` |
+| `610b1ff` | Xác thực trước khi đọc multipart, giới hạn kích thước cả khi truyền theo từng phần. | `body_limit.py`, `tests/test_body_limit.py`, [API](API.md) |
+| `016ae97` | Ước tính đĩa khi gửi và chạy lượt xuất ZIP, dọn bản sao tạm sau khi xuất Docker. Thêm cấu hình Nginx riêng. | `supervisor.py`, [Nginx](nginx-private.conf), [vận hành](WEB_ACCOUNTS.md) |
+| `cae24f7` | Kiểm tra gửi đồng thời từ bốn tài khoản và thứ tự lấy lượt. | `tests/test_account_workspace.py` |
+| `fed75cf` | Tách Quản lý tác vụ thành thành phần riêng, đổi bố cục điện thoại và bổ sung trạng thái trống theo bộ lọc. | `apps/web/src/TaskManager.tsx`, `tests/browser/queue_journey.py` |
 
-Worker CPU Docker tùy chọn cho tài khoản trên Linux. Xem [cách dựng và chạy](DOCKER_CPU.md). Mã chính ở `docker_worker.py`, `supervisor.py`, `worker.py` và `packaging/worker/`. Thử nghiệm với dữ liệu bảng và tài khoản giả. Chưa có môi trường public. Không mở trực tiếp cổng dịch vụ cho Internet.
+Đã chạy 128 bài Python khi bật Docker, 38 bài Node và kiểm tra Chromium trên wheel. Không có lỗi trong các lượt kiểm tra lại. Xem [báo cáo và lệnh tái hiện](WEB_TEST_REPORT.md) trước khi sửa. Kiểm tra riêng Quản lý tác vụ bằng `tests/browser/queue_journey.py`. Nếu thay đổi giao diện, chờ hoàn tất kịch bản đang chạy trước khi build lại vì mỗi lần khởi động đều đối chiếu index và tệp JS/CSS.
 
-Bộ lọc `body_limit.py` giới hạn kích thước theo luồng, kể cả khi không có Content-Length. Kiểm thử ở `tests/test_body_limit.py`. Xác thực trước khi phân tích multipart. Xem [giới hạn yêu cầu](API.md#kích-thước-yêu-cầu).
+Kiểm tra lại cả đĩa chứa dữ liệu và Docker trước khi chạy. Trong môi trường thử 7,9 GB với Docker VFS, nhiều bản dựng tạm kết hợp với các container chạy đồng thời từng làm đầy đĩa. Đã dọn cache build và image thử cũ, sau đó chạy tuần tự. Không dọn image của người khác. Nếu mật độ dữ liệu cao, đặt thư mục Docker và dữ liệu trên các phân vùng có dung lượng phù hợp.
 
 ## Nhận việc trong phiên mới
 
@@ -44,6 +52,13 @@ Các mốc trên là commit đầu tiên cho từng phần. Luôn lấy HEAD c�
 3. Dùng dữ liệu thử nghiệm. Trước khi nâng cấp thư mục thật, sao lưu toàn bộ khi đã dừng launcher. Chế độ tài khoản là mặc định. Dữ liệu cũ có `owner_id = NULL` chỉ mở bằng `--local`. Không gán dữ liệu cũ cho người đăng ký đầu tiên.
 4. Phạm vi được kiểm tra là CPU và nhóm dùng thử riêng. Nếu cần triển khai công khai, xem [kế hoạch](MASTERPLAN.md) và [đề xuất cách ly worker](DOCKER_WORKER_RFC.md) trước. Không bật mã Python tùy chỉnh hoặc bảo trì máy cho tài khoản web.
 
+## Việc ưu tiên trước khi mở Internet
+
+1. Tách tiến trình web khỏi quyền điều khiển Docker. Dùng dịch vụ worker riêng, cho phép đúng loại tác vụ, kiểm tra kết quả và đường dẫn trước khi máy chủ đọc. Thử với nhiều tài khoản trên máy staging. Cần môi trường cô lập mạnh nếu về sau cho phép mã tùy chỉnh.
+2. Giới hạn dung lượng và số tệp từng tài khoản, đặt chính sách lưu trữ, hỗ trợ dọn dữ liệu theo quyền sở hữu. Xác minh xóa dữ liệu không ảnh hưởng tài khoản khác, bản sao và lịch sử có tham chiếu. Kiểm tra khôi phục từ bản sao lưu ngoại tuyến.
+3. Xác minh email và bổ sung khôi phục mật khẩu bằng liên kết dùng một lần khi có nhà cung cấp thư. Chuẩn bị quy trình đóng tài khoản và xóa dữ liệu. Các bước này chưa có trong phiên bản hiện tại.
+4. Kiểm thử tải và theo dõi độ dài hàng đợi, dung lượng và lỗi worker. Giới hạn xác thực hiện nằm trong một tiến trình. Cấu hình giới hạn tại proxy nếu mở rộng. Chỉ chuyển sang dịch vụ công khai sau khi kiểm tra phân quyền, TLS, bảo mật worker và khôi phục dữ liệu trên hạ tầng đích.
+
 ## Nội dung có thể gửi cho phiên tiếp theo
 
-> Tiếp tục dự án maithedung79/NeuroStudio-LAILA từ HEAD của nhánh `feat/38-codex-account-workspace`. Đọc `docs/HANDOFF.md` và `docs/WEB_TEST_REPORT.md`, kiểm tra PR và CI mới nhất, xử lý việc còn lại của #38, #39, #41. Giữ dữ liệu cũ và các thay đổi đã có. Không tự hợp nhất vào main.
+> Tiếp tục dự án maithedung79/NeuroStudio-LAILA từ HEAD của nhánh `feat/38-codex-account-workspace`. Đọc `docs/HANDOFF.md`, `docs/DOCKER_CPU.md` và `docs/WEB_TEST_REPORT.md`. Kiểm tra trạng thái nhánh và CI mới nhất. Ưu tiên tách quyền Docker khỏi máy chủ web và hạn mức đĩa từng tài khoản. Giữ dữ liệu cũ, chạy lại kiểm thử, cập nhật bàn giao và commit trên nhánh. Không tự hợp nhất vào main.
