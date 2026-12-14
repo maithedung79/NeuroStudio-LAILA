@@ -235,7 +235,7 @@ export function WorkspaceHeader({
 export function Environment({
   system,
 }: {
-  system: { engine_ready: boolean; engine_torch: boolean; engine_nlp: boolean; torch_version?: string };
+  system: { worker_mode?: string; engine_ready: boolean; engine_torch: boolean; engine_nlp: boolean; torch_version?: string };
 }) {
   const en = getLanguage() === 'en';
   return (
@@ -243,7 +243,9 @@ export function Environment({
       <div className="eyebrow">NEURO STUDIO</div>
       <h1>{en ? 'Training environment' : 'Môi trường huấn luyện'}</h1>
       <p className="subtitle">
-        {en
+        {system.worker_mode === 'docker-cpu'
+          ? (en ? 'Each tabular job runs offline in its own Docker container with 2 CPUs and 2 GiB of memory.' : 'Mỗi tác vụ dữ liệu bảng chạy trong một container Docker riêng, không có mạng, với 2 CPU và 2 GiB bộ nhớ.')
+          : en
           ? 'The server runs your projects with the tools below.'
           : 'Máy chủ dùng các công cụ dưới đây để chạy dự án của bạn.'}
       </p>

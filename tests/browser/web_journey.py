@@ -58,6 +58,8 @@ def studio(python: str, root: Path, port: int, *, local=False, ttl=86400):
     ]
     if local:
         command.append("--local")
+    elif image := os.environ.get("NEUROSTUDIO_TEST_WORKER_IMAGE"):
+        command.extend(["--worker-image", image])
     with (root.parent / "server.log").open("ab") as log:
         process = subprocess.Popen(
             command, env=env, cwd=root.parent, stdout=log, stderr=log
@@ -419,6 +421,8 @@ def run(browser: Browser, python: str, root: Path, folder: Path | None):
         register(page, "minh.anh", password)
         page.locator(".language-toggle").click()
         expect(page.locator(".home h1")).to_have_text("Your machine learning projects")
+        if os.environ.get("NEUROSTUDIO_TEST_WORKER_IMAGE"):
+            expect(page.get_by_text("View all 6", exact=True)).to_be_visible()
         page.locator(".top-actions .avatar").click()
         expect(page.locator(".account-settings h1")).to_have_text("My account")
         nav(page, "Task manager")

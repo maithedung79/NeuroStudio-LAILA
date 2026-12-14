@@ -112,7 +112,7 @@ To select a workspace and keep the browser closed on a server:
 bash start.sh --no-browser --port 8765 --data-dir /path/to/workspace
 ```
 
-The launcher binds to loopback by default. Closing a tab leaves training running. Stopping the launcher stops its workers. A private HTTPS proxy requires an explicit trusted origin. The worker runs as a shared subprocess, so restrict access to trusted participants. Custom metric/loss Python and machine maintenance are available only to the local operator.
+The launcher binds to loopback by default. Closing a tab leaves training running. Stopping the launcher stops its workers. A private HTTPS proxy requires an explicit trusted origin. The default worker runs as a subprocess. On Linux, use the optional [Docker CPU worker](docs/DOCKER_CPU.md) to run tabular jobs in separate offline containers. Restrict either mode to trusted participants. Each account can have up to three outstanding jobs, and the worker rotates between accounts. Custom metric/loss Python and machine maintenance are available only to the local operator.
 
 ## Updating and recovery
 

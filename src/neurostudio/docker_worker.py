@@ -1,0 +1,164 @@
+"""Opt-in CPU worker for trusted groups. No Docker socket inside the worker."""
+
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+from .util import atomic_json, read_json
+
+
+def worker_image(reference):
+    if sys.platform != "linux" or os.getuid() == 0:
+        raise ValueError("Docker worker requires a non-root Linux launcher.")
+    try:
+        image = subprocess.check_output(
+            ["docker", "image", "inspect", "--format={{.Id}}", "--", reference],
+            text=True,
+            timeout=15,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("Cannot inspect the local Docker worker image.") from exc
+    if not re.fullmatch(r"sha256:[a-f0-9]{64}", image):
+        raise ValueError("Invalid Docker worker image ID.")
+    return image
+
+
+def validate_task(kind, spec):
+    if kind not in {
+        "train",
+        "evaluate",
+        "inference",
+        "study",
+        "export",
+        "import",
+        "clean",
+        "profile",
+        "preview",
+    }:
+        raise ValueError("DOCKER_CPU_ONLY: Chế độ Docker CPU chỉ hỗ trợ dữ liệu bảng.")
+    dataset = spec.get("dataset", {})
+    if (
+        dataset.get("kind") not in (None, "iris", "diabetes", "csv")
+        or spec.get("project", {}).get("backend", "sklearn") != "sklearn"
+    ):
+        raise ValueError("DOCKER_CPU_ONLY: Chọn Iris, Diabetes hoặc CSV.")
+    if any(
+        Path(path).suffix != ".csv"
+        for path in spec.get("split_import", {}).get("files", {}).values()
+    ):
+        raise ValueError("DOCKER_CPU_ONLY: Chỉ nhận tệp CSV.")
+
+
+def child(root, section, identifier):
+    if not re.fullmatch("[0-9a-f]{32}", identifier):
+        raise ValueError("Invalid worker directory ID")
+    path = root / section / identifier
+    if path.resolve(strict=True) != path or "," in str(path) or not path.is_dir():
+        raise ValueError("Invalid worker directory")
+    return path
+
+
+def container_name(identifier):
+    return "neurostudio-" + identifier
+
+
+def remove_container(identifier):
+    # --rm handles normal exits. Also remove the container if the CLI was killed.
+    subprocess.run(
+        ["docker", "rm", "-f", container_name(identifier)],
+        timeout=10,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=True,
+    )
+
+
+def recover(root):
+    recovered = set()
+    for marker in root.glob("docker-*"):
+        identifier = marker.name.removeprefix("docker-")
+        if re.fullmatch("[0-9a-f]{32}", identifier) and marker.is_file():
+            remove_container(identifier)
+            marker.unlink()
+            recovered.add(identifier)
+    return recovered
+
+
+def command(image, workspace, job):
+    spec = job["spec"]
+    kind = job["kind"]
+    validate_task(kind, spec)
+    if workspace.owner_id is None or workspace.owner_id != job["owner_id"]:
+        raise ValueError("Worker requires an account")
+    root = workspace.root.resolve()
+    out = child(root, "runs", job["id"])
+    args = [
+        "docker",
+        "run",
+        "--rm",
+        "--pull=never",
+        "--name",
+        container_name(job["id"]),
+        "--network=none",
+        "--read-only",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--memory=2g",
+        "--memory-swap=2g",
+        "--cpus=2",
+        "--pids-limit=128",
+        "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=256m",
+        "--log-driver=none",
+        "--user",
+        f"{os.getuid()}:{os.getgid()}",
+        "--env",
+        "NEUROSTUDIO_ISOLATED=1",
+    ]
+
+    def mount(path, writable=False):
+        flags = "" if writable else ",readonly"
+        args.extend(["--mount", f"type=bind,src={path},dst={path}{flags}"])
+
+    mount(out, writable=True)
+    if job["parent_id"]:
+        parent = workspace.job(job["parent_id"])
+        mount(child(root, "runs", parent["id"]))
+    dataset = spec.get("dataset", {})
+    if kind == "import":
+        identifier = spec.get("split_import", {}).get("dataset_id") or dataset["id"]
+        mount(child(root, "datasets", identifier), writable="split_import" in spec)
+    elif dataset.get("kind") == "csv":
+        owned = workspace.dataset(dataset["id"])
+        if owned["path"] != dataset["path"]:
+            raise ValueError("Dataset changed")
+        mount(child(root, "datasets", dataset["id"]))
+    if kind == "clean":
+        mount(child(root, "datasets", spec["output_dataset"]["id"]), writable=True)
+    return [*args, image, str(out)]
+
+
+def publish(workspace, job):
+    """Only the supervisor may update a parent run or the shared exports directory."""
+    kind = job["kind"]
+    if kind not in {"evaluate", "study", "export"}:
+        return
+    parent = workspace.job(job["parent_id"])
+    root = workspace.root.resolve()
+    out = child(root, "runs", job["id"])
+    target = child(root, "runs", parent["id"])
+    if kind == "export":
+        archive = out / "export.zip"
+        if archive.is_symlink() or not archive.is_file():
+            raise ValueError("Missing worker archive")
+        exports = root / "exports"
+        exports.mkdir(exist_ok=True)
+        archive.replace(exports / (parent["id"] + ".zip"))
+    else:
+        result = out / "result.json"
+        if result.is_symlink() or not result.is_file():
+            raise ValueError("Missing worker result")
+        filename = "study.json" if kind == "study" else "test-evaluation.json"
+        atomic_json(target / filename, read_json(result))

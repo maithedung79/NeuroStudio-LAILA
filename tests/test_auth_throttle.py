@@ -22,7 +22,9 @@ def test_window_release_and_bounded_memory():
 def test_simultaneous_reservations_are_atomic():
     throttle = AuthThrottle(clock=lambda: 0)
     with ThreadPoolExecutor(max_workers=8) as pool:
-        results = list(pool.map(lambda _: throttle.retry_after("login", "client"), range(30)))
+        results = list(
+            pool.map(lambda _: throttle.retry_after("login", "client"), range(30))
+        )
     assert results.count(0) == 10
     assert results.count(60) == 20
     assert throttle.retry_after("register", "client") == 0

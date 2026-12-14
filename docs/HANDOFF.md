@@ -8,6 +8,8 @@
 
 Đã giới hạn đăng ký, đăng nhập, đổi mật khẩu và thêm phản hồi 429 song ngữ. Kiểm tra IP proxy theo WEB_ACCOUNTS.md. Chạy `uv run --no-sync pytest -q tests/test_auth_throttle.py` để kiểm tra.
 
+Worker CPU Docker tùy chọn cho tài khoản trên Linux. Xem [cách dựng và chạy](DOCKER_CPU.md). Mã chính ở `docker_worker.py`, `supervisor.py`, `worker.py` và `packaging/worker/`. Thử nghiệm với dữ liệu bảng và tài khoản giả. Chưa có môi trường public. Không mở trực tiếp cổng dịch vụ cho Internet.
+
 ## Nhận việc trong phiên mới
 
 Với thư mục mới, chạy các lệnh sau.

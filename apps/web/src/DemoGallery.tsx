@@ -102,7 +102,8 @@ function TemplateArt({ model }: { model: string }) {
   );
 }
 
-export function DemoGallery({ onCreate, busy }: { onCreate: (key: string) => void; busy: boolean }) {
+export function DemoGallery({ onCreate, busy, tabularOnly = false }: { tabularOnly?: boolean; onCreate: (key: string) => void; busy: boolean }) {
+  const available = tabularOnly ? demos.filter(([key]) => key !== 'cifar10') : demos;
   const [all, setAll] = useState(false);
   const en = getLanguage() === 'en';
   return (
@@ -110,12 +111,12 @@ export function DemoGallery({ onCreate, busy }: { onCreate: (key: string) => voi
       <div className="demo-heading">
         <h2>{en ? 'Project templates' : 'Dự án mẫu'}</h2>
         <button className="text-btn" aria-expanded={all} onClick={() => setAll(!all)}>
-          {all ? (en ? 'Show less' : 'Thu gọn') : en ? 'View all 7' : 'Xem cả 7 mẫu'}
+          {all ? (en ? 'Show less' : 'Thu gọn') : en ? 'View all ' + available.length : 'Xem cả ' + available.length + ' mẫu'}
           {all ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
         </button>
       </div>
       <div className="demo-gallery">
-        {demos.slice(0, all ? demos.length : 3).map(([key, title, description, tone]) => (
+        {available.slice(0, all ? available.length : 3).map(([key, title, description, tone]) => (
           <button key={key} disabled={busy} className={'card demo-card ' + tone} onClick={() => onCreate(key)}>
             <div className="template-preview">
               <TemplateArt model={key} />

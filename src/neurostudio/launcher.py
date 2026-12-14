@@ -27,7 +27,12 @@ def main():
         default=os.environ.get("NEUROSTUDIO_TRUSTED_ORIGIN"),
         help="Exact external HTTPS origin of the private reverse proxy",
     )
+    parser.add_argument(
+        "--worker-image", help="Local Docker image for isolated tabular CPU workers on Linux"
+    )
     args = parser.parse_args()
+    if args.worker_image is not None and (args.local or not args.worker_image.strip()):
+        parser.error("--worker-image requires account mode and a local image name")
     if args.local and (args.host != "127.0.0.1" or args.trusted_origin):
         parser.error("--local only supports loopback without --trusted-origin")
     if args.host != "127.0.0.1" and not args.trusted_origin:
@@ -64,6 +69,7 @@ def main():
             root,
             os.environ.get("NEUROSTUDIO_ENGINE_PYTHON") or engine,
             accounts=not args.local,
+            worker_image=args.worker_image,
             trusted_origin=args.trusted_origin,
         )
     except ValueError as error:

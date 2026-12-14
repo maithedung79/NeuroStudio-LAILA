@@ -65,8 +65,8 @@ Chuyển đổi nền tảng lõi của Neuro Studio từ **chế độ không c
 
 ## 4. Định hướng Giai đoạn 2 (sau 31/12/2026)
 
-1. **Cách ly thực thi huấn luyện (Containerized Workers):** Hiện thực hóa đề xuất từ `docs/DOCKER_WORKER_RFC.md` (giới hạn CPU/RAM/GPU, không chia sẻ thư mục giữa các tài khoản, tắt hoặc sandbox custom code).
-2. **Hàng đợi đa người dùng:** Mở rộng `Supervisor` để hỗ trợ giới hạn quota job theo từng tài khoản thay vì một hàng đợi dùng chung duy nhất.
+1. **Cách ly thực thi huấn luyện (Containerized Workers):** Đã có [worker Docker CPU cho dữ liệu bảng](DOCKER_CPU.md). Tiếp tục tách worker khỏi máy chủ web và bổ sung hạn mức đĩa theo `docs/DOCKER_WORKER_RFC.md` (giới hạn CPU/RAM/GPU, không chia sẻ thư mục giữa các tài khoản, tắt hoặc sandbox custom code).
+2. **Hàng đợi đa người dùng:** Đã có hạn mức 3 tác vụ mỗi tài khoản và luân phiên người dùng. Tiếp tục đo tổng thời gian CPU cho từng tài khoản.
 3. **Tái cấu trúc Frontend:** Tách `apps/web/src/main.tsx` thành các module theo trang/feature và thay thế `type Any = any` bằng kiểu TypeScript đầy đủ.
 4. **Mở rộng Visual ModelGraph:** Hỗ trợ đầu vào 1D/chuỗi cho các lớp `Conv1D`, `RNN`/`GRU`/`LSTM`, `TransformerEncoderLayer` vốn đã tồn tại trong `engine/layers.py`.
 

@@ -6,6 +6,7 @@ import subprocess
 import sys
 import threading
 import time
+from . import docker_worker
 from .util import atomic_json,read_json
 
 TERMINAL={'COMPLETED','FAILED','CANCELLED','INTERRUPTED'}
@@ -29,7 +30,8 @@ def kill_tree(process):
 
 
 class Supervisor:
-    def __init__(self,store,engine_python=None):
+    def __init__(self,store,engine_python=None,*,worker_image=None):
+        self.image = docker_worker.worker_image(worker_image) if worker_image is not None else None
         self.store=store;self.root=store.root;self.engine_python=engine_python or os.environ.get('NEUROSTUDIO_ENGINE_PYTHON',sys.executable)
         self.operation_lock=threading.RLock()
         self._turns = {}
@@ -39,11 +41,15 @@ class Supervisor:
         # Workspace lock in launcher prevents multiple owners. A previous supervisor owns no surviving processes:
         # recovery records include PID + creation time to avoid PID-reuse kills.
         import psutil
+        recovered = docker_worker.recover(self.root)
         for job in self.store.pending_jobs():
             workspace=self.store.for_owner(job['owner_id'])
             if job['state']=='QUEUED' and not (self.directory(job['id'])/'ready').exists():
                 workspace.state(job['id'],'FAILED','Job staging bị gián đoạn. Hãy tạo lần chạy mới.');continue
             if job['state'] not in TERMINAL|{'QUEUED'}:
+                if job['id'] in recovered:
+                    workspace.state(job['id'], 'INTERRUPTED', 'Docker worker bị gián đoạn.')
+                    continue
                 info=read_json(self.directory(job['id'])/'process.json',{})
                 try:
                     p=psutil.Process(info['pid'])
@@ -56,12 +62,16 @@ class Supervisor:
     def directory(self,id):return self.root/'runs'/id
     def submit(self,workspace,kind,spec,project_id=None,parent=None,key=None):
         from .storage import Conflict
+        if self.image:
+            docker_worker.validate_task(kind, spec)
         with self.operation_lock:
             if read_json(self.root/'setup.json',{}).get('state')=='RUNNING':raise Conflict('Đang cài môi trường, vui lòng chờ.')
             job=workspace.enqueue(kind,spec,project_id,parent,key)
             out=self.directory(job['id']);out.mkdir(parents=True,exist_ok=True)
             if job['state']!='QUEUED' or (out/'ready').exists():return job
             task=dict(spec,kind=kind,run_id=job['id'],project_id=project_id,parent_run=parent)
+            if self.image:
+                task['docker_required'] = True
             try:atomic_json(out/'task.json',task)
             except OSError as e:
                 workspace.state(job['id'],'FAILED','Không thể ghi task: '+str(e));raise
@@ -101,14 +111,24 @@ class Supervisor:
             self.active=job['id']
             env=os.environ.copy()
             env.pop('NEUROSTUDIO_AUTH_SECRET',None)
+            env.pop('NEUROSTUDIO_ISOLATED',None)
             env['PYTHONPATH']=str(Path(__file__).resolve().parents[1])+os.pathsep+env.get('PYTHONPATH','')
             for key in ['OMP_NUM_THREADS','MKL_NUM_THREADS','OPENBLAS_NUM_THREADS']:env[key]='2'
             env['PYTHONUNBUFFERED']='1';env['CUBLAS_WORKSPACE_CONFIG']=':4096:8'
+            marker = self.root / ('docker-' + job['id'])
             try:
+                if self.image:
+                    command = docker_worker.command(self.image, workspace, job)
+                    marker.touch()
+                else:
+                    if read_json(out/'task.json', {}).get('docker_required'):
+                        raise ValueError('Tác vụ cần Docker. Khởi động lại máy chủ với --worker-image.')
+                    command = [self.engine_python,'-m','neurostudio.worker',str(out)]
                 with open(out/'worker.log','ab') as log:
-                    self.process=subprocess.Popen([self.engine_python,'-m','neurostudio.worker',str(out)],env=env,stdout=log,stderr=log,start_new_session=os.name!='nt',creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name=='nt' else 0)
+                    self.process=subprocess.Popen(command,env=env,stdout=log,stderr=log,start_new_session=os.name!='nt',creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name=='nt' else 0)
                     import psutil
-                    atomic_json(out/'process.json',dict(pid=self.process.pid,created=psutil.Process(self.process.pid).create_time()))
+                    if not self.image:
+                        atomic_json(out/'process.json',dict(pid=self.process.pid,created=psutil.Process(self.process.pid).create_time()))
                     cancel_started=None;began=time.monotonic()
                     timeout=job['spec'].get('timeout_seconds',job['spec'].get('project',{}).get('training',{}).get('timeout_seconds',3600))
                     while self.process.poll() is None:
@@ -119,6 +139,8 @@ class Supervisor:
                             if cancel_started is None:cancel_started=time.monotonic()
                             if time.monotonic()-cancel_started>3:kill_tree(self.process);break
                         time.sleep(0.15)
+                    if self.image and self.process.returncode != 0:
+                        docker_worker.remove_container(job['id'])
                     status=read_json(out/'status.json',{})
                     retry=read_json(out/'retry-device.json')
                     task=read_json(out/'task.json',{})
@@ -129,6 +151,8 @@ class Supervisor:
                     if (out/'cancel').exists():state='CANCELLED'
                     elif self.halt.is_set():state='INTERRUPTED'
                     elif self.process.returncode!=0 or state not in TERMINAL:state='FAILED';message=message or 'Worker dừng bất thường. Xem worker.log trong gói chẩn đoán.'
+                    if state=='COMPLETED' and self.image:
+                        docker_worker.publish(workspace, job)
                     if state=='COMPLETED' and job['kind'] in ('import','download','clean','task_import'):
                         result=read_json(out/'result.json');workspace.save_dataset(result['dataset']['id'],result['dataset'])
                     if state!='COMPLETED':
@@ -136,7 +160,17 @@ class Supervisor:
                         if manifest:
                             manifest.update(completed=False,terminal_state=state);atomic_json(out/'manifest.json',manifest)
                     workspace.state(job['id'],state,message)
-            except Exception as e:workspace.state(job['id'],'FAILED',str(e))
+                if self.image:
+                    marker.unlink(missing_ok=True)
+            except Exception as e:
+                if self.image and marker.exists():
+                    try:
+                        docker_worker.remove_container(job['id'])
+                        marker.unlink()
+                    except (OSError, subprocess.SubprocessError):
+                        # Keep the durable marker for launch-time recovery.
+                        self.halt.set()
+                workspace.state(job['id'],'FAILED',str(e))
             finally:self.process=None;self.active=None
     def close(self):
         self.halt.set()

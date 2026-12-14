@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 import io
 import json
+import os
 import sys
 import time
 import zipfile
@@ -253,7 +254,10 @@ def wait_for_job(client, submitted):
 
 
 def test_real_worker_import_train_evaluate_and_download(tmp_path):
-    app = create_app(tmp_path, accounts=True, engine_python=sys.executable)
+    image = os.environ.get("NEUROSTUDIO_TEST_WORKER_IMAGE")
+    app = create_app(
+        tmp_path, accounts=True, engine_python=sys.executable, worker_image=image
+    )
     # Only the outer client runs the lifespan and the worker thread.
     with account(app, "alice") as a:
         b = TestClient(app, base_url="http://localhost")
@@ -276,6 +280,13 @@ def test_real_worker_import_train_evaluate_and_download(tmp_path):
             a, a.post(API + "/datasets/import", files={"file": ("data.csv", csv)})
         )
         dataset = imported["result"]["dataset"]
+        if image:
+            assert a.get(API + "/system/status").json()["worker_mode"] == "docker-cpu"
+            assert a.post(API + "/explain").status_code == 422
+            profiled = wait_for_job(
+                a, a.post(API + "/datasets/" + dataset["id"] + "/profile", json={})
+            )
+            assert profiled["result"]
         assert dataset in a.get(API + "/datasets").json()
         assert dataset not in b.get(API + "/datasets").json()
         project = create(a)
@@ -357,3 +368,47 @@ def test_round_robin_keeps_fifo_and_skips_unready(accounts, tmp_path):
     supervisor.ready(a1)
     assert [supervisor.claim_next()["id"] for _ in range(4)] == [a1, b2, a2, a3]
     assert supervisor.claim_next() is None
+
+
+def test_docker_worker_cancel(tmp_path, monkeypatch):
+    import subprocess
+    from neurostudio import docker_worker
+
+    image = os.environ.get("NEUROSTUDIO_TEST_WORKER_IMAGE")
+    if not image:
+        pytest.skip("Set NEUROSTUDIO_TEST_WORKER_IMAGE to run Docker cancellation")
+    app = create_app(tmp_path, accounts=True, worker_image=image)
+    original = docker_worker.command
+
+    def sleeping_worker(image, workspace, job):
+        args = original(image, workspace, job)
+        return [*args[:-2], "--entrypoint", "sleep", image, "120"]
+
+    monkeypatch.setattr(docker_worker, "command", sleeping_worker)
+    with account(app, "alice") as client:
+        project = create(client)
+        job = client.post(
+            API + "/runs", json={"project_id": project["id"], "revision": 1}
+        ).json()
+        path = API + "/runs/" + job["id"]
+        name = docker_worker.container_name(job["id"])
+
+        def running():
+            return (
+                name
+                in subprocess.check_output(
+                    ["docker", "ps", "--format", "{{.Names}}"], text=True, timeout=10
+                ).splitlines()
+            )
+
+        deadline = time.monotonic() + 45
+        while not running():
+            assert time.monotonic() < deadline
+            time.sleep(0.3)
+        client.post(path + "/cancel").raise_for_status()
+        deadline = time.monotonic() + 30
+        while client.get(path).json()["state"] != "CANCELLED":
+            assert time.monotonic() < deadline
+            time.sleep(0.2)
+        assert not running()
+        assert client.get(API + "/system/status").json()["queue"]["active"] == 0

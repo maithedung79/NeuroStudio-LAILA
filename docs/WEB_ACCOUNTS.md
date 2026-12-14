@@ -64,7 +64,7 @@ Máy chủ chạy lần lượt từng tác vụ. Các tài khoản có tác v�
 
 ## Dùng thử trong nhóm tin cậy
 
-Đây là cấu hình máy chủ thử nghiệm riêng. Đặt dịch vụ sau lớp kiểm soát truy cập của nhóm và proxy HTTPS. Chỉ những người được phép vào URL thử nghiệm mới nên tiếp cận trang đăng ký. Tất cả người dùng chia sẻ CPU, GPU, đĩa và một hàng đợi worker chạy tuần tự. Mỗi tài khoản có tối đa 3 tác vụ chưa kết thúc. Chưa có cách ly bằng container hay hạn mức CPU, bộ nhớ và đĩa theo tài khoản. Không đưa dịch vụ ra Internet công cộng.
+Đây là cấu hình máy chủ thử nghiệm riêng. Đặt dịch vụ sau lớp kiểm soát truy cập của nhóm và proxy HTTPS. Chỉ những người được phép vào URL thử nghiệm mới nên tiếp cận trang đăng ký. Tất cả người dùng chia sẻ CPU, GPU, đĩa và một hàng đợi worker chạy tuần tự. Mỗi tài khoản có tối đa 3 tác vụ chưa kết thúc. Chế độ mặc định chạy worker dưới dạng tiến trình trên máy chủ. Với dữ liệu bảng, có thể chọn [worker Docker CPU](DOCKER_CPU.md) để giới hạn CPU và RAM từng tác vụ. Chưa có hạn mức đĩa cho từng tài khoản. Không đưa dịch vụ ra Internet công cộng.
 
 Ví dụ cho proxy và ứng dụng cùng máy, thay tên miền mẫu bằng tên thực tế.
 

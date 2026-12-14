@@ -552,7 +552,7 @@ def image_evaluate(model,ds,indices,labels,device,batch_size,control=lambda:None
     return add_custom(classification_result(ys,np.asarray(scores).argmax(1),labels,scores,indices),config or {},np.asarray(ys),np.asarray(scores).argmax(1),np.asarray(scores))
 
 
-def evaluate_holdout(spec,descriptor,out):
+def evaluate_holdout(spec,descriptor,out,*,save=True):
     verify_dataset(descriptor)
     import numpy as np
     out=Path(out);manifest=json.loads((out/"manifest.json").read_text(encoding='utf-8'));splits=json.loads((out/"splits.json").read_text(encoding='utf-8'))
@@ -568,7 +568,8 @@ def evaluate_holdout(spec,descriptor,out):
         ds,_,labels=image_data(spec,descriptor);model=build_model(spec);model.load_state_dict(load_file(str(out/"model.safetensors")))
         result=image_evaluate(model,ds,splits["test"],labels,torch.device("cpu"),spec["training"]["batch_size"],config=spec["training"])
     result.update(split="test",split_hash=manifest["split_hash"],metric_spec=manifest["metric_spec"])
-    dump(out/"test-evaluation.json",result);return result
+    if save:dump(out/"test-evaluation.json",result)
+    return result
 
 
 def inference(out, sample=None):
