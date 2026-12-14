@@ -1,0 +1,120 @@
+import { AuthClientError, createAuthClient } from '../client/http.js';
+import type { AuthClient, AuthMe, AuthUser } from '../client/types.js';
+
+export type BrowserSession = {
+  accounts: boolean;
+  client: AuthClient;
+  current: AuthMe | null;
+  csrf: string;
+  expired: boolean;
+};
+
+export type StudioApi = (path: string, body?: unknown, method?: string) => Promise<any>;
+
+export type WorkspaceSession = {
+  user: AuthUser | null;
+  api: StudioApi;
+  logout: () => Promise<void>;
+  passwordChanged: () => void;
+  updateProfile: (profile: AuthMe) => void;
+};
+
+export async function bootstrap(fetchImpl: typeof fetch): Promise<BrowserSession> {
+  const response = await fetchImpl('/api/v1/session', {
+    credentials: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
+  });
+  if (!response.ok) throw new Error('BOOTSTRAP_FAILED');
+  const data = await response.json();
+  if (!data || typeof data.token !== 'string' || !data.token || typeof data.accounts !== 'boolean') {
+    throw new Error('INVALID_BOOTSTRAP');
+  }
+
+  const csrf: string = data.token;
+  const session: BrowserSession = {
+    accounts: data.accounts,
+    csrf,
+    expired: false,
+    current: null,
+    client: createAuthClient({
+      getCsrfToken: () => csrf,
+      fetchImpl: (input, init) => {
+        // A tab left in the background must not sign out a newly selected account.
+        if (session.current && init?.method === 'POST') {
+          const headers = new Headers(init.headers);
+          headers.set('X-Neuro-Account', session.current.user.id);
+          return fetchImpl(input, { ...init, headers });
+        }
+        return fetchImpl(input, init);
+      },
+    }),
+  };
+  // A cookie hint skips an unnecessary 401 on first visit. Only /auth/me can confirm identity.
+  if (session.accounts && data.has_account_cookie !== false) {
+    try {
+      session.current = await session.client.me();
+    } catch (error) {
+      if (!(error instanceof AuthClientError) || error.status !== 401 || error.code === 'SESSION_REQUIRED')
+        throw error;
+      session.expired = error.code === 'TOKEN_EXPIRED' || error.code === 'TOKEN_INVALID';
+    }
+  }
+  return session;
+}
+
+export async function confirmSession(session: BrowserSession, expectedId: string): Promise<AuthMe> {
+  const confirmed = await session.client.me();
+  if (confirmed.user.id !== expectedId) throw new Error('ACCOUNT_CHANGED');
+  session.current = confirmed;
+  return confirmed;
+}
+
+export class WorkspaceError extends Error {
+  readonly code: string;
+  readonly status: number;
+
+  constructor(code: string, status: number, message: string) {
+    super(message);
+    this.code = code;
+    this.status = status;
+  }
+}
+
+/** All requests from this workspace (including timers) retain the original account id. */
+export function workspaceApi(
+  session: BrowserSession,
+  fetchImpl: typeof fetch,
+  signal: AbortSignal,
+  invalidate: () => void,
+): StudioApi {
+  const account = session.current?.user.id;
+  if (session.accounts && !account) throw new Error('AUTH_REQUIRED');
+  return async (path, body, method = body === undefined ? 'GET' : 'POST') => {
+    const form = body instanceof FormData;
+    const headers = new Headers();
+    if (account) headers.set('X-Neuro-Account', account);
+    if (method !== 'GET') headers.set('X-NeuroStudio', session.csrf);
+    if (body !== undefined && !form) headers.set('Content-Type', 'application/json');
+    const response = await fetchImpl('/api/v1' + path, {
+      method,
+      headers,
+      signal,
+      credentials: 'same-origin',
+      cache: 'no-store',
+      redirect: 'error',
+      body: body === undefined ? undefined : form ? body : JSON.stringify(body),
+    });
+    if (response.ok && response.headers.get('Content-Type')?.startsWith('application/zip')) {
+      return response.blob();
+    }
+    const data = await response.json().catch(() => null);
+    if (!response.ok || data == null) {
+      // Do not replay a write after a restart, an expired session or an account switch.
+      if (!signal.aborted && (response.status === 401 || data?.code === 'CSRF_REJECTED')) invalidate();
+      const detail = typeof data?.detail === 'string' ? data.detail : data?.detail?.[0]?.msg;
+      throw new WorkspaceError(data?.code ?? 'HTTP_ERROR', response.status, detail || 'HTTP ' + response.status);
+    }
+    return data;
+  };
+}

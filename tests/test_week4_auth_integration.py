@@ -16,6 +16,7 @@ def bootstrap(client):
     response = client.get(API + "/session")
     assert response.status_code == 200
     assert response.json()["accounts"] is True
+    assert response.json()["has_account_cookie"] == ("neuro_auth" in client.cookies)
     client.headers["X-NeuroStudio"] = response.json()["token"]
 
 

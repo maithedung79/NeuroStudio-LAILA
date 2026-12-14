@@ -130,7 +130,10 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
     async def invalid(request,e):return JSONResponse({'detail':str(e),'code':'INVALID_INPUT'},status_code=422)
     @app.get('/api/v1/session')
     def session(request: Request):
-        response = JSONResponse(dict(token=token, version=__version__, accounts=accounts))
+        response = JSONResponse(dict(
+            token=token, version=__version__, accounts=accounts,
+            has_account_cookie=accounts and bool(request.cookies.get("neuro_auth")),
+        ))
         response.set_cookie("neuro_session", token, httponly=True, samesite="strict",
                             secure=app.state.secure_cookies or request.url.scheme == "https")
         return response

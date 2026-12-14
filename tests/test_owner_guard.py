@@ -1,6 +1,6 @@
 """Exercise the injected ownership guard independently of HTTP route logic."""
 
-from fastapi import Depends
+from fastapi import APIRouter, Depends
 from fastapi.testclient import TestClient
 
 from neurostudio.api import create_app
@@ -25,17 +25,17 @@ class FakeOwners:
 def test_guard_matrix_for_both_kinds(tmp_path):
     app = create_app(tmp_path, accounts=True, start_worker=False)
     # Supply a test route ahead of the frontend mount.
-    frontend = app.router.routes.pop()
+    examples = APIRouter()
     for kind in ("project", "run"):
 
-        @app.get(
+        @examples.get(
             "/api/v1/example/" + kind + "/{id}",
             dependencies=[Depends(require_resource_owner(kind))],
         )
         def example(id: str):
             return id
 
-    app.router.routes.append(frontend)
+    app.router.routes[:0] = examples.routes
 
     with TestClient(app, base_url="http://localhost") as client:
         base = "/api/v1/example/"

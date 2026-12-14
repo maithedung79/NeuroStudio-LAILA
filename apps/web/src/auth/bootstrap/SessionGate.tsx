@@ -1,0 +1,190 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import type { AuthMe } from '../client/types';
+import { AuthClientError } from '../client/http';
+import { getLanguage, localizePayload, setLanguagePreference, t } from '../../i18n';
+import type { Language } from '../../i18n';
+import { Welcome } from './Welcome';
+import { bootstrap, confirmSession, workspaceApi, WorkspaceError } from './session';
+import type { BrowserSession, WorkspaceSession } from './session';
+
+export type Preferences = {
+  language: Language;
+  setLanguage: (language: Language) => void;
+  theme: string;
+  setTheme: (theme: string) => void;
+};
+
+type Announcement = 'password' | 'expired' | 'logout' | null;
+const signalKey = 'neurostudio-session-change';
+
+function announce(change: 'account' | 'profile') {
+  // Storage events are delivered only to other tabs. No account or session data is persisted.
+  localStorage.setItem(signalKey, change + '-' + crypto.randomUUID());
+}
+
+export function SessionGate({ children }: { children: (props: WorkspaceSession & Preferences) => ReactNode }) {
+  const [browser, setBrowser] = useState<BrowserSession | null>(null);
+  const [offline, setOffline] = useState(false);
+  const [message, setMessage] = useState<Announcement>(null);
+  const [language, changeLanguage] = useState(getLanguage);
+  const [theme, changeTheme] = useState(document.documentElement.dataset.theme || 'light');
+  const generation = useRef(0);
+
+  const preferences = {
+    theme,
+    language,
+    setLanguage(next: Language) {
+      setLanguagePreference(next);
+      changeLanguage(next);
+    },
+    setTheme(next: string) {
+      document.documentElement.dataset.theme = next;
+      localStorage.setItem('neurostudio-theme', next);
+      changeTheme(next);
+    },
+  };
+
+  const sync = useCallback(async (reset = true) => {
+    const request = ++generation.current;
+    if (reset) setBrowser(null);
+    setOffline(false);
+    try {
+      const session = await bootstrap(fetch);
+      if (generation.current !== request) return;
+      setBrowser(session);
+      if (session.current || !session.accounts) setMessage(null);
+      else if (session.expired) setMessage('expired');
+    } catch {
+      if (request === generation.current && reset) setOffline(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void sync();
+    function onChange(event: StorageEvent) {
+      if (event.key !== signalKey) return;
+      setMessage(null);
+      void sync(!event.newValue?.startsWith('profile-'));
+    }
+    function onReturn(event: PageTransitionEvent) {
+      if (event.persisted) void sync();
+    }
+    window.addEventListener('storage', onChange);
+    window.addEventListener('pageshow', onReturn);
+    return () => {
+      generation.current++;
+      window.removeEventListener('storage', onChange);
+      window.removeEventListener('pageshow', onReturn);
+    };
+  }, [sync]);
+
+  useEffect(() => {
+    if (!browser?.current) return;
+    const remaining = browser.current.expires_at * 1000 - Date.now();
+    const timer = window.setTimeout(() => void sync(), Math.min(2147483647, Math.max(1000, remaining + 100)));
+    function onVisible() {
+      if (document.visibilityState === 'visible') void sync(false);
+    }
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [browser, sync]);
+
+  if (!browser || (browser.accounts && !browser.current)) {
+    return (
+      <Welcome
+        {...preferences}
+        client={browser?.client}
+        offline={offline}
+        message={message}
+        retry={() => void sync()}
+        onAuthenticated={async ({ user }) => {
+          if (!browser) return;
+          const request = ++generation.current;
+          try {
+            const current = await confirmSession(browser, user.id);
+            if (generation.current !== request) return;
+            setBrowser({ ...browser, current, expired: false });
+            setMessage(null);
+            announce('account');
+          } catch {
+            if (generation.current === request) void sync();
+          }
+        }}
+      />
+    );
+  }
+
+  const identity = browser.current ? browser.current.user.id + ':' + browser.current.expires_at : 'local';
+  return (
+    <BoundWorkspace
+      key={identity}
+      session={browser}
+      sync={sync}
+      onProfile={(current) => {
+        setBrowser({ ...browser, current });
+        announce('profile');
+      }}
+      onExit={(reason) => {
+        setMessage(reason);
+        void sync();
+        announce('account');
+      }}
+    >
+      {(props) => children({ ...props, ...preferences })}
+    </BoundWorkspace>
+  );
+}
+
+function BoundWorkspace({
+  session,
+  sync,
+  children,
+  onProfile,
+  onExit,
+}: {
+  session: BrowserSession;
+  sync: () => Promise<void>;
+  children: (props: WorkspaceSession) => ReactNode;
+  onProfile: (profile: AuthMe) => void;
+  onExit: (reason: Announcement) => void;
+}) {
+  // A new account gets an entirely new workspace, including editor state, polls and event streams.
+  const [controller] = useState(() => new AbortController());
+  useEffect(() => () => controller.abort(), [controller]);
+  const api = useMemo<WorkspaceSession['api']>(() => {
+    const request = workspaceApi(session, fetch, controller.signal, () => void sync());
+    return async (path: string, body?: unknown, method?: string) => {
+      try {
+        const data = await request(path, body, method);
+        return data instanceof Blob ? data : localizePayload(data);
+      } catch (error) {
+        if (error instanceof WorkspaceError) error.message = t(error.message);
+        throw error;
+      }
+    };
+  }, [session.csrf, controller, sync]);
+  return children({
+    api,
+    user: session.current?.user ?? null,
+    updateProfile: (profile) => {
+      if (!controller.signal.aborted) onProfile(profile);
+    },
+    passwordChanged: () => {
+      if (!controller.signal.aborted) onExit('password');
+    },
+    logout: async () => {
+      try {
+        await session.client.logout();
+        if (!controller.signal.aborted) onExit('logout');
+      } catch (error) {
+        if (error instanceof AuthClientError && (error.status === 401 || error.code === 'CSRF_REJECTED'))
+          await sync();
+        else throw error;
+      }
+    },
+  });
+}

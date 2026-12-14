@@ -1,6 +1,6 @@
 import messages from './messages.en.json';
 export type Language='vi'|'en';
-let current:Language=localStorage.getItem('neurostudio-language')==='vi'?'vi':'en';
+let current:Language=localStorage.getItem('neurostudio-language')==='en'?'en':'vi';
 document.documentElement.lang=current;
 export function getLanguage(){return current}
 export function setLanguagePreference(value:Language){current=value;localStorage.setItem('neurostudio-language',value);document.documentElement.lang=value}

@@ -5,13 +5,15 @@ export class AuthClientError extends Error {
   readonly detail: string;
   /** HTTP status, or 0 when no response was received. */
   readonly status: number;
+  readonly field?: string;
 
-  constructor(code: string, detail: string, status: number) {
+  constructor(code: string, detail: string, status: number, field?: string) {
     super(detail);
     this.name = 'AuthClientError';
     this.code = code;
     this.detail = detail;
     this.status = status;
+    this.field = field;
   }
 }
 
@@ -59,7 +61,8 @@ function httpError(status: number, value: unknown): AuthClientError {
     ? value.code : fallbackCodes[status] ?? 'HTTP_ERROR';
   const detail = isRecord(value) && typeof value.detail === 'string' && value.detail
     ? value.detail : 'The authentication request failed.';
-  return new AuthClientError(code, detail, status);
+  const field = isRecord(value) && typeof value.field === 'string' ? value.field : undefined;
+  return new AuthClientError(code, detail, status, field);
 }
 
 /** Cookie-based client. No token persistence, bootstrap requests or automatic retries. */

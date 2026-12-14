@@ -104,7 +104,8 @@ def _read_archive(file):
             progress = json.loads(archive.read("progress.json"))
             paths = names - {"manifest.json", "progress.json", "README.txt"}
             if (
-                not isinstance(progress, dict)
+                len(paths) > 1000
+                or not isinstance(progress, dict)
                 or manifest != {"format": FORMAT, "projects": len(paths)}
                 or not all(
                     re.fullmatch(r"projects/[a-zA-Z0-9_-]{1,128}\.json", p)
