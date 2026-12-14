@@ -178,3 +178,14 @@ def test_login_and_conflict_errors(client):
     assert all(r.status_code == 401 for r in wrong)
     assert wrong[0].json() == wrong[1].json()
     assert wrong[0].json()["code"] == "INVALID_CREDENTIALS"
+
+
+def test_old_tab_cannot_read_or_end_the_new_session(client):
+    signed = client.post(AUTH + "/register", json=DATA, headers=CSRF)
+    wrong = {**CSRF, "X-Neuro-Account": "another-account"}
+    for response in (client.get(AUTH + "/me", headers=wrong), client.post(AUTH + "/logout", headers=wrong)):
+        assert response.status_code == 401
+        assert response.json()["code"] == "ACCOUNT_CHANGED"
+        assert set(response.json()) == {"code", "detail"}
+        assert response.headers["cache-control"] == "no-store"
+    assert client.get(AUTH + "/me").json()["user"] == signed.json()["user"]

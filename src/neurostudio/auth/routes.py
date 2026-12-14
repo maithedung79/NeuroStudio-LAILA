@@ -167,8 +167,9 @@ def create_auth_router(user_repo: UserRepository, auth_service: AuthService) -> 
         return signed_in(user, request, response)
 
     @router.get("/me")
-    def me(token: str = Depends(account_token)) -> dict:
+    def me(request: Request, token: str = Depends(account_token)) -> dict:
         current = auth_service.verify_token(token)
+        check_expected_account(request, current)
         user = user_repo.get_by_id(current.id)
         if not user:
             raise AuthError("TOKEN_INVALID", "Tài khoản không còn tồn tại.")

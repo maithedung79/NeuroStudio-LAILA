@@ -143,3 +143,43 @@ def test_trusted_origin_is_exact_and_uses_secure_cookies(tmp_path: Path):
     ):
         with pytest.raises(ValueError):
             create_app(tmp_path, accounts=True, trusted_origin=invalid)
+
+
+def test_two_fresh_logins_keep_independent_cookies_and_csrf(tmp_path):
+    app = create_app(tmp_path, accounts=True, start_worker=False)
+    with TestClient(app, base_url=HOST) as a, TestClient(app, base_url=HOST) as b:
+        users = [register(a, "alice"), register(b, "bob")]
+        for client, user in zip((a, b), users, strict=True):
+            local_cookie = client.cookies["neuro_session"]
+            assert client.post(API + "/auth/logout").status_code == 200
+            data = {"identifier": user["username"], "password": PASSWORD}
+            refused = client.post(
+                API + "/auth/login", json=data, headers={"X-NeuroStudio": "bad"}
+            )
+            assert refused.status_code == 403
+            assert refused.json()["code"] == "CSRF_REJECTED"
+            assert "neuro_auth" not in client.cookies
+            signed = client.post(API + "/auth/login", json=data)
+            assert signed.status_code == 200
+            assert set(signed.json()) == {
+                "user",
+                "access_token",
+                "expires_at",
+                "token_type",
+            }
+            assert signed.json()["user"] == user
+            assert "password_hash" not in signed.text
+            assert client.cookies["neuro_session"] == local_cookie
+            assert client.cookies["neuro_auth"] == signed.json()["access_token"]
+            assert client.get(API + "/auth/me").json() == {
+                "user": user,
+                "expires_at": signed.json()["expires_at"],
+            }
+        assert a.cookies["neuro_auth"] != b.cookies["neuro_auth"]
+        stale = a.get(API + "/auth/me", headers={"X-Neuro-Account": users[1]["id"]})
+        assert stale.status_code == 401 and stale.json()["code"] == "ACCOUNT_CHANGED"
+        assert a.post(API + "/auth/logout").json() == {"logged_out": True}
+        assert a.get(API + "/auth/me").status_code == 401
+        assert b.get(API + "/auth/me").json()["user"] == users[1]
+        assert b.post(API + "/auth/logout").status_code == 200
+        assert b.get(API + "/auth/me").status_code == 401
