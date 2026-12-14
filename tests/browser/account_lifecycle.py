@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 
 from playwright.sync_api import expect, sync_playwright
 
-from https_studio import https_studio
+from https_studio import broker_offline, https_studio
 from web_journey import DESKTOP, PHONE, SMALL, capture, fits, login, nav, submit
 
 
@@ -19,7 +19,7 @@ def visit_link(page, inbox, origin, purpose, recipient):
     assert page.evaluate("!location.hash && !location.search")
 
 
-def exercise(page, origin, inbox, screenshots):
+def exercise(page, origin, inbox, screenshots, production_folder=None):
     name, email = "minh.anh", "minh.anh@example.org"
     original = secrets.token_urlsafe(18)
     password = secrets.token_urlsafe(18)
@@ -78,7 +78,24 @@ def exercise(page, origin, inbox, screenshots):
     page.locator(".demo-card").first.click()
     expect(page.locator(".studio")).to_be_visible()
     nav(page, "Huấn luyện")
-    page.get_by_role("button", name="Bắt đầu huấn luyện").first.click()
+    start = page.get_by_role("button", name="Bắt đầu huấn luyện").first
+    if production_folder:
+        with broker_offline(production_folder):
+            notice = page.locator(".worker-offline")
+            expect(notice).to_contain_text("Dịch vụ CPU tạm dừng")
+            expect(start).to_be_disabled()
+            page.locator(".language-toggle").click()
+            expect(notice).to_contain_text("CPU service offline")
+            page.set_viewport_size(SMALL)
+            fits(page)
+            page.set_viewport_size(PHONE)
+            capture(page, screenshots, "cpu-offline-mobile")
+            page.locator(".language-toggle").click()
+            page.set_viewport_size(DESKTOP)
+        expect(notice).to_have_count(0)
+        expect(start).to_be_enabled()
+        print("PASS broker disconnect, VI/EN at 320/390px and automatic recovery")
+    start.click()
     expect(page.locator(".run-status .pill")).to_have_text("Hoàn tất", timeout=90000)
     nav(page, "Dự án của tôi")
     page.locator(".library-actions button").first.click()
@@ -186,7 +203,13 @@ def main():
                     if r.status >= 500
                     else None,
                 )
-                exercise(page, origin, inbox, args.screenshots)
+                exercise(
+                    page,
+                    origin,
+                    inbox,
+                    args.screenshots,
+                    Path(temp) if args.production else None,
+                )
                 assert not errors, errors
                 assert not any(
                     code in (Path(temp) / "web.log").read_text()

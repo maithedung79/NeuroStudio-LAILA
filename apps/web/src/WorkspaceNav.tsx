@@ -238,13 +238,14 @@ export function Environment({
   system: { worker_mode?: string; engine_ready: boolean; engine_torch: boolean; engine_nlp: boolean; torch_version?: string };
 }) {
   const en = getLanguage() === 'en';
+  const isolated = system.worker_mode === 'docker-cpu';
   return (
     <div className="content environment-page">
       <div className="eyebrow">NEURO STUDIO</div>
       <h1>{en ? 'Training environment' : 'Môi trường huấn luyện'}</h1>
       <p className="subtitle">
-        {system.worker_mode === 'docker-cpu'
-          ? (en ? 'Each tabular job runs offline in its own Docker container with 2 CPUs and 2 GiB of memory.' : 'Mỗi tác vụ dữ liệu bảng chạy trong một container Docker riêng, không có mạng, với 2 CPU và 2 GiB bộ nhớ.')
+        {isolated
+          ? (en ? 'Each tabular job runs in a separate CPU container without network access.' : 'Mỗi tác vụ dữ liệu bảng chạy trong một container CPU riêng và không kết nối mạng.')
           : en
           ? 'The server runs your projects with the tools below.'
           : 'Máy chủ dùng các công cụ dưới đây để chạy dự án của bạn.'}
@@ -254,16 +255,21 @@ export function Environment({
           ['scikit-learn · Iris, Diabetes, CSV', system.engine_ready],
           ['PyTorch ' + (system.torch_version || ''), system.engine_torch],
           ['Transformers · PEFT', system.engine_nlp],
-        ].map(([label, enabled]) => (
+        ].map(([label, enabled], index) => (
           <div className="column-stat" key={String(label)}>
             <strong>{label}</strong>
             <span className={'pill ' + (enabled ? 'mint' : '')}>
-              {enabled ? (en ? 'Ready' : 'Sẵn sàng') : en ? 'Not installed' : 'Chưa cài đặt'}
+              {enabled ? (en ? 'Ready' : 'Sẵn sàng') : isolated
+                ? (index === 0 ? (en ? 'Offline' : 'Tạm dừng') : (en ? 'Unavailable' : 'Không hỗ trợ'))
+                : en ? 'Not installed' : 'Chưa cài đặt'}
             </span>
           </div>
         ))}
         <p>
-          {en
+          {isolated
+            ? (en ? 'This server supports built-in models for tabular data. Contact the operator if the CPU service stays offline.'
+                  : 'Máy chủ hỗ trợ mô hình có sẵn cho dữ liệu bảng. Nếu dịch vụ CPU dừng lâu, hãy báo cho người quản lý.')
+            : en
             ? 'To install an engine on your own computer, stop the server, start Neuro Studio with --local and open System & setup. On a shared server, contact the operator.'
             : 'Nếu dùng máy cá nhân, hãy dừng máy chủ, chạy Neuro Studio với --local rồi vào Máy & cài đặt để cài thêm công cụ. Nếu dùng máy chủ chung, hãy liên hệ người quản lý.'}
         </p>
