@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, FastAPI, Request, HTTPException, UploadF
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
-from . import account_data, project_routes
+from . import account_data, personal_data, project_routes, quota
 from .body_limit import BodyLimit
 from .auth.bootstrap import configure_accounts
 from .auth.contracts import AuthError
@@ -78,7 +78,9 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
     workspace = APIRouter(dependencies=[Depends(current_workspace)])
     workspace.include_router(project_routes.router)
     if accounts:
+        quota.Limits.configured()
         workspace.include_router(account_data.router)
+        workspace.include_router(personal_data.router)
     maintenance = APIRouter(dependencies=[Depends(local_only)])
 
     @app.exception_handler(AuthError)
@@ -132,6 +134,12 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
         response.headers['X-Content-Type-Options']='nosniff';response.headers['Referrer-Policy']='no-referrer';response.headers['X-Frame-Options']='DENY'
         response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'"
         return response
+    @app.exception_handler(quota.StorageFull)
+    async def storage_full(request, error):
+        return JSONResponse({
+            'code': 'STORAGE_LIMIT', 'reason': error.reason,
+            'detail': 'Đã hết dung lượng hoặc số tệp cho phép. Mở Tài khoản để dọn dữ liệu.',
+        }, status_code=413)
     @app.exception_handler(QueueFull)
     async def queue_full(request, e):
         return JSONResponse({
@@ -237,6 +245,16 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
             expected='ảnh (CIFAR-10, ZIP hoặc thư mục ảnh)' if project.backend=='torch' else 'bảng (Iris hoặc CSV)'
             raise ValueError(f"MODALITY: Dự án {project.backend} cần dữ liệu {expected}. Dataset đang chọn: {desc.get('name',desc['kind'])}. Mở Dữ liệu để chọn lại; kiến trúc mô hình được giữ nguyên.")
         return desc
+    async def check_upload(store, uploads, archive=False):
+        if not store.owner_id:
+            return
+        from starlette.concurrency import run_in_threadpool
+        def capacity():
+            with store.connect(snapshot=True) as db:
+                quota.check(db, store, extra_bytes=sum(file.size or 0 for file in uploads),
+                            extra_files=1 if archive else len(uploads))
+        await run_in_threadpool(capacity)
+
     def enqueue(store, kind,spec,project_id=None,parent=None,key=None):
         if read_json(store.root/'setup.json',{}).get('state')=='RUNNING':raise Conflict('Đang cài môi trường, vui lòng chờ.')
         job=supervisor.submit(store, kind,spec,project_id,parent,key);supervisor.ready(job['id']);return job
@@ -266,6 +284,7 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
     @workspace.post('/api/v1/tasks/series/import')
     async def import_series(store: CurrentWorkspace, file:UploadFile=File(...),value_column:str=Form('value'),time_column:str=Form(''),window:int=Form(16),horizon:int=Form(1)):
         if Path(file.filename or '').suffix.lower()!='.csv' or not 2<=window<=256 or not 1<=horizon<=256:raise ValueError('SERIES_IMPORT: CSV required; window/horizon must be within limits.')
+        await check_upload(store, [file])
         identifier=uuid.uuid4().hex;directory=store.root/'datasets'/identifier;directory.mkdir(parents=True);path=directory/'source.csv';total=0
         try:
             with path.open('wb') as out:
@@ -281,6 +300,7 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
         ext=Path(file.filename or '').suffix.lower()
         if ext not in {'.zip','.csv'}:raise ValueError('DATASET_FILE: Chọn ZIP chứa manifest.json hoặc CSV văn bản.')
         if not text_column.strip() or not target_column.strip() or max(len(text_column),len(target_column))>500:raise ValueError('CSV_COLUMNS: Tên cột không hợp lệ.')
+        await check_upload(store, [file])
         id=uuid.uuid4().hex;folder=store.root/'datasets'/id;folder.mkdir(parents=True)
         archive=folder/('source'+ext);total=0
         try:
@@ -357,6 +377,7 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
         if job['spec']['config']['task'] in ['text_classification','text_generation']:raise ValueError('PREDICT_TEXT: Dùng ô văn bản để dự đoán.')
         ext=Path(file.filename or '').suffix.lower();audio=job['spec']['config']['task']=='audio_classification'
         if ext not in ({'.wav'} if audio else {'.png','.jpg','.jpeg'}):raise ValueError('PREDICT_FILE: Cần WAV cho audio hoặc PNG/JPG cho ảnh.')
+        await check_upload(store, [file])
         folder=store.root/'uploads';folder.mkdir(exist_ok=True);path=folder/(uuid.uuid4().hex+ext);size=0
         try:
             with open(path,'wb') as out:
@@ -389,6 +410,7 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
             if len(extensions)!=1 or not extensions<={'.csv','.zip'} or extensions=={'.zip'} and task!='classification':raise ValueError('SPLIT_FORMAT: Use matching CSV files or image ZIPs. Images support classification.')
             fraction=float(form.get('holdout_test_fraction',.5))
             if not 0<fraction<1:raise ValueError('SPLIT_RATIO: Holdout test fraction must be between 0 and 1.')
+            await check_upload(store, list(files.values()))
             identifier=uuid.uuid4().hex;folder=store.root/'datasets'/identifier;folder.mkdir(parents=True);paths={}
             try:
                 for key,file in files.items():
@@ -408,6 +430,7 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
     async def import_dataset(store: CurrentWorkspace, file:UploadFile=File(...)):
         ext=Path(file.filename or '').suffix.lower()
         if ext not in {'.csv','.zip'}:raise ValueError('FILE_TYPE: Chỉ nhận CSV hoặc ZIP ảnh.')
+        await check_upload(store, [file])
         id=uuid.uuid4().hex;folder=store.root/'datasets'/id;folder.mkdir(parents=True)
         path=folder/('source'+ext);size=0
         try:
@@ -431,6 +454,7 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
             if not uploads:raise ValueError('EMPTY_DATASET: Thư mục không có ảnh.')
             paths=[PurePosixPath(f.filename.replace('\\','/')) for f in uploads]
             strip_root=all(len(p.parts)>=3 for p in paths) and len({p.parts[0] for p in paths})==1
+            await check_upload(store, uploads, archive=True)
             id=uuid.uuid4().hex;folder=store.root/'datasets'/id;folder.mkdir(parents=True)
             archive=folder/'source.zip';total=0
             try:
@@ -453,7 +477,11 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
         if source['kind'] not in {'csv','iris'}:raise ValueError('Chỉ hỗ trợ xóa dòng trùng CSV/Iris ở Alpha.')
         new_id=uuid.uuid4().hex;folder=store.root/'datasets'/new_id;folder.mkdir(parents=True)
         descriptor=dict(id=new_id,kind='csv',name=source.get('name','Dataset')+' · deduplicated',path=str(folder/'data.csv'),parent_id=id)
-        return enqueue(store, 'clean',dict(dataset=source,output_dataset=descriptor))
+        try:
+            return enqueue(store, 'clean',dict(dataset=source,output_dataset=descriptor))
+        except Exception:
+            shutil.rmtree(folder,ignore_errors=True)
+            raise
     @workspace.post('/api/v1/preview')
     def transform_preview(store: CurrentWorkspace, project:Project):
         return enqueue(store, 'preview',dict(project=resolve(project),dataset=project_dataset(store, project)))
@@ -569,7 +597,6 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
     def test_evaluate(store: CurrentWorkspace, id:str):
         j=store.job(id)
         if j['kind']!='train' or j['state']!='COMPLETED':raise Conflict('Chờ training hoàn tất trước khi đánh giá test.')
-        count=read_json(supervisor.directory(id)/'test-history.json',[]);count.append(time.time());atomic_json(supervisor.directory(id)/'test-history.json',count)
         return enqueue(store, 'evaluate',dict(**j['spec'],run_directory=str(supervisor.directory(id))),j['project_id'],id)
     @workspace.post('/api/v1/runs/{id}/inference')
     async def predict(store: CurrentWorkspace, id:str,request:Request):

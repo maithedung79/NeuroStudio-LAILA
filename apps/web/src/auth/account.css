@@ -31,3 +31,20 @@
   .account-settings { max-width: 680px; }
   .account-grid { display: block; }
 }
+
+.storage-header, .storage-panel dl > div { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.storage-header { margin-bottom: 14px; }
+.storage-header h2 { margin: 0; }
+.storage-header .text-btn { min-width: 40px; min-height: 40px; }
+.storage-panel progress { width: 100%; height: 13px; display: block; margin: 8px 0; accent-color: var(--accent); }
+.storage-panel dl { font-size: 14px; margin-block: 18px; }
+.storage-panel dl > div { padding-block: 5px; color: var(--text-secondary); }
+.storage-panel dd { margin: 0; color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.storage-panel small { color: var(--text-secondary); line-height: 1.5; }
+.storage-panel .cleanup-button { width: 100%; justify-content: flex-start; text-align: left; margin-bottom: 10px; min-height: 44px; white-space: normal; height: auto; }
+.cleanup-button span { margin-left: auto; }
+.cleanup-button svg { flex-shrink: 0; }
+.account-settings dialog { width: min(440px, calc(100vw - 32px)); margin: auto; padding: 24px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 20px 80px #050f342d; }
+.account-settings dialog::backdrop { background: #020c2580; }
+.account-settings button.destructive { background: #b42e39; color: #fff; border-color: transparent; }
+.account-settings button.destructive:hover { background: #92242d; }

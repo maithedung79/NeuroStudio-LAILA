@@ -11,7 +11,7 @@ import tempfile
 import threading
 from zipfile import is_zipfile
 
-from . import docker_worker, transport as wire
+from . import docker_worker, quota, transport as wire
 from .util import atomic_json, canonical, file_hash, read_json
 
 STATES = {"PREPARING", "RUNNING", "EVALUATING"}
@@ -160,13 +160,14 @@ def validate_result(workspace, job, stage, files):
         if split:
             result["dataset"].update(name=split["name"], task=split["task"])
         atomic_json(stage / "result.json", result)
-        if "data.csv" in files:
-            source.replace(target)
-            files.remove("data.csv")
+        return result["dataset"]
 
 
 def event_stream(reader, out, workspace, job):
     state, message, seq, size = "PREPARING", None, 0, 0
+    maximum, free_files = quota.allowance(workspace, job["id"])
+    if not free_files:
+        raise quota.StorageFull("files")
     with (out / "events.jsonl").open("w", encoding="utf-8") as log:
         while True:
             frame = wire.receive(reader, wire.EVENT_BYTES)
@@ -184,6 +185,8 @@ def event_stream(reader, out, workspace, job):
             seq += 1
             line = canonical(event) + "\n"
             size += len(line.encode())
+            if size > maximum:
+                raise quota.StorageFull("bytes")
             if size > 12 * wire.MIB:
                 raise ValueError("WORKER_EVENT_SIZE")
             if event["type"] == "status":
@@ -250,7 +253,11 @@ def execute(path, workspace, job, halt):
                 received = set()
             else:
                 received = wire.receive_files(
-                    reader, stage, wire.output_files(job["kind"]), first=frame
+                    reader,
+                    stage,
+                    wire.output_files(job["kind"]),
+                    first=frame,
+                    allowance=quota.allowance(workspace, job["id"]),
                 )
                 outcome = wire.receive(reader, 1024)
             if outcome.get("type") != "exit" or reader.read(1):
@@ -270,13 +277,34 @@ def execute(path, workspace, job, halt):
                 return "FAILED", "WORKER_EXIT"
             if state != "COMPLETED":
                 return "FAILED", message or "WORKER_FAILED"
-            validate_result(workspace, job, stage, received)
-            for name in received:
-                os.replace(stage / name, out / name)
-            docker_worker.publish(workspace, job)
-            if job["kind"] in {"import", "clean"}:
-                data = read_json(out / "result.json")["dataset"]
-                workspace.save_dataset(data["id"], data)
+            data = validate_result(workspace, job, stage, received)
+            with workspace.connect(write=True) as db:
+                current = db.execute(
+                    "SELECT state FROM jobs WHERE id=?", (job["id"],)
+                ).fetchone()
+                if current["state"] == "CANCEL_REQUESTED":
+                    return "CANCELLED", None
+                if data:
+                    workspace.record_dataset(db, data["id"], data)
+                # The temporary directory counts towards this job's actual use.
+                # Study and evaluation also copy results to the parent.
+                copy = job["kind"] in {"study", "evaluate"}
+                history = job["kind"] == "evaluate"
+                quota.require_space(
+                    quota.usage(db, workspace, finishing=job["id"]),
+                    extra_bytes=128
+                    + (64 if history else 0)
+                    + ((stage / "result.json").stat().st_size if copy else 0),
+                    extra_files=1 + int(copy) + int(history),
+                )
+                for name in received:
+                    target = (
+                        Path(data["path"])
+                        if name == "data.csv" and data
+                        else out / name
+                    )
+                    os.replace(stage / name, target)
+                docker_worker.publish(workspace, job)
             return state, None
         finally:
             finished.set()

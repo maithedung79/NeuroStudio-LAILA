@@ -7,7 +7,7 @@ import subprocess
 import sys
 import threading
 import time
-from . import broker_client, docker_worker
+from . import broker_client, docker_worker, quota
 from .util import atomic_json,read_json
 
 TERMINAL={'COMPLETED','FAILED','CANCELLED','INTERRUPTED'}
@@ -133,7 +133,9 @@ class Supervisor:
             workspace=self.store.for_owner(job['owner_id'])
             self.active=job['id']
             env=os.environ.copy()
-            env.pop('NEUROSTUDIO_AUTH_SECRET',None)
+            for key in list(env):
+                if key.startswith(('NEUROSTUDIO_AUTH_', 'NEUROSTUDIO_SMTP_')):
+                    del env[key]
             env.pop('NEUROSTUDIO_ISOLATED',None)
             env['PYTHONPATH']=str(Path(__file__).resolve().parents[1])+os.pathsep+env.get('PYTHONPATH','')
             for key in ['OMP_NUM_THREADS','MKL_NUM_THREADS','OPENBLAS_NUM_THREADS']:env[key]='2'
@@ -144,6 +146,8 @@ class Supervisor:
                 if self.worker_socket:
                     try:
                         state, message = broker_client.execute(self.worker_socket, workspace, job, self.halt)
+                    except quota.StorageFull:
+                        raise
                     except Exception:
                         if self.halt.is_set():
                             state, message = "INTERRUPTED", "WORKER_STOPPED"
@@ -153,8 +157,10 @@ class Supervisor:
                             import logging
                             logging.getLogger(__name__).exception("CPU broker job failed")
                             state, message = "FAILED", "WORKER_UNAVAILABLE: Không thể nhận kết quả từ dịch vụ CPU."
-                    workspace.state(job['id'], state, message)
+                    if state == "COMPLETED" and job["kind"] == "evaluate":
+                        self.record_test(job)
                     atomic_json(out / 'status.json', {'state': state, 'message': message})
+                    workspace.state(job['id'], state, message)
                     continue
                 if read_json(out/'task.json', {}).get('broker_required'):
                     raise ValueError('Tác vụ cần dịch vụ CPU. Sử dụng --worker-socket.')
@@ -192,10 +198,18 @@ class Supervisor:
                     if (out/'cancel').exists():state='CANCELLED'
                     elif self.halt.is_set():state='INTERRUPTED'
                     elif self.process.returncode!=0 or state not in TERMINAL:state='FAILED';message=message or 'Worker dừng bất thường. Xem worker.log trong gói chẩn đoán.'
+                    if workspace.owner_id:
+                        quota.allowance(workspace, job["id"])
+                    if state == "COMPLETED" and job["kind"] == "evaluate":
+                        self.record_test(job)
                     if state=='COMPLETED' and self.image:
                         docker_worker.publish(workspace, job)
                     if state=='COMPLETED' and job['kind'] in ('import','download','clean','task_import'):
-                        result=read_json(out/'result.json');workspace.save_dataset(result['dataset']['id'],result['dataset'])
+                        result=read_json(out/'result.json')
+                        with workspace.connect(write=True) as db:
+                            workspace.record_dataset(db, result['dataset']['id'],result['dataset'])
+                            if workspace.owner_id:
+                                quota.require_space(quota.usage(db, workspace, finishing=job["id"]))
                     if state!='COMPLETED':
                         manifest=read_json(out/'manifest.json')
                         if manifest:
@@ -203,6 +217,10 @@ class Supervisor:
                     workspace.state(job['id'],state,message)
                 if self.image:
                     marker.unlink(missing_ok=True)
+            except quota.StorageFull as error:
+                if self.image:
+                    marker.unlink(missing_ok=True)
+                quota.discard_unpublished(workspace, job, error)
             except Exception as e:
                 if self.image and marker.exists():
                     try:
@@ -213,6 +231,11 @@ class Supervisor:
                         self.halt.set()
                 workspace.state(job['id'],'FAILED',str(e))
             finally:self.process=None;self.active=None
+    def record_test(self, job):
+        path = self.directory(job["parent_id"]) / "test-history.json"
+        history = read_json(path, [])
+        atomic_json(path, [*history, time.time()])
+
     def close(self):
         self.halt.set()
         if self.thread:self.thread.join(timeout=8)

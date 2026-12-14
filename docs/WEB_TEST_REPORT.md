@@ -10,6 +10,10 @@ NEUROSTUDIO_TEST_WORKER_IMAGE=neurostudio-worker:cpu NEUROSTUDIO_TEST_BROKER=/ru
 
 Đạt 143 bài, không bỏ qua bài nào, 110,59 giây. Có một cảnh báo Starlette/AnyIO. Lượt kiểm tra chức năng riêng qua socket chạy xong nhập CSV, phân tích dữ liệu, huấn luyện Iris, đánh giá holdout, dự đoán, kiểm tra chéo và xuất ZIP. Mỗi lượt mất khoảng 4–12 giây trên máy thử này. Có kiểm tra mất kết nối, hủy, từ chối chuyển sang chạy trực tiếp và xác nhận tài khoản thứ hai không tải được ZIP.
 
+## Dung lượng theo tài khoản (#44)
+
+Đã chạy lại lệnh ở trên với cả hai chế độ Docker, 150 bài đạt trong 121,31 giây. Có 7 bài mới về giao dịch SQLite đồng thời, nhập ZIP, đặt chỗ, hủy, dữ liệu liên quan bản sao và phiên bản cũ, bảo toàn tài khoản khác, xóa tệp bị hoãn và giới hạn kết quả trước khi nhận từ broker. `npm test --prefix apps/web` đạt 38 bài. `npm run build --prefix apps/web` thành công.
+
 ## Kết quả các đợt trước
 
 Kết quả mới hơn cho #3 và #24–#30 nằm ở [bàn giao nhóm](TEAM_ISSUES.md#kết-quả-tích-hợp). Bảng bên dưới ghi lại lần kiểm tra trước đó.

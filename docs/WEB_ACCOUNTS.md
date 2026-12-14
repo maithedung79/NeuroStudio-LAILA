@@ -101,3 +101,14 @@ Giữ launcher ở loopback. Nếu thay listener Nginx cho nhóm dùng thử, gi
 ### Dung lượng xuất ZIP
 
 Trước khi nhận và khi bắt đầu lượt xuất, máy chủ kiểm tra dung lượng còn trống trong thư mục dữ liệu. Ước tính gồm hai bản của các tệp lớn đã biết và 250 MiB dự phòng. Với Docker, thư mục tạo ZIP tạm được dọn sau khi chuyển ZIP thành công. Nếu gặp `DISK_FULL`, kiểm tra riêng cả ổ lưu dữ liệu và ổ Docker, gồm image và cache build. Đây là kiểm tra tại thời điểm gửi và chạy. Cần theo dõi dung lượng thực, vì tiến trình khác vẫn có thể ghi thêm vào cùng ổ.
+
+
+## Dung lượng tài khoản
+
+Trong chế độ tài khoản, mặc định mỗi người có 5 GiB và 20.000 tệp. Đặt `NEUROSTUDIO_STORAGE_BYTES` và `NEUROSTUDIO_STORAGE_FILES` bằng số nguyên dương trên **tiến trình web** trước khi chạy. Dữ liệu cục bộ có chủ sở hữu NULL không tính cho bất kỳ tài khoản nào. Giảm hạn mức không tự xóa dữ liệu. Người dùng vẫn có thể tải về và dọn.
+
+- `GET /api/v1/account/storage` tính kích thước logic của cấu hình, các phiên bản, thùng rác, tiến độ học, mô tả bộ dữ liệu, thông số tác vụ và tệp thuộc tài khoản. Tệp trong thư mục dữ liệu, lượt chạy, gói xuất và mẫu dự đoán tính một lần theo đường dẫn do máy chủ quản lý. Không tính dung lượng vật lý cho chỉ mục SQLite, WAL, khóa hệ thống hay các bản sao lưu do quản trị viên giữ.
+- Việc tạo, sao chép, lưu, nhập hàng loạt và thêm tác vụ kiểm tra trong giao dịch ghi SQLite. Đã hết chỗ trả HTTP 413 `STORAGE_LIMIT`. Số liệu `reserved_bytes` và `reserved_files` giữ chỗ cho tác vụ chưa kết thúc. Kết quả thực tế có thể lớn hơn ước tính. Web dùng broker giới hạn tệp trả về và kiểm tra lại trước khi công bố. Tác vụ vượt hạn mức báo FAILED. Chế độ chạy trực tiếp nội bộ có thể dùng thêm đĩa trong lúc tính toán.
+- Trong **Tài khoản → Dung lượng**, bấm làm mới để xem mức dùng. Dọn thùng rác xóa vĩnh viễn dự án trong đó cùng các phiên bản và lượt chạy liên quan. Xóa lịch sử chạy bỏ cả mô hình, tệp dự đoán, dữ liệu nhập lỗi và gói xuất, giữ các bộ dữ liệu đã đăng ký. Chỉ dọn bộ dữ liệu không còn gắn với dự án, phiên bản, tác vụ hay dữ liệu dẫn xuất. Có thể cần dọn lịch sử trước và kiểm tra lại sau khi dọn dữ liệu dẫn xuất.
+- `POST /api/v1/account/cleanup` nhận `target` là `trash`, `runs` hoặc `unused` cùng `confirmation` của nhóm tương ứng trong báo cáo. HTTP 409 nếu danh sách thay đổi hoặc còn tác vụ. Không nhận đường dẫn từ trình duyệt. SQLite ghi việc chờ xóa cùng giao dịch. Tệp chưa xử lý được sẽ được thử lại khi khởi động, kiểm tra trường `pending`. Bản sao quản trị cần chính sách lưu giữ và xóa riêng.
+- Hạn mức tính trên dữ liệu của từng người. Luôn dành dung lượng riêng cho tệp tạm, SQLite, log và sao lưu. Đặt giới hạn dung lượng phân vùng, theo dõi đĩa và giới hạn tổng yêu cầu ở proxy.

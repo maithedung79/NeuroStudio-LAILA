@@ -9,7 +9,7 @@ Nhánh của PR #42 đã bao gồm #40. CI tại mốc bàn giao đạt. Đã đ
 | Issue | Hạng mục | Điểm kiểm tra |
 |---|---|---|
 | #43 | Tách dịch vụ Docker | `broker.py`, `broker_client.py`, `isolated.py`, `transport.py`, `tests/test_worker_broker.py`, [tài liệu](DOCKER_CPU.md) |
-| #44 | Dung lượng và dọn dữ liệu | Tiếp tục từ `storage.py` và `account_data.py` |
+| #44 | Dung lượng và dọn dữ liệu | Đã có `quota.py`, `personal_data.py`, `StoragePanel.tsx`, 7 bài trong `tests/test_account_storage.py`. Dọn cần xác nhận đúng danh sách và không có tác vụ đang chạy. |
 | #45 | Email, mật khẩu, đóng tài khoản | Tiếp tục từ `auth/` |
 | #46 | Cài đặt và kiểm thử | Bổ sung vào [báo cáo](WEB_TEST_REPORT.md) |
 

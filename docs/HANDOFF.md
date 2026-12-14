@@ -9,7 +9,8 @@ Xem [bàn giao các issue nhóm và prompt](TEAM_ISSUES.md) cho #3 và #24–#30
 Tiếp tục trên cùng nhánh tích hợp của PR #42, không gộp main. Đã xác nhận 11 issue trước đó trên GitHub, chạy lại 34 bài tập trung và 38 bài Node. Đợt mở rộng có bốn issue #43–#46. Đọc trạng thái mới nhất tại đây trước các ghi chú cũ.
 
 - **#43** Đã thêm dịch vụ `neurostudio-broker`, giao thức truyền tệp có giới hạn, image CPU dùng tmpfs và `--worker-socket` cho tiến trình web. Chạy lại từ [hướng dẫn Docker](DOCKER_CPU.md). Đã chạy thật bảy tác vụ từ nhập CSV đến kiểm tra chéo và xuất ZIP trên Docker Linux VFS. Chế độ `--worker-image` cũ chỉ dùng nội bộ.
-- **#44, #45, #46** Hạn mức lưu trữ, vòng đời tài khoản và kiểm tra triển khai tiếp tục trên nhánh này. Không tự mở Internet hoặc gửi thư thật khi chưa có cấu hình vận hành.
+- **#44** Sau `2a2e0fe`, hạn mức mặc định 5 GiB và 20.000 tệp mỗi tài khoản. Bảng Dung lượng trên trang Tài khoản hiển thị mức dùng và dọn theo nhóm. Xem [cấu hình và phạm vi](WEB_ACCOUNTS.md#dung-lượng-tài-khoản). Đạt 150 bài Python với Docker và broker, 38 bài Node, build Vite.
+- **#45, #46** Tiếp theo là xác minh email, khôi phục, quản lý tài khoản và kiểm tra triển khai. Không tự mở Internet hoặc gửi thư thật khi chưa có cấu hình vận hành.
 
 ## Ghi chú bàn giao trước đây
 

@@ -52,7 +52,8 @@ export default function Workspace(props: WorkspaceSession & Preferences){
  const selectedRun=useRef<string|null>(null),seen=useRef(new Set<string>());
  const [renaming,setRenaming]=useState(false);
  function confirmDelete(project:SavedProject){setError('');setDeleteTarget(project)}
- const alertError=(e:Any)=>setError(e?.code==='JOB_LIMIT_REACHED'?txt(e.message,'Your queue is full. Wait for a job to finish or cancel one in Task Manager, then try again.'):/Failed to fetch|NetworkError|Load failed/.test(e.message||'')?t('Mất kết nối với ứng dụng. Kiểm tra launcher còn chạy rồi tải lại trang.'):e.message||String(e));
+ const storageError=()=>txt('Đã hết dung lượng hoặc số tệp cho phép. Mở Tài khoản để dọn dữ liệu.','Storage limit reached. Open My account to free up space.');
+ const alertError=(e:Any)=>setError(e?.code==='STORAGE_LIMIT'?storageError():e?.code==='JOB_LIMIT_REACHED'?txt(e.message,'Your queue is full. Wait for a job to finish or cancel one in Task Manager, then try again.'):/Failed to fetch|NetworkError|Load failed/.test(e.message||'')?t('Mất kết nối với ứng dụng. Kiểm tra launcher còn chạy rồi tải lại trang.'):e.message||String(e));
  const act=async(fn:()=>Promise<Any>)=>{setError('');setBusy(true);try{return await fn()}catch(e){alertError(e)}finally{setBusy(false)}};
  useEffect(()=>{setError('');(async()=>{try{const [p,t,r,d,s,c,pr,j]=await Promise.all([api('/projects'),api('/templates'),api('/catalog/blocks'),api('/datasets'),api('/system/status'),api('/curriculum'),api('/learning'),api('/runs')]);setProjects(p);setTemplates(t);setRegistry(r);setDatasets(d);setSystem(s);api('/project-trash').then(setTrashed).catch(()=>{});api('/system/hardware').then(setHardware).catch(()=>{});setCurriculum(c);setProgress(pr);setJobs(j);setBackupJobs(j.filter((x:Any)=>x.kind==='backup'));seen.current=new Set(j.filter((x:Any)=>terminal.includes(x.state)).map((x:Any)=>x.id));setReady(true);if(p.length){open(p[0]);setPage('home');const recent=j.find((x:Any)=>x.kind==='train'&&x.project_id===p[0].id);if(recent){selectedRun.current=recent.id;const detail=await api('/runs/'+recent.id);if(selectedRun.current===recent.id)setRun(detail)}}}catch(e){alertError(e)}})()},[retry]);
  useEffect(()=>{window.scrollTo(0,0)},[page,lab]);
@@ -75,7 +76,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
  useEffect(()=>{if(!draft)return;let alive=true;const id=setTimeout(()=>{api('/graphs/validate',draft).then(x=>{if(alive)setValidation(x)}).catch(alertError)},350);return()=>{alive=false;clearTimeout(id)}},[validationKey,validationGeneration]);
  useEffect(()=>{const before=(e:BeforeUnloadEvent)=>{if(dirty){e.preventDefault();e.returnValue=''}};window.addEventListener('beforeunload',before);return()=>window.removeEventListener('beforeunload',before)},[dirty]);
  useEffect(()=>{if(!ready)return;let polling=false;const timer=setInterval(async()=>{if(polling)return;polling=true;try{const [j,s]=await Promise.all([api('/runs'),api('/system/status')]);setJobs(j);setBackupJobs(j.filter((x:Any)=>x.kind==='backup'));setSystem(s);
-   for(const job of j){if(job.state==='FAILED'&&!seen.current.has(job.id)){seen.current.add(job.id);setError(job.error||t('Tác vụ thất bại. Xem Máy & cài đặt.'))}if(job.state!=='COMPLETED'||seen.current.has(job.id))continue;seen.current.add(job.id);const detail=await api('/runs/'+job.id);
+   for(const job of j){if(job.state==='FAILED'&&!seen.current.has(job.id)){seen.current.add(job.id);setError(job.error?.startsWith('STORAGE_LIMIT')?storageError():job.error||t('Tác vụ thất bại. Xem Máy & cài đặt.'))}if(job.state!=='COMPLETED'||seen.current.has(job.id))continue;seen.current.add(job.id);const detail=await api('/runs/'+job.id);
     if(job.kind==='doctor')setDoctor(detail.result);
     if(job.kind==='preview')setTransformPreview(detail.result);
     if(job.kind==='explain')setExplanation(detail.result);
@@ -105,8 +106,11 @@ export default function Workspace(props: WorkspaceSession & Preferences){
   }load().catch(alertError);return()=>{disposed=true;source?.close()}
  },[run?.id]);
  async function refreshLibrary(){
-  const [entries,trash,lessons]=await Promise.all([api('/projects'),api('/project-trash'),api('/learning')]);
-  setProjects(entries);setTrashed(trash);setProgress(lessons)
+  const [entries,trash,lessons,list,history]=await Promise.all([api('/projects'),api('/project-trash'),api('/learning'),api('/datasets'),api('/runs')]);
+  setProjects(entries);setTrashed(trash);setProgress(lessons);setDatasets(list);setJobs(history)
+  if(selectedRun.current&&!history.some((job:Any)=>job.id===selectedRun.current)){
+    selectedRun.current=null;setRun(null);setEvents([]);setCompare(null)
+  }
  }
  function copyName(name:string){
   const suffix=language==='vi'?' (bản sao)':' (copy)';

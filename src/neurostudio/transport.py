@@ -105,7 +105,13 @@ def send_files(writer, files: dict[str, Path]):
 
 
 def receive_files(
-    reader, folder: Path, allowed: set[str], *, first=None, budget=TRANSFER_BYTES
+    reader,
+    folder: Path,
+    allowed: set[str],
+    *,
+    first=None,
+    budget=TRANSFER_BYTES,
+    allowance=None,
 ):
     """Only map names to a fixed list of direct children in a new private folder."""
     remaining = min(budget, TRANSFER_BYTES)
@@ -123,6 +129,13 @@ def receive_files(
             or (name.endswith(".json") and size > HEADER_BYTES)
         ):
             raise ValueError("WORKER_FILE_REJECTED")
+        if allowance is not None:
+            from .quota import StorageFull
+
+            if size > allowance[0] - (min(budget, TRANSFER_BYTES) - remaining):
+                raise StorageFull("bytes")
+            if len(seen) >= allowance[1]:
+                raise StorageFull("files")
         seen.add(name)
         remaining -= size
         with (folder / name).open("xb") as output:

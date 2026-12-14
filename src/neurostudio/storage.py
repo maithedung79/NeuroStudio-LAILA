@@ -10,6 +10,7 @@ import sqlite3
 import time
 import uuid
 
+from . import quota
 from .auth.ownership_migration import migrate_ownership
 from .auth.ownership_repo import check_owner
 from .auth.project_writes import clone_project, create_project, project_row
@@ -62,16 +63,18 @@ class Workspace:
     owner_id: str | None
 
     @contextmanager
-    def connect(self, *, write=False, snapshot=False):
+    def connect(self, *, write=False, snapshot=False, charge=False):
         db = sqlite3.connect(self.root / "studio.db", timeout=15)
         db.row_factory = sqlite3.Row
         try:
             db.execute("PRAGMA foreign_keys=ON")
-            if write:
+            if write or charge:
                 db.execute("BEGIN IMMEDIATE")
             elif snapshot:
                 db.execute("BEGIN")
             yield db
+            if charge:
+                quota.check(db, self)
             db.commit()
         except Exception:
             db.rollback()
@@ -80,12 +83,12 @@ class Workspace:
             db.close()
 
     def create(self, body):
-        with self.connect(write=True) as db:
+        with self.connect(charge=True) as db:
             identifier = create_project(db, body, self.owner_id)
             return _project(project_row(db, identifier, self.owner_id))
 
     def clone(self, identifier, *, name=None):
-        with self.connect(write=True) as db:
+        with self.connect(charge=True) as db:
             new_id = clone_project(db, identifier, self.owner_id, name=name)
             return _project(project_row(db, new_id, self.owner_id))
 
@@ -175,7 +178,7 @@ class Workspace:
             return _project(row)
 
     def update(self, id, revision, body):
-        with self.connect(write=True) as db:
+        with self.connect(charge=True) as db:
             current = project_row(db, id, self.owner_id)
             if current["revision"] != revision:
                 raise Conflict("Dự án đã thay đổi ở tab khác. Tải lại trước khi lưu.")
@@ -253,7 +256,10 @@ class Workspace:
             ):
                 raise Conflict("Dự án đã thay đổi ở tab khác. Tải lại trước khi chạy.")
             # In the same BEGIN IMMEDIATE as the insert, after idempotent replays.
-            if self.owner_id is not None and self._active_count(db) >= ACCOUNT_JOB_LIMIT:
+            if (
+                self.owner_id is not None
+                and self._active_count(db) >= ACCOUNT_JOB_LIMIT
+            ):
                 raise QueueFull
             db.execute(
                 "INSERT INTO jobs(id,kind,state,spec,project_id,parent_id,created,updated,idempotency,owner_id) "
@@ -270,6 +276,7 @@ class Workspace:
                     self.owner_id,
                 ),
             )
+            quota.check(db, self)
             return _job(_owned_row(db, "jobs", id, self.owner_id))
 
     def cancel_queued(self, id):
@@ -300,18 +307,21 @@ class Workspace:
         return f"cifar10:{self.owner_id}" if self.owner_id and id == "cifar10" else id
 
     def save_dataset(self, id, body):
+        with self.connect(charge=True) as db:
+            self.record_dataset(db, id, body)
+
+    def record_dataset(self, db, id, body):
         key = self._dataset_key(id)
-        with self.connect(write=True) as db:
-            current = db.execute(
-                "SELECT owner_id FROM datasets WHERE id=?", (key,)
-            ).fetchone()
-            if current:
-                check_owner(current["owner_id"], self.owner_id)
-            db.execute(
-                "INSERT INTO datasets(id,body,owner_id) VALUES(?,?,?) "
-                "ON CONFLICT(id) DO UPDATE SET body=excluded.body",
-                (key, canonical(body), self.owner_id),
-            )
+        current = db.execute(
+            "SELECT owner_id FROM datasets WHERE id=?", (key,)
+        ).fetchone()
+        if current:
+            check_owner(current["owner_id"], self.owner_id)
+        db.execute(
+            "INSERT INTO datasets(id,body,owner_id) VALUES(?,?,?) "
+            "ON CONFLICT(id) DO UPDATE SET body=excluded.body",
+            (key, canonical(body), self.owner_id),
+        )
 
     def datasets(self):
         with self.connect() as db:
@@ -345,7 +355,7 @@ class Workspace:
             return json.loads(row["body"])
 
     def save_progress(self, id, body):
-        with self.connect() as db:
+        with self.connect(charge=True) as db:
             db.execute(
                 "INSERT OR REPLACE INTO progress(id,body,owner_id) VALUES(?,?,?)",
                 (id, canonical(body), self.owner_id),
@@ -385,6 +395,7 @@ class Store(Workspace):
             CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,kind TEXT,state TEXT,spec TEXT,project_id TEXT,parent_id TEXT,created REAL,updated REAL,idempotency TEXT UNIQUE,error TEXT);
             CREATE TABLE IF NOT EXISTS datasets(id TEXT PRIMARY KEY,body TEXT);
             CREATE TABLE IF NOT EXISTS progress(id TEXT PRIMARY KEY,body TEXT);
+            CREATE TABLE IF NOT EXISTS pending_removals(path TEXT PRIMARY KEY, owner_id TEXT NOT NULL);
             """)
         migrate_ownership(self.root / "studio.db")
         with self.connect() as db:
@@ -395,6 +406,10 @@ class Store(Workspace):
             db.execute(
                 "CREATE INDEX IF NOT EXISTS idx_jobs_queued ON jobs(created, id) WHERE state='QUEUED'"
             )
+
+        from .personal_data import drain_removals
+
+        drain_removals(self)
 
     def for_owner(self, owner_id):
         return Workspace(self.root, owner_id)

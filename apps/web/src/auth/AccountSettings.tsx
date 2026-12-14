@@ -5,6 +5,7 @@ import type { AuthUser } from './client/types';
 import { WorkspaceError } from './bootstrap/session';
 import type { WorkspaceSession } from './bootstrap/session';
 import { getLanguage } from '../i18n';
+import { StoragePanel } from './StoragePanel';
 import './account.css';
 
 type Props = WorkspaceSession & {
@@ -62,6 +63,7 @@ export function AccountSettings({ user, api, save, logout, updateProfile, passwo
   const [status, setStatus] = useState<{ section: string; message: string; error?: boolean } | null>(null);
   const [invalid, setInvalid] = useState<{ key: string; message: string } | null>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [importVersion, setImportVersion] = useState(0);
   const picker = useRef<HTMLInputElement>(null);
   const lock = useRef(false);
 
@@ -88,7 +90,9 @@ export function AccountSettings({ user, api, save, logout, updateProfile, passwo
       await task();
     } catch (error) {
       const archiveError = error instanceof WorkspaceError && error.message.startsWith('ACCOUNT_ARCHIVE');
-      const message = error instanceof WorkspaceError && error.code === 'AUTH_RATE_LIMITED'
+      const message = error instanceof WorkspaceError && error.code === 'STORAGE_LIMIT'
+        ? en ? 'Storage limit reached. Free up space in your account.' : error.message
+        : error instanceof WorkspaceError && error.code === 'AUTH_RATE_LIMITED'
         ? en ? 'Too many requests. Please try again in a minute.' : error.message
         : archiveError
         ? en
@@ -174,6 +178,7 @@ export function AccountSettings({ user, api, save, logout, updateProfile, passwo
     form.append('file', file);
     const { created, reconnect } = await api('/account/import', form);
     setFile(null);
+    setImportVersion(version => version + 1);
     await reload();
     const notice = en ? 'Imported projects' : 'Số dự án đã nhập';
     const warning = reconnect
@@ -306,6 +311,7 @@ export function AccountSettings({ user, api, save, logout, updateProfile, passwo
             {feedback('data')}
           </section>
         </div>
+        <div>
         <section className="card">
           <h2>
             <KeyRound size={19} />
@@ -342,6 +348,8 @@ export function AccountSettings({ user, api, save, logout, updateProfile, passwo
             </button>
           </form>
         </section>
+        <StoragePanel key={importVersion} api={api} reload={reload} disabled={pending}/>
+        </div>
       </div>
     </div>
   );

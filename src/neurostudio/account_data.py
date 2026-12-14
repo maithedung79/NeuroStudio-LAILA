@@ -142,7 +142,7 @@ def import_account(store: CurrentWorkspace, file: UploadFile = File(...)):
             reconnect += 1
     for lesson, value in progress.items():
         validate_progress(lesson, value)
-    with store.connect(write=True) as db:
+    with store.connect(charge=True) as db:
         for project in projects:
             create_project(db, project.model_dump(), store.owner_id)
         for lesson, value in progress.items():
