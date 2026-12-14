@@ -412,3 +412,31 @@ def test_docker_worker_cancel(tmp_path, monkeypatch):
             time.sleep(0.2)
         assert not running()
         assert client.get(API + "/system/status").json()["queue"]["active"] == 0
+
+
+def test_four_accounts_submit_concurrently_and_rotate(tmp_path):
+    from collections import Counter
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import ExitStack
+
+    app = create_app(tmp_path, accounts=True, start_worker=False)
+    with ExitStack() as stack:
+        clients = [stack.enter_context(account(app, f"demo{i}")) for i in range(4)]
+
+        def enqueue(client):
+            return client.post(API + "/explain").status_code
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            assert Counter(pool.map(enqueue, clients * 6)) == {200: 12, 429: 12}
+
+        supervisor = app.state.supervisor
+        order = []
+        for _ in range(12):
+            job = supervisor.claim_next()
+            order.append(job["owner_id"])
+            app.state.store.for_owner(job["owner_id"]).state(job["id"], "COMPLETED")
+        assert len(set(order[:4])) == 4
+        assert order[:4] == order[4:8] == order[8:]
+        assert supervisor.claim_next() is None
+        for client in clients:
+            assert client.get(API + "/system/status").json()["queue"]["active"] == 0
