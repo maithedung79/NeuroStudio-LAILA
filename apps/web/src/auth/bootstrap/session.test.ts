@@ -1,4 +1,4 @@
-import { bootstrap, confirmSession, workspaceApi, WorkspaceError } from './session.js';
+import { bootstrap, confirmSession, emailLink, emailRequest, workspaceApi, WorkspaceError } from './session.js';
 
 // Keep the browser build independent of Node typings, as in client/http.test.ts.
 const loadTest: string = 'node:test';
@@ -129,4 +129,40 @@ test('conflicts keep the session, downloads return a Blob and multipart bodies r
   await api('/account/import', form);
   assert.equal(calls[4].init?.body, form);
   assert.equal(new Headers(calls[4].init?.headers).has('Content-Type'), false);
+});
+
+test('email verification is optional and false survives client normalization', async () => {
+  const {fetchImpl} = setup(Response.json({...first,email_enabled:true}),Response.json({...me,user:{...user,email_verified:false}}));
+  const session = await bootstrap(fetchImpl);
+  assert.equal(session.emailEnabled,true);
+  assert.equal(session.current?.user.email_verified,false);
+});
+
+test('mail links only accept a single well-formed fragment for a known action', () => {
+  const token = 'b'.repeat(43);
+  for(const purpose of ['reset','verify','change'])
+    assert.deepEqual(emailLink('#'+purpose+'='+token),{purpose,token});
+  for(const hash of ['#unknown='+token, '?reset='+token, '#reset=short', '#change='+token+'&a=2', '#verify='+token+'/'])
+    assert.equal(emailLink(hash),null);
+});
+
+test('email requests carry CSRF and account context and keep the token out of the URL', async () => {
+  const {fetchImpl,calls} = setup(Response.json({...first,email_enabled:true}),Response.json(me),Response.json({completed:true}));
+  const session = await bootstrap(fetchImpl);
+  const token = 'k'.repeat(43);
+  await emailRequest(session,fetchImpl,'verify-email',{token,password:'synthetic'},new AbortController().signal);
+  const call = calls[2];
+  assert.equal(call.url,'/api/v1/auth/verify-email');
+  assert.equal(call.init?.method,'POST');
+  assert.equal(call.init?.redirect,'error');
+  assert.equal(new Headers(call.init?.headers).get('X-NeuroStudio'),session.csrf);
+  assert.equal(new Headers(call.init?.headers).get('X-Neuro-Account'),user.id);
+  assert.deepEqual(JSON.parse(String(call.init?.body)),{token,password:'synthetic'});
+});
+
+test('mail requests stay disabled without a configured server', async () => {
+  const {fetchImpl,calls} = setup(Response.json(publicSession));
+  const browser = await bootstrap(fetchImpl);
+  await assert.rejects(emailRequest(browser,fetchImpl,'forgot-password',{},new AbortController().signal),/EMAIL_DISABLED/);
+  assert.equal(calls.length,1);
 });

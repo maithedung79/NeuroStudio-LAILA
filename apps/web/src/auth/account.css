@@ -48,3 +48,9 @@
 .account-settings dialog::backdrop { background: #020c2580; }
 .account-settings button.destructive { background: #b42e39; color: #fff; border-color: transparent; }
 .account-settings button.destructive:hover { background: #92242d; }
+
+.session-controls .verified-email, .session-controls .close-account { display: flex; gap: 7px; align-items: center; font-size: 14px; font-weight: 600; }
+.session-controls .verified-email { color: var(--accent); margin-bottom: 16px; }
+.session-controls .close-account { color: var(--error); margin-top: 20px; padding: 10px 0; }
+.account-settings dialog form .row > button { white-space: normal; min-height: 44px; height: auto; }
+.account-grid > div { min-width: 0; }

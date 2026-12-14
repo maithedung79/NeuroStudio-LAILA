@@ -5,6 +5,7 @@ export type AuthUser = {
   email: string;
   display_name: string;
   created_at: number;
+  email_verified?: boolean;
 };
 
 export type AuthSession = {

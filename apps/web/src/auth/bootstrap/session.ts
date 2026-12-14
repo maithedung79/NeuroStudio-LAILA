@@ -3,6 +3,7 @@ import type { AuthClient, AuthMe, AuthUser } from '../client/types.js';
 
 export type BrowserSession = {
   accounts: boolean;
+  emailEnabled: boolean;
   client: AuthClient;
   current: AuthMe | null;
   csrf: string;
@@ -16,6 +17,7 @@ export type WorkspaceSession = {
   api: StudioApi;
   logout: () => Promise<void>;
   passwordChanged: () => void;
+  sessionEnded: (reason: 'closed' | 'pendingFiles' | 'everywhere') => void;
   updateProfile: (profile: AuthMe) => void;
 };
 
@@ -34,6 +36,7 @@ export async function bootstrap(fetchImpl: typeof fetch): Promise<BrowserSession
   const csrf: string = data.token;
   const session: BrowserSession = {
     accounts: data.accounts,
+    emailEnabled: data.email_enabled === true,
     csrf,
     expired: false,
     current: null,
@@ -68,6 +71,29 @@ export async function confirmSession(session: BrowserSession, expectedId: string
   if (confirmed.user.id !== expectedId) throw new Error('ACCOUNT_CHANGED');
   session.current = confirmed;
   return confirmed;
+}
+
+export type EmailLink = { purpose: 'verify' | 'change' | 'reset'; token: string };
+
+export function emailLink(hash: string): EmailLink | null {
+  const match = /^#(verify|reset|change)=([A-Za-z0-9_-]{43})$/.exec(hash);
+  return match ? { purpose: match[1] as EmailLink['purpose'], token: match[2] } : null;
+}
+
+export async function emailRequest(
+  session: BrowserSession, fetchImpl: typeof fetch, action: string, body: unknown, signal: AbortSignal,
+) {
+  if (!session.accounts || !session.emailEnabled || !session.csrf) throw new Error('EMAIL_DISABLED');
+  const headers = new Headers({'Content-Type': 'application/json', 'X-NeuroStudio': session.csrf});
+  if (session.current) headers.set('X-Neuro-Account', session.current.user.id);
+  const response = await fetchImpl('/api/v1/auth/' + action, {
+    method: 'POST', body: JSON.stringify(body), signal, credentials: 'same-origin',
+    redirect: 'error', cache: 'no-store', headers,
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !(data?.accepted === true || data?.completed === true)) {
+    throw new WorkspaceError(data?.code || 'EMAIL_FAILED', response.status, data?.detail || 'EMAIL_FAILED');
+  }
 }
 
 export class WorkspaceError extends Error {

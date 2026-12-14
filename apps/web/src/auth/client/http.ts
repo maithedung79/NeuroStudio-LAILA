@@ -32,6 +32,7 @@ function readUser(value: unknown): AuthUser | undefined {
   return {
     id: value.id, username: value.username, email: value.email,
     display_name: value.display_name, created_at: value.created_at,
+    ...(typeof value.email_verified === 'boolean' ? {email_verified: value.email_verified} : {}),
   };
 }
 

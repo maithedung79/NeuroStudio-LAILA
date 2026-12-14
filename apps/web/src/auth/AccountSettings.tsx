@@ -1,10 +1,12 @@
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Archive, Check, Download, Eye, EyeOff, KeyRound, LogOut, Upload, UserRound } from 'lucide-react';
+import { Archive, Check, Download, KeyRound, LogOut, Upload, UserRound } from 'lucide-react';
 import type { AuthUser } from './client/types';
 import { WorkspaceError } from './bootstrap/session';
 import type { WorkspaceSession } from './bootstrap/session';
 import { getLanguage } from '../i18n';
+import { PasswordField } from './PasswordField';
+import { SessionControls } from './SessionControls';
 import { StoragePanel } from './StoragePanel';
 import './account.css';
 
@@ -21,43 +23,7 @@ export function initials(user: AuthUser) {
   return (first + last).toLocaleUpperCase();
 }
 
-function PasswordField({ label, name, error }: { label: string; name: string; error?: string }) {
-  const [visible, setVisible] = useState(false);
-  const en = getLanguage() === 'en';
-  return (
-    <div className="auth-field">
-      <label htmlFor={name}>{label}</label>
-      <div className="auth-control">
-        <KeyRound size={16} />
-        <input
-          className="auth-input"
-          name={name}
-          id={name}
-          required
-          type={visible ? 'text' : 'password'}
-          autoComplete={name === 'current_password' ? 'current-password' : 'new-password'}
-          aria-invalid={!!error}
-          aria-describedby={error ? name + '-error' : undefined}
-        />
-        <button
-          type="button"
-          className="peek"
-          onClick={() => setVisible(!visible)}
-          aria-label={(visible ? (en ? 'Hide' : 'Ẩn') : en ? 'Show' : 'Hiện') + ' ' + label.toLowerCase()}
-        >
-          {visible ? <EyeOff size={17} /> : <Eye size={17} />}
-        </button>
-      </div>
-      {error && (
-        <span className="auth-field-error" role="alert" id={name + '-error'}>
-          {error}
-        </span>
-      )}
-    </div>
-  );
-}
-
-export function AccountSettings({ user, api, save, logout, updateProfile, passwordChanged, reload }: Props) {
+export function AccountSettings({ user, api, save, logout, updateProfile, passwordChanged, sessionEnded, reload }: Props) {
   const en = getLanguage() === 'en';
   const [pending, setPending] = useState(false);
   const [status, setStatus] = useState<{ section: string; message: string; error?: boolean } | null>(null);
@@ -310,6 +276,7 @@ export function AccountSettings({ user, api, save, logout, updateProfile, passwo
             )}
             {feedback('data')}
           </section>
+          <SessionControls user={user} api={api} save={save} sessionEnded={sessionEnded} disabled={pending}/>
         </div>
         <div>
         <section className="card">

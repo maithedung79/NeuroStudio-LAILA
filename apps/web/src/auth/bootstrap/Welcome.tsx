@@ -1,15 +1,17 @@
-import { useState } from 'react';
-import { ArrowLeft, ArrowRight, GitBranch, Globe2, LoaderCircle, RefreshCw, WifiOff } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { ArrowLeft, ArrowRight, GitBranch, Globe2, LoaderCircle, LockKeyhole, RefreshCw, WifiOff } from 'lucide-react';
 import { AuthPanel } from '../ui/AuthPanel';
 import type { AuthClient, AuthSession } from '../client/types';
 import { AppearanceSwitch } from '../../AppearanceSwitch';
-import type { Preferences } from './SessionGate';
+import type { Announcement, Preferences } from './SessionGate';
 import { StudioArt } from './StudioArt';
 import './welcome.css';
 
 type Props = Preferences & {
   client?: AuthClient;
-  message: 'password' | 'expired' | 'logout' | null;
+  message: Announcement;
+  panel?: ReactNode;
+  onForgot?: () => void;
   offline: boolean;
   retry: () => void;
   onAuthenticated: (session: AuthSession) => Promise<void>;
@@ -47,8 +49,12 @@ export function Welcome({
   retry,
   onAuthenticated,
   message,
+  panel,
+  onForgot,
 }: Props) {
   const [index, setIndex] = useState(0);
+  const [registration, setRegistration] = useState(false);
+  const [fallback, setFallback] = useState(false);
   const [heading, text] = lessons[language][index];
   const en = language === 'en';
   const notices = {
@@ -57,10 +63,14 @@ export function Welcome({
       : 'Đã đổi mật khẩu. Hãy đăng nhập bằng mật khẩu mới.',
     expired: en ? 'Your session has expired. Sign in again.' : 'Phiên đã hết hạn. Hãy đăng nhập lại.',
     logout: en ? 'You have signed out.' : 'Bạn đã đăng xuất.',
+    verified: en ? 'Email verified. Sign in to continue.' : 'Đã xác minh email. Đăng nhập để tiếp tục.',
+    closed: en ? 'Your account has been closed.' : 'Đã đóng tài khoản của bạn.',
+    pendingFiles: en ? 'Account closed. Some files await removal on the server.' : 'Đã đóng tài khoản. Một số tệp đang chờ máy chủ xóa.',
+    everywhere: en ? 'You have signed out on all devices.' : 'Đã đăng xuất trên mọi thiết bị.',
   };
   return (
     <main className="welcome">
-      <section className="welcome-cover" aria-label={en ? 'About Neuro Studio' : 'Giới thiệu Neuro Studio'}>
+      <section className={'welcome-cover' + (index === 0 && !fallback ? ' iris-cover' : '')} aria-label={en ? 'About Neuro Studio' : 'Giới thiệu Neuro Studio'}>
         <div className="studio-mark">
           <span>
             <GitBranch size={26} />
@@ -70,7 +80,11 @@ export function Welcome({
             <small>BY LAILA</small>
           </div>
         </div>
-        <StudioArt index={index} />
+        {index === 0 && !fallback ? (
+          <div className="iris-art" aria-hidden="true">
+            <img src="/iris.webp" alt="" onError={() => setFallback(true)}/>
+          </div>
+        ) : <StudioArt index={index} />}
         <div className="welcome-caption">
           <div aria-live="polite">
             <h1>{heading}</h1>
@@ -132,14 +146,21 @@ export function Welcome({
                 {en ? 'Try again' : 'Thử lại'}
               </button>
             </section>
-          ) : client ? (
+          ) : panel ? panel : client ? (
             <>
               {message && (
                 <p className="welcome-notice" role="status">
                   {notices[message]}
                 </p>
               )}
-              <AuthPanel client={client} locale={language} onAuthenticated={onAuthenticated} />
+              <AuthPanel client={client} locale={language} onAuthenticated={onAuthenticated}
+                onModeChange={mode => setRegistration(mode === 'register')} />
+              {onForgot && !registration && <button type="button" className="text-btn forgot-link" onClick={onForgot}>
+                {en ? 'Forgot password?' : 'Quên mật khẩu?'}
+              </button>}
+              <div className="workspace-privacy"><LockKeyhole size={14}/>
+                {en ? 'Each account has its own private workspace.' : 'Mỗi tài khoản có không gian làm việc riêng.'}
+              </div>
             </>
           ) : (
             <div className="welcome-state" role="status">

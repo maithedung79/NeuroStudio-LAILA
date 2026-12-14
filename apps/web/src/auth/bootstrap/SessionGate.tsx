@@ -5,7 +5,8 @@ import { AuthClientError } from '../client/http';
 import { getLanguage, localizePayload, setLanguagePreference, t } from '../../i18n';
 import type { Language } from '../../i18n';
 import { Welcome } from './Welcome';
-import { bootstrap, confirmSession, workspaceApi, WorkspaceError } from './session';
+import { EmailFlow } from './EmailFlow';
+import { bootstrap, confirmSession, emailLink, workspaceApi, WorkspaceError } from './session';
 import type { BrowserSession, WorkspaceSession } from './session';
 
 export type Preferences = {
@@ -15,7 +16,7 @@ export type Preferences = {
   setTheme: (theme: string) => void;
 };
 
-type Announcement = 'password' | 'expired' | 'logout' | null;
+export type Announcement = 'password' | 'expired' | 'logout' | 'verified' | 'closed' | 'pendingFiles' | 'everywhere' | null;
 const signalKey = 'neurostudio-session-change';
 
 function announce(change: 'account' | 'profile') {
@@ -30,6 +31,19 @@ export function SessionGate({ children }: { children: (props: WorkspaceSession &
   const [language, changeLanguage] = useState(getLanguage);
   const [theme, changeTheme] = useState(document.documentElement.dataset.theme || 'light');
   const generation = useRef(0);
+  const [link, setLink] = useState(() => emailLink(location.hash));
+  const [forgot, setForgot] = useState(false);
+  useEffect(() => {
+    function readFragment() {
+      if (!/^#(verify|reset|change)=/.test(location.hash)) return;
+      const found = emailLink(location.hash);
+      history.replaceState(history.state, '', location.pathname + location.search);
+      if (found) { setLink(found); setForgot(false); }
+    }
+    readFragment();
+    window.addEventListener('hashchange', readFragment);
+    return () => window.removeEventListener('hashchange', readFragment);
+  }, []);
 
   const preferences = {
     theme,
@@ -65,6 +79,7 @@ export function SessionGate({ children }: { children: (props: WorkspaceSession &
     function onChange(event: StorageEvent) {
       if (event.key !== signalKey) return;
       setMessage(null);
+      setForgot(false);
       void sync(!event.newValue?.startsWith('profile-'));
     }
     function onReturn(event: PageTransitionEvent) {
@@ -93,11 +108,23 @@ export function SessionGate({ children }: { children: (props: WorkspaceSession &
     };
   }, [browser, sync]);
 
-  if (!browser || (browser.accounts && !browser.current)) {
+  const mode = browser?.emailEnabled && (link?.purpose ?? (browser.current?.user.email_verified === false
+    ? 'pending' : !browser.current && forgot ? 'forgot' : null));
+  if (!browser || (browser.accounts && (!browser.current || mode))) {
     return (
       <Welcome
+        key={mode || 'auth'}
         {...preferences}
         client={browser?.client}
+        onForgot={browser?.emailEnabled ? () => {setMessage(null); setForgot(true);} : undefined}
+        panel={mode && browser ? (
+          <EmailFlow key={mode + (link?.token || '')} session={browser} start={mode} link={link} en={language === 'en'}
+            back={() => { setLink(null); setForgot(false); void sync(); }}
+            done={reason => {
+              setLink(null); setForgot(false); setMessage(reason); void sync(); announce('account');
+            }}
+          />
+        ) : null}
         offline={offline}
         message={message}
         retry={() => void sync()}
@@ -172,6 +199,9 @@ function BoundWorkspace({
     user: session.current?.user ?? null,
     updateProfile: (profile) => {
       if (!controller.signal.aborted) onProfile(profile);
+    },
+    sessionEnded: (reason) => {
+      if (!controller.signal.aborted) onExit(reason);
     },
     passwordChanged: () => {
       if (!controller.signal.aborted) onExit('password');

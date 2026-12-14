@@ -10,7 +10,7 @@ Tiếp tục trên cùng nhánh tích hợp của PR #42, không gộp main. Đ�
 
 - **#43** Đã thêm dịch vụ `neurostudio-broker`, giao thức truyền tệp có giới hạn, image CPU dùng tmpfs và `--worker-socket` cho tiến trình web. Chạy lại từ [hướng dẫn Docker](DOCKER_CPU.md). Đã chạy thật bảy tác vụ từ nhập CSV đến kiểm tra chéo và xuất ZIP trên Docker Linux VFS. Chế độ `--worker-image` cũ chỉ dùng nội bộ.
 - **#44** Sau `2a2e0fe`, hạn mức mặc định 5 GiB và 20.000 tệp mỗi tài khoản. Bảng Dung lượng trên trang Tài khoản hiển thị mức dùng và dọn theo nhóm. Xem [cấu hình và phạm vi](WEB_ACCOUNTS.md#dung-lượng-tài-khoản). Đạt 150 bài Python với Docker và broker, 38 bài Node, build Vite.
-- **#45** API xác minh, đặt lại mật khẩu, đổi email, kết thúc mọi phiên và đóng tài khoản đã có sau `476d65b`. Xem [vận hành email](WEB_ACCOUNTS.md#email-và-khôi-phục). Kiểm tra `tests/test_account_lifecycle.py`. Cần nối giao diện và thử TLS/SMTP trên hộp thư nội bộ.
+- **#45** API xác minh, đặt lại mật khẩu, đổi email, kết thúc mọi phiên và đóng tài khoản đã có sau `476d65b`. Xem [vận hành email](WEB_ACCOUNTS.md#email-và-khôi-phục). Kiểm tra `tests/test_account_lifecycle.py`. API ở `600b1cd`. Đã nối giao diện Việt/Anh, dùng lại ảnh Iris của phiên trước và kiểm tra trình duyệt với Nginx, SMTP TLS nội bộ, Docker thật. Lệnh tại [báo cáo](WEB_TEST_REPORT.md).
 - **#46** Tiếp theo là rà soát website và triển khai thử nghiệm. Không tự mở Internet hoặc gửi thư thật khi chưa có cấu hình vận hành.
 
 ## Ghi chú bàn giao trước đây

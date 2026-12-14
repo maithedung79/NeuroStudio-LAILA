@@ -14,6 +14,20 @@ NEUROSTUDIO_TEST_WORKER_IMAGE=neurostudio-worker:cpu NEUROSTUDIO_TEST_BROKER=/ru
 
 Đã chạy lại lệnh ở trên với cả hai chế độ Docker, 150 bài đạt trong 121,31 giây. Có 7 bài mới về giao dịch SQLite đồng thời, nhập ZIP, đặt chỗ, hủy, dữ liệu liên quan bản sao và phiên bản cũ, bảo toàn tài khoản khác, xóa tệp bị hoãn và giới hạn kết quả trước khi nhận từ broker. `npm test --prefix apps/web` đạt 38 bài. `npm run build --prefix apps/web` thành công.
 
+## Xác minh, khôi phục và đóng tài khoản (#45)
+
+API sau `476d65b` đạt 94 bài tập trung. Bản web có 42 bài Node đạt. Chạy thử API với Nginx 1.26.3 qua HTTPS, SMTP STARTTLS và TLS trực tiếp. Tất cả chứng chỉ thử nghiệm chỉ áp dụng cho 127.0.0.1. Hộp thư trong bộ nhớ chỉ nhận địa chỉ example.org và không gửi ra bên ngoài. Không ghi liên kết vào log.
+
+Trên wheel mới, Chromium kiểm tra đăng ký, xác minh, quên mật khẩu, nhập sai xác nhận, đăng nhập bằng mật khẩu mới và cookie bảo mật. Tạo và chạy Iris qua broker, nhân bản dự án, hủy và xác nhận dọn thùng rác, xóa lịch sử nhưng giữ bản sao, đổi email sau khi mở thư, kết thúc mọi phiên và đóng tài khoản. Một lỗi giao diện giữ trạng thái đăng ký sau xác minh làm mất nút quên mật khẩu đã được sửa. Chạy lại trọn luồng đạt, không có lỗi JavaScript hay HTTP 5xx. Có kiểm tra độ rộng 320, 390 và 1440 px.
+
+```bash
+NEUROSTUDIO_TEST_BROKER=/run/laila/worker.sock python3 tests/browser/account_lifecycle.py \
+    --python /path/to/wheel/bin/python --nginx /usr/sbin/nginx \
+    --chromium /usr/bin/chromium --screenshots /tmp/laila-screens
+```
+
+Cần Python chạy Playwright riêng với Python đã cài wheel, OpenSSL và Nginx. Có thể dùng `--smtp ssl` để kiểm tra biến thể SMTP TLS trực tiếp. [Đăng nhập](../assets/screenshots/accounts/login-email-desktop.png) · [Xác minh](../assets/screenshots/accounts/verification-mobile.png) · [Khôi phục](../assets/screenshots/accounts/reset-desktop.png) · [Tài khoản](../assets/screenshots/accounts/account-desktop.png) · [Dung lượng](../assets/screenshots/accounts/storage-mobile.png).
+
 ## Kết quả các đợt trước
 
 Kết quả mới hơn cho #3 và #24–#30 nằm ở [bàn giao nhóm](TEAM_ISSUES.md#kết-quả-tích-hợp). Bảng bên dưới ghi lại lần kiểm tra trước đó.

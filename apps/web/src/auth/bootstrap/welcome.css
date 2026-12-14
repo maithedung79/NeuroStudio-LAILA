@@ -253,3 +253,39 @@ main.welcome {
   .welcome .auth-form:has(input[name=username]) .auth-input { min-height: 45px; padding-block: 9px; }
   .welcome .auth-field { gap: 5px; }
 }
+
+.welcome-cover.iris-cover { background: #02061a; }
+.welcome-cover.iris-cover::before { display: none; }
+.iris-art { position: absolute; inset: 0; z-index: -1; overflow: hidden; }
+.iris-art img { width: 100%; height: 100%; object-fit: cover; object-position: center 44%; }
+.iris-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to bottom, #02061a38, transparent 23%, transparent 55%, #01061bd9 78%, #030923); }
+.welcome-cover.iris-cover { justify-content: space-between; }
+.welcome .forgot-link { display: flex; justify-content: center; margin: 10px auto 0; color: var(--accent); min-height: 36px; }
+.workspace-privacy { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 20px; color: var(--text-secondary); font-size: 13px; line-height: 1.45; }
+.workspace-privacy svg { flex-shrink: 0; }
+.email-flow { overflow-wrap: anywhere; }
+.email-flow .mail-emblem { display: inline-grid; place-items: center; width: 48px; height: 48px; border-radius: 15px; color: var(--accent); background: var(--accent-soft); margin-bottom: 20px; }
+.email-flow .auth-title:focus { outline: none; }
+.email-flow .auth-subtitle { margin-top: 10px; line-height: 1.6; }
+.email-flow .text-btn { display: inline-flex; align-items: center; justify-content: center; gap: 9px; color: var(--accent); min-height: 40px; }
+@media (min-width: 861px) {
+  .welcome-cover { top: 16px; height: calc(100dvh - 32px); border-radius: 24px; margin: 16px 0 16px 16px; padding-inline: clamp(36px, 4vw, 76px); }
+  .iris-art { inset: 0 0 10%; }
+  .iris-art::after { background: linear-gradient(to bottom, #02061a22, transparent 18%, transparent 60%, #02061af0 85%, #02061a); }
+  .welcome-pager { margin-top: clamp(16px, 2.3vh, 36px); }
+  .welcome-caption h1 { font-size: clamp(29px, 2.9vw, 45px); }
+}
+@media (max-width: 860px) {
+  .welcome-cover.iris-cover { justify-content: center; }
+  .iris-art { left: 30%; }
+  .iris-art img { object-position: 45% 45%; }
+  .iris-art::after { background: linear-gradient(90deg,#02061a 2%,#02061a9c 25%,transparent 70%); }
+}
+@media (max-width: 540px) {
+  .workspace-privacy { font-size: 12px; }
+  .welcome:has(input[name=username]) .workspace-privacy { margin-top: 14px; }
+  .auth-control .auth-input { font-size: 16px; }
+}
+
+.welcome .forgot-link, .welcome .email-flow .text-btn { font-size: 14px; min-height: 44px; }
+.welcome .email-flow button.secondary { min-height: 44px; font-size: 14px; }
