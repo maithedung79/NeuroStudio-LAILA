@@ -1,5 +1,7 @@
 # Kết quả kiểm thử web · 14/12/2026
 
+Kết quả mới hơn cho #3 và #24–#30 nằm ở [bàn giao nhóm](TEAM_ISSUES.md#kết-quả-tích-hợp). Bảng bên dưới ghi lại lần kiểm tra trước đó.
+
 Kiểm tra trên Linux x86-64, Python 3.12.14, Node.js 24.22.3, Playwright 1.62.0 và Chromium 156.0.8078.79. Backend ở `016ae97`, giao diện ở `fed75cf`. Kịch bản Chromium toàn bộ với Docker chạy ở `016ae97`. Sau đó đã chỉnh bố cục Quản lý tác vụ và kiểm tra riêng trên wheel mới. Các bài thử dùng tài khoản và dữ liệu giả. Máy kiểm thử dùng Docker Engine 29.9.2, Nginx 1.26.3 và chứng chỉ HTTPS tự ký chỉ trên loopback. Chưa thử GPU, Windows hay máy chủ Internet.
 
 | Kiểm tra | Kết quả |

@@ -52,7 +52,7 @@ Chạy `npm run dev --prefix apps/web` rồi mở `/demo.html` tại địa ch�
 - [ ] Thử tên có dấu chấm, tên dài 3 và 32 ký tự, email sai, mật khẩu chỉ có khoảng trắng, mật khẩu xác nhận khác nhau và tên hiển thị dài hơn 80 ký tự.
 - [ ] Dùng Tab, Shift+Tab, ←, →, Home, End và Enter. Khi gửi trống, focus về trường lỗi có `aria-invalid` và `aria-describedby` trỏ đúng thông báo. Thử nhãn khi có hai panel.
 - [ ] Chuyển tiếng Việt và tiếng Anh khi có lỗi. Thử sai thông tin, trùng tài khoản, mất mạng và lỗi máy chủ. Kiểm tra trạng thái chờ, lỗi và focus trên giao diện sáng, tối và tương phản cao ở máy tính và điện thoại.
-- [ ] Chọn phản hồi chậm. Thử gửi hai lần và chuyển tab. Chỉ một yêu cầu được nhận và cả hai tab bị khóa trong khi chờ.
+- [ ] Chọn phản hồi chậm. Thử gửi hai lần và chuyển tab. Chỉ một yêu cầu được gửi. Đổi tab trong lúc chờ phản hồi sẽ hủy yêu cầu cũ và bỏ qua kết quả muộn. Khi đã nhận cookie, cả hai tab bị khóa trong lúc xác nhận /me.
 - [ ] Với client thử có thể điều khiển, tháo panel trước khi yêu cầu kết thúc rồi trả kết quả cũ sau kết quả mới. Chỉ phiên của panel đang hiển thị được chuyển cho ứng dụng. Thử callback ném lỗi và thông báo dài 220 ký tự liền nhau trên màn hình hẹp.
 
-Các kiểm tra này dùng client giả hoặc HTTP client có `fetch` giả lập. Việc hủy hiển thị panel chỉ bỏ qua phản hồi đến muộn. Nó không hủy yêu cầu hay hoàn tác cookie phía máy chủ.
+Các kiểm tra này dùng client giả hoặc HTTP client có `fetch` giả lập. HTTP client thật nhận AbortSignal. Việc hủy fetch không hoàn tác dữ liệu đã lưu hoặc cookie đã nhận. Xem [kiểm thử tích hợp trình duyệt](../../../../../docs/TEAM_ISSUES.md) với phản hồi cũ mô phỏng và đăng ký thật.

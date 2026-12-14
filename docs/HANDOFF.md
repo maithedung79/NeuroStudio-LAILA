@@ -18,7 +18,7 @@ Lần này bắt đầu từ `9bb16f2`. Đã kiểm tra `origin/main` ở `a4f4b
 | `cae24f7` | Kiểm tra gửi đồng thời từ bốn tài khoản và thứ tự lấy lượt. | `tests/test_account_workspace.py` |
 | `fed75cf` | Tách Quản lý tác vụ thành thành phần riêng, đổi bố cục điện thoại và bổ sung trạng thái trống theo bộ lọc. | `apps/web/src/TaskManager.tsx`, `tests/browser/queue_journey.py` |
 
-Đã chạy 128 bài Python khi bật Docker, 38 bài Node và kiểm tra Chromium trên wheel. Không có lỗi trong các lượt kiểm tra lại. Xem [báo cáo và lệnh tái hiện](WEB_TEST_REPORT.md) trước khi sửa. Kiểm tra riêng Quản lý tác vụ bằng `tests/browser/queue_journey.py`. Nếu thay đổi giao diện, chờ hoàn tất kịch bản đang chạy trước khi build lại vì mỗi lần khởi động đều đối chiếu index và tệp JS/CSS.
+Mốc trước đợt issue nhóm có 128 bài Python. Đợt #3 và #24–#30 đạt 135 bài Python khi bật Docker, 38 bài Node và kiểm tra Chromium trên wheel. Không có lỗi trong các lượt kiểm tra lại. Xem [báo cáo và lệnh tái hiện](WEB_TEST_REPORT.md) trước khi sửa. Kiểm tra riêng Quản lý tác vụ bằng `tests/browser/queue_journey.py`. Nếu thay đổi giao diện, chờ hoàn tất kịch bản đang chạy trước khi build lại vì mỗi lần khởi động đều đối chiếu index và tệp JS/CSS.
 
 Kiểm tra lại cả đĩa chứa dữ liệu và Docker trước khi chạy. Trong môi trường thử 7,9 GB với Docker VFS, nhiều bản dựng tạm kết hợp với các container chạy đồng thời từng làm đầy đĩa. Đã dọn cache build và image thử cũ, sau đó chạy tuần tự. Không dọn image của người khác. Nếu mật độ dữ liệu cao, đặt thư mục Docker và dữ liệu trên các phân vùng có dung lượng phù hợp.
 
