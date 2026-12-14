@@ -34,10 +34,12 @@ def create_account_router(
 
     @router.patch("/me")
     def update_profile(
-        body: Profile, current: AuthenticatedUser = Depends(get_current_user)
+        body: Profile,
+        request: Request,
+        current: AuthenticatedUser = Depends(get_current_user),
     ):
         user = users.set_display_name(current.id, body.display_name)
-        return {"user": public_user(user), "expires_at": current.expires_at}
+        return {"user": public_user(user, request), "expires_at": current.expires_at}
 
     @router.post("/password")
     def change_password(

@@ -9,7 +9,19 @@ from time import monotonic
 class AuthThrottle:
     WINDOW = 60
     GLOBAL_LIMIT = 120
-    LIMITS = {"register": 5, "login": 10, "password": 5}
+    LIMITS = {
+        "register": 5,
+        "login": 10,
+        "password": 5,
+        "resend-verification": 3,
+        "forgot-password": 5,
+        "change-email": 4,
+        "verify-email": 6,
+        "reset-password": 6,
+        "confirm-email": 6,
+        "sign-out-all": 5,
+        "close-account": 4,
+    }
 
     def __init__(self, clock=monotonic):
         self.clock = clock

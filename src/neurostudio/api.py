@@ -12,12 +12,13 @@ import uuid
 from fastapi import APIRouter, Depends, FastAPI, Request, HTTPException, UploadFile, File, Form
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, ValidationError
 from . import account_data, personal_data, project_routes, quota
 from .body_limit import BodyLimit
 from .auth.bootstrap import configure_accounts
 from .auth.contracts import AuthError
-from .auth.dependencies import auth_error_response, get_current_user
+from .auth.dependencies import auth_error_response
 from .auth.permissions import (
     CurrentWorkspace, check_training_options, current_workspace, local_only, require_resource_owner
 )
@@ -126,7 +127,7 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
         # FastAPI normally parses multipart files before dependencies run.
         if accounts and is_api and request.headers.get('content-type', '').lower().strip().startswith('multipart/'):
             try:
-                get_current_user(request)
+                await run_in_threadpool(current_workspace, request)
             except AuthError as error:
                 return auth_error_response(error)
         response=await call_next(request)
@@ -157,6 +158,7 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
         response = JSONResponse(dict(
             token=token, version=__version__, accounts=accounts,
             has_account_cookie=accounts and bool(request.cookies.get("neuro_auth")),
+            email_enabled=bool(app.state.email_actions),
         ))
         response.set_cookie("neuro_session", token, httponly=True, samesite="strict",
                             secure=app.state.secure_cookies or request.url.scheme == "https")
@@ -248,7 +250,6 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
     async def check_upload(store, uploads, archive=False):
         if not store.owner_id:
             return
-        from starlette.concurrency import run_in_threadpool
         def capacity():
             with store.connect(snapshot=True) as db:
                 quota.check(db, store, extra_bytes=sum(file.size or 0 for file in uploads),
@@ -583,14 +584,17 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
             while True:
                 if accounts:
                     try:
-                        current = get_current_user(request)
+                        current = await run_in_threadpool(current_workspace, request)
                     except AuthError:
                         break
-                    if current.id != store.owner_id:
+                    if current.owner_id != store.owner_id:
                         break
                 for event in read(seq):
                     seq=event['seq'];yield f"id: {seq}\ndata: {json.dumps(event,ensure_ascii=False)}\n\n"
-                if store.job(id)['state'] in TERMINAL:break
+                try:
+                    if store.job(id)['state'] in TERMINAL:break
+                except KeyError:
+                    break
                 yield ': heartbeat\n\n';await asyncio.sleep(0.7)
         return StreamingResponse(generate(),media_type='text/event-stream',headers={'Cache-Control':'no-cache'})
     @workspace.post('/api/v1/runs/{id}/evaluate-test')

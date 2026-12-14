@@ -6,14 +6,25 @@ import re
 import secrets
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
-from .contracts import AuthError, AuthService, DuplicateUserError, UserRecord, UserRepository
-from .dependencies import account_token, auth_error_response, check_expected_account, require_csrf
+from .contracts import (
+    AuthError,
+    AuthService,
+    DuplicateUserError,
+    UserRecord,
+    UserRepository,
+)
+from .dependencies import (
+    account_token,
+    auth_error_response,
+    check_expected_account,
+    require_csrf,
+)
 
 
 class AccountRoute(APIRoute):
@@ -31,16 +42,25 @@ class AccountRoute(APIRoute):
                 delay = throttle.retry_after(action, peer)
                 if delay:
                     return JSONResponse(
-                        {"code": "AUTH_RATE_LIMITED", "detail": "Quá nhiều yêu cầu. Vui lòng thử lại sau một phút."},
+                        {
+                            "code": "AUTH_RATE_LIMITED",
+                            "detail": "Quá nhiều yêu cầu. Vui lòng thử lại sau một phút.",
+                        },
                         status_code=429,
-                        headers={"Retry-After": str(delay), "Cache-Control": "no-store"},
+                        headers={
+                            "Retry-After": str(delay),
+                            "Cache-Control": "no-store",
+                        },
                     )
             try:
                 response = await handler(request)
             except AuthError as error:
                 return auth_error_response(error)
             except RequestValidationError as error:
-                body = {"code": "VALIDATION_ERROR", "detail": "Kiểm tra lại thông tin đã nhập."}
+                body = {
+                    "code": "VALIDATION_ERROR",
+                    "detail": "Kiểm tra lại thông tin đã nhập.",
+                }
                 loc = error.errors()[0]["loc"]
                 if len(loc) == 2 and loc[1] in {
                     "username",
@@ -103,14 +123,17 @@ class Login(Credentials):
     identifier: Trimmed = Field(min_length=1, max_length=254)
 
 
-def public_user(user: UserRecord) -> dict:
-    return {
+def public_user(user: UserRecord, request: Request | None = None) -> dict:
+    result = {
         "id": user.id,
         "username": user.username,
         "email": user.email,
         "display_name": user.display_name,
         "created_at": user.created_at,
     }
+    if request and (actions := getattr(request.app.state, "email_actions", None)):
+        result["email_verified"] = actions.verified(user)
+    return result
 
 
 def check_browser_write(request: Request) -> None:
@@ -118,7 +141,9 @@ def check_browser_write(request: Request) -> None:
         require_csrf(request)
 
 
-def create_auth_router(user_repo: UserRepository, auth_service: AuthService) -> APIRouter:
+def create_auth_router(
+    user_repo: UserRepository, auth_service: AuthService
+) -> APIRouter:
     router = APIRouter(prefix="/api/v1/auth", route_class=AccountRoute)
     # Use the same password work for unknown identifiers and incorrect passwords.
     dummy_hash = auth_service.hash_password(secrets.token_urlsafe(32))
@@ -131,17 +156,25 @@ def create_auth_router(user_repo: UserRepository, auth_service: AuthService) -> 
             httponly=True,
             samesite="strict",
             path="/",
-            secure=request.url.scheme == "https" or getattr(request.app.state, "secure_cookies", False),
+            secure=request.url.scheme == "https"
+            or getattr(request.app.state, "secure_cookies", False),
         )
         return {
-            "user": public_user(user),
+            "user": public_user(user, request),
             "access_token": token,
             "token_type": "bearer",
             "expires_at": expires_at,
         }
 
-    @router.post("/register", status_code=201, dependencies=[Depends(check_browser_write)])
-    def register(body: Registration, request: Request, response: Response) -> dict:
+    @router.post(
+        "/register", status_code=201, dependencies=[Depends(check_browser_write)]
+    )
+    def register(
+        body: Registration,
+        request: Request,
+        response: Response,
+        background: BackgroundTasks,
+    ) -> dict:
         try:
             user = user_repo.create_user(
                 username=body.username,
@@ -150,10 +183,16 @@ def create_auth_router(user_repo: UserRepository, auth_service: AuthService) -> 
                 display_name=body.display_name or body.username,
             )
         except DuplicateUserError as error:
-            detail = {"code": "USER_ALREADY_EXISTS", "detail": "Tên đăng nhập hoặc email đã tồn tại."}
+            detail = {
+                "code": "USER_ALREADY_EXISTS",
+                "detail": "Tên đăng nhập hoặc email đã tồn tại.",
+            }
             if error.field in {"email", "username"}:
                 detail["field"] = error.field
             return JSONResponse(detail, status_code=409)
+        if actions := getattr(request.app.state, "email_actions", None):
+            actions.enroll(user)
+            background.add_task(actions.issue, user, "verify")
         return signed_in(user, request, response)
 
     @router.post("/login", dependencies=[Depends(check_browser_write)])
@@ -173,10 +212,12 @@ def create_auth_router(user_repo: UserRepository, auth_service: AuthService) -> 
         user = user_repo.get_by_id(current.id)
         if not user:
             raise AuthError("TOKEN_INVALID", "Tài khoản không còn tồn tại.")
-        return {"user": public_user(user), "expires_at": current.expires_at}
+        return {"user": public_user(user, request), "expires_at": current.expires_at}
 
     @router.post("/logout")
-    def logout(request: Request, response: Response, token: str = Depends(account_token)) -> dict:
+    def logout(
+        request: Request, response: Response, token: str = Depends(account_token)
+    ) -> dict:
         check_expected_account(request, auth_service.verify_token(token))
         auth_service.revoke_token(token)
         if request.cookies.get("neuro_auth") == token:

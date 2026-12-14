@@ -112,3 +112,30 @@ Trong chế độ tài khoản, mặc định mỗi người có 5 GiB và 20.00
 - Trong **Tài khoản → Dung lượng**, bấm làm mới để xem mức dùng. Dọn thùng rác xóa vĩnh viễn dự án trong đó cùng các phiên bản và lượt chạy liên quan. Xóa lịch sử chạy bỏ cả mô hình, tệp dự đoán, dữ liệu nhập lỗi và gói xuất, giữ các bộ dữ liệu đã đăng ký. Chỉ dọn bộ dữ liệu không còn gắn với dự án, phiên bản, tác vụ hay dữ liệu dẫn xuất. Có thể cần dọn lịch sử trước và kiểm tra lại sau khi dọn dữ liệu dẫn xuất.
 - `POST /api/v1/account/cleanup` nhận `target` là `trash`, `runs` hoặc `unused` cùng `confirmation` của nhóm tương ứng trong báo cáo. HTTP 409 nếu danh sách thay đổi hoặc còn tác vụ. Không nhận đường dẫn từ trình duyệt. SQLite ghi việc chờ xóa cùng giao dịch. Tệp chưa xử lý được sẽ được thử lại khi khởi động, kiểm tra trường `pending`. Bản sao quản trị cần chính sách lưu giữ và xóa riêng.
 - Hạn mức tính trên dữ liệu của từng người. Luôn dành dung lượng riêng cho tệp tạm, SQLite, log và sao lưu. Đặt giới hạn dung lượng phân vùng, theo dõi đĩa và giới hạn tổng yêu cầu ở proxy.
+
+## Email và khôi phục
+
+Chế độ chạy trên máy không cần SMTP. Để bật xác minh email cho tài khoản web, cấu hình một địa chỉ HTTPS chính xác qua `--trusted-origin` và các biến môi trường chỉ trên dịch vụ web. Không đặt thông tin SMTP trong kho mã nguồn, image, biến Vite hay môi trường broker.
+
+| Biến môi trường | Cách dùng |
+|---|---|
+| `NEUROSTUDIO_SMTP_HOST`, `NEUROSTUDIO_SMTP_FROM` | Tên máy chủ SMTP và địa chỉ gửi đã được nhà cung cấp xác nhận |
+| `NEUROSTUDIO_SMTP_SECURITY`, `NEUROSTUDIO_SMTP_PORT` | `starttls` trên 587 hoặc `ssl` trên 465. Có thể đổi cổng. Kiểm tra chứng chỉ và tên máy chủ bắt buộc |
+| `NEUROSTUDIO_SMTP_USER`, `NEUROSTUDIO_SMTP_PASSWORD_FILE` | Tài khoản SMTP và đường dẫn tệp mật khẩu chỉ tài khoản dịch vụ đọc được. Có thể dùng biến `NEUROSTUDIO_SMTP_PASSWORD` thay cho tệp. Với relay nội bộ được phép, bỏ cả hai |
+| `NEUROSTUDIO_SMTP_CA_FILE` | Tùy chọn tệp CA khi dùng máy chủ thư có CA riêng |
+
+Khi bật, `/api/v1/session` có `email_enabled=true`. Đăng ký mới tự gửi thư. Đăng nhập được trước khi xác minh để gửi lại hoặc sửa email, nhưng quyền vào workspace yêu cầu xác minh. Người dùng cũ đăng nhập bằng mật khẩu, chọn gửi liên kết, xác minh rồi mới dùng chức năng quên mật khẩu. Trước khi bật trên kho cũ, thông báo cho người dùng và hỗ trợ người đã mất quyền với email trước đây. Không tự chuyển quyền sở hữu bằng một địa chỉ cũ chưa kiểm tra.
+
+Các endpoint sau dùng POST dưới `/api/v1/auth/`, cookie cùng nguồn và tiêu đề CSRF như đăng nhập.
+
+| Endpoint | Nội dung JSON và hành vi |
+|---|---|
+| `resend-verification` | Phiên hiện tại, gửi lại liên kết xác minh có hạn 60 phút |
+| `verify-email` | `token`, `password` của tài khoản đã đăng ký |
+| `forgot-password` | `email`. Trả 202 như nhau cho mọi địa chỉ đúng định dạng |
+| `reset-password` | `token`, `password` mới 8–128 ký tự. Liên kết có hạn 15 phút |
+| `change-email`, `confirm-email` | Đề nghị bằng `email` mới và `password` hiện tại. Xác nhận bằng `token` trong 15 phút. Email cũ vẫn có hiệu lực đến khi xác nhận thành công |
+| `sign-out-all` | `password` hiện tại, kết thúc tất cả phiên |
+| `close-account` | `username` chính xác và `password`. Từ chối khi còn tác vụ. Xóa dữ liệu đã xác nhận và tài khoản trong một giao dịch, theo dõi việc xóa tệp với `pending_removals` |
+
+Liên kết được tạo từ nguồn HTTPS đã cấu hình, dùng phần sau dấu #. SQLite chỉ lưu băm của mã. Liên kết dùng được đúng một lần. Một thư gửi lại thành công thay thế thư cũ cùng loại. Xác minh, đổi email, đổi hoặc đặt lại mật khẩu và kết thúc mọi phiên đều vô hiệu các phiên và liên kết cũ. Giới hạn một yêu cầu mỗi phút theo loại thư và tài khoản, cùng giới hạn theo địa chỉ kết nối.

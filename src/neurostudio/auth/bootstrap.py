@@ -11,6 +11,9 @@ from fastapi import FastAPI
 
 from .throttle import AuthThrottle
 from .account import create_account_router
+from .email_actions import EmailActions
+from .lifecycle import create_lifecycle_router
+from .mailer import Mailer
 from .ownership_repo import SQLiteOwnershipRepository
 from .repository import SQLiteUserRepository
 from .routes import create_auth_router
@@ -60,6 +63,7 @@ def configure_accounts(
 ) -> None:
     state = app.state
     state.accounts = accounts
+    state.email_actions = None
     state.trusted_origin = parse_origin(trusted_origin)
     state.secure_cookies = bool(state.trusted_origin)
     root = state.store.root
@@ -75,7 +79,17 @@ def configure_accounts(
     service = AuthService(
         secret=signing_key(root), session_store=sessions, lookup_user=users.get_by_id
     )
+    transport = Mailer.configured()
+    if transport:
+        if not state.trusted_origin:
+            raise ValueError("SMTP requires an explicit HTTPS --trusted-origin.")
+        state.email_actions = EmailActions(
+            state.store, state.trusted_origin.geturl(), transport
+        )
     state.auth_service = service
     state.auth_throttle = AuthThrottle()
     app.include_router(create_auth_router(users, service))
     app.include_router(create_account_router(users, service))
+    app.include_router(
+        create_lifecycle_router(users, service, state.store, state.email_actions)
+    )

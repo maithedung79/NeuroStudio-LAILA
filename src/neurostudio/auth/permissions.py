@@ -15,6 +15,11 @@ def current_workspace(request: Request) -> Workspace:
     if not state.accounts:
         return state.store.for_owner(None)
     user = get_current_user(request)
+    actions = getattr(state, "email_actions", None)
+    if actions and not actions.verified(user):
+        raise AuthError(
+            "EMAIL_VERIFICATION_REQUIRED", "Xác minh email trước khi mở dự án.", 403
+        )
     return state.store.for_owner(user.id)
 
 
