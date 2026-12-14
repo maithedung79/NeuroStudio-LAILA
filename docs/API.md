@@ -280,7 +280,7 @@ Các đường dẫn trong bảng dưới đây dùng tiền tố `/api/v1`. Xem
 
 ### Khởi động và xác nhận phiên
 
-1. `GET /session` đặt cookie `neuro_session` và trả `{token, version, accounts, has_account_cookie}`. Giá trị `token` dùng cho CSRF, không xác định chủ tài khoản. `has_account_cookie` chỉ giúp trình duyệt biết khi nào cần gọi `GET /auth/me` để xác thực lại.
+1. `GET /session` đặt cookie `neuro_session` và trả `{token, version, accounts, has_account_cookie, email_enabled}`. Giá trị `token` dùng cho CSRF, không xác định chủ tài khoản. `has_account_cookie` chỉ giúp trình duyệt biết khi nào cần gọi `GET /auth/me` để xác thực lại.
 2. Với trình duyệt, gửi cookie cùng nguồn và header `X-NeuroStudio` mang giá trị CSRF cho các yêu cầu ghi, kể cả đăng nhập và đăng ký. Sau đăng nhập hoặc đăng ký, xác nhận `GET /auth/me` trùng với người vừa đăng nhập trước khi tải dữ liệu. Giao diện không lưu `access_token` trong bộ nhớ trình duyệt lâu dài.
 3. Các yêu cầu trong workspace gửi thêm `X-Neuro-Account` chứa ID đã xác nhận để phát hiện tab cũ. Máy chủ luôn lấy quyền từ phiên. ID khác với phiên hiện tại trả `401 ACCOUNT_CHANGED`. Không tự phát lại thao tác ghi dưới tài khoản khác.
 4. Client HTTP độc lập có thể dùng `Authorization: Bearer <token>` trên các API tài khoản sau khi xác thực. Đăng nhập và đăng ký theo luồng bootstrap ở trên. Khi gửi cả cookie, yêu cầu ghi vẫn cần CSRF.
@@ -307,6 +307,10 @@ Các tuyến tài khoản chỉ được cài khi bật `accounts`. Chế độ 
 | 401 | `INVALID_CREDENTIALS` | Báo lỗi đăng nhập chung |
 | 403 | `CSRF_REJECTED`, `ORIGIN_REJECTED`, `HOST_REJECTED` | Kiểm tra phiên và URL của ứng dụng |
 | 403 | `FORBIDDEN_RESOURCE`, `LOCAL_ONLY` | Tài nguyên thuộc người khác hoặc thao tác dành cho người vận hành máy |
+| 403 | `EMAIL_VERIFICATION_REQUIRED` | Giữ phiên để xác minh, gửi lại thư hoặc sửa địa chỉ email |
+| 413 | `STORAGE_LIMIT` | Mở Tài khoản để xem số byte và số tệp, chọn nhóm muốn dọn |
+| 429 | `JOB_LIMIT_REACHED` | Xem hàng đợi, chờ hoặc hủy tác vụ của mình |
+| 503 | `WORKER_UNAVAILABLE` | Giữ dự án, kiểm tra trạng thái và gửi lại sau khi dịch vụ CPU sẵn sàng |
 | 404 | `NOT_FOUND` | Không tìm thấy bản ghi hoặc phiên bản đã chọn |
 | 409 | `REVISION_CONFLICT` | Tải lại bản mới hoặc lưu bản nháp thành bản sao |
 | 409 | `USER_ALREADY_EXISTS` | Hiển thị lỗi ở trường `username` hoặc `email` nếu phản hồi có `field` |
@@ -327,3 +331,16 @@ Chế độ tài khoản giới hạn trong cửa sổ trượt 60 giây theo đ
 Với thao tác ghi, máy chủ kiểm tra `Content-Length` nếu có và đếm byte thực nhận trong khi xử lý. Giới hạn cho `/api/v1/auth/` là 16 KiB. Các yêu cầu ghi khác có giới hạn tổng 110 MiB, gồm cả thông tin phân tách và các trường của multipart. Các giới hạn riêng theo loại tệp vẫn áp dụng. Vượt giới hạn tổng trả HTTP 413 với `code=REQUEST_TOO_LARGE`. Chế độ tài khoản yêu cầu phiên hợp lệ trước khi đọc nội dung multipart.
 
 `GET /api/v1/system/status` có thêm `worker_mode` với giá trị `process` hoặc `docker-cpu`. Xem [hướng dẫn Docker CPU](DOCKER_CPU.md) về tác vụ và dữ liệu được hỗ trợ.
+
+### Email, tài khoản và dung lượng
+
+Khi `email_enabled` là true, đăng ký bắt đầu bước xác minh. Dùng `GET /auth/me` để đọc `user.email_verified`. Chỉ mở workspace khi đã xác minh. Các tuyến gửi lại, đổi địa chỉ, xác minh và đặt lại mật khẩu dùng liên kết một lần. Xem [payload, thời hạn và luồng xử lý](WEB_ACCOUNTS.md#email-và-khôi-phục). `POST /auth/sign-out-all` và `POST /auth/close-account` cũng có trong chế độ tài khoản khi không cấu hình SMTP.
+
+- `GET /account/storage` trả `bytes`, `files`, `limit_bytes`, `limit_files`, `reserved_bytes`, `reserved_files`, `categories`, `busy`, `pending` và `actions`. Mỗi nhóm dọn có `count` và `confirmation`.
+- `POST /account/cleanup` nhận `target` là `trash`, `runs` hoặc `unused` và `confirmation` từ báo cáo mới nhất của chính người dùng. Trả 409 khi tài khoản còn tác vụ hoặc danh sách cần dọn đã đổi. Sau khi thành công trả lại báo cáo mới. Luôn xác nhận với người dùng trước khi xóa.
+
+### Tình trạng vận hành
+
+`GET /api/v1/system/status` trả `worker_service=true` khi dùng broker riêng. `engine_ready` trong chế độ này phản ánh khả năng nhận tác vụ. Khi web `--production` mất broker, yêu cầu tính toán mới nhận HTTP 503 và `Retry-After: 10`. Vẫn có thể xem và lưu dự án.
+
+Hai probe nằm **ngoài** tiền tố `/api/v1`, dùng Host đã cấu hình, không tạo phiên. Mẫu Nginx chỉ cho phép gọi từ loopback. `GET /health/live` trả 200 nếu tiến trình phản hồi. `GET /health/ready` kiểm tra các phụ thuộc theo [tài liệu vận hành](PRODUCTION.md) và trả 200 `{"status":"ok"}` hoặc 503 `{"status":"unavailable"}`. Cả hai đặt `Cache-Control: no-store`.

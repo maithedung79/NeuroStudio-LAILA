@@ -3,7 +3,9 @@
 > **Dự án:** Neuro Studio — LAILA AI Project (`maithedung79/NeuroStudio-LAILA`)  
 > **Phiên bản hiện tại:** `0.0.1b1` (Beta)  
 > **Đơn vị thực hiện:** Ban Chuyên Môn — Câu lạc bộ AI Lê Quý Đôn (LAILA)  
-> **Cập nhật:** 26/11/2026
+> **Kế hoạch gốc** 26/11/2026
+>
+> **Cập nhật 14/12/2026** trên nhánh tích hợp [PR #42](https://github.com/maithedung79/NeuroStudio-LAILA/pull/42). Ngoài phạm vi ban đầu, nhóm đã bổ sung dịch vụ CPU riêng, hạn mức dung lượng, vòng đời tài khoản qua SMTP và thử nghiệm vận hành HTTPS. Xem [15 issue](TEAM_ISSUES.md), [kết quả kiểm thử](WEB_TEST_REPORT.md) và [các bước còn phải xác nhận](PRODUCTION.md). Lịch và phạm vi gốc bên dưới được giữ để đối chiếu.
 
 ---
 
@@ -65,7 +67,7 @@ Chuyển đổi nền tảng lõi của Neuro Studio từ **chế độ không c
 
 ## 4. Định hướng Giai đoạn 2 (sau 31/12/2026)
 
-1. **Cách ly thực thi huấn luyện (Containerized Workers):** Đã có [worker Docker CPU cho dữ liệu bảng](DOCKER_CPU.md). Tiếp tục tách worker khỏi máy chủ web và bổ sung hạn mức đĩa theo `docs/DOCKER_WORKER_RFC.md` (giới hạn CPU/RAM/GPU, không chia sẻ thư mục giữa các tài khoản, tắt hoặc sandbox custom code).
+1. **Cách ly thực thi huấn luyện** đã có [broker CPU](DOCKER_CPU.md) và hạn mức theo tài khoản. Tiếp tục xác minh giới hạn cgroup, đĩa và vận hành trên máy chủ đích theo [hướng dẫn](PRODUCTION.md).
 2. **Hàng đợi đa người dùng:** Đã có hạn mức 3 tác vụ mỗi tài khoản và luân phiên người dùng. Tiếp tục đo tổng thời gian CPU cho từng tài khoản.
 3. **Tái cấu trúc Frontend:** Tách `apps/web/src/main.tsx` thành các module theo trang/feature và thay thế `type Any = any` bằng kiểu TypeScript đầy đủ.
 4. **Mở rộng Visual ModelGraph:** Hỗ trợ đầu vào 1D/chuỗi cho các lớp `Conv1D`, `RNN`/`GRU`/`LSTM`, `TransformerEncoderLayer` vốn đã tồn tại trong `engine/layers.py`.

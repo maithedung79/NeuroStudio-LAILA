@@ -6,7 +6,7 @@
 
 ## 1. Tổng quan kiến trúc hiện tại
 
-Neuro Studio được thiết kế theo mô hình **tách biệt tầng điều phối nhẹ (API Server)** và **tầng thực thi ML nặng (Worker Subprocess)**.
+Neuro Studio tách API quản lý dự án khỏi tiến trình thực thi học máy. Chế độ mặc định dùng subprocess. Chế độ dịch vụ Linux dùng broker CPU qua Unix socket. Web giữ dữ liệu và phiên, broker điều khiển Docker.
 
 ```mermaid
 flowchart LR
@@ -17,6 +17,8 @@ flowchart LR
     FS[("Workspace Files\ndatasets/, runs/, exports/, backups/")]
     Sup["Supervisor (supervisor.py)\nHàng đợi tuần tự + PID/create_time"]
     Worker["Worker Subprocess (worker.py)\nChạy bằng engine_python riêng"]
+    Broker["neurostudio-broker"]
+    Container["Docker CPU · một tác vụ trong tmpfs"]
     Engine["ML Engines\nportable.py / tasks.py / exploration.py"]
 
     Launcher --> API
@@ -24,7 +26,9 @@ flowchart LR
     API <--> DB
     API <--> FS
     API -->|"enqueue / cancel"| Sup
-    Sup -->|"spawn subprocess"| Worker
+    Sup -->|"cục bộ"| Worker
+    Sup <-->|"socket và dữ liệu đã chọn"| Broker
+    Broker <-->|"stdin và stdout"| Container
     Worker --> Engine
     Worker -->|"events.jsonl, status.json, artifacts"| FS
 ```
@@ -33,7 +37,7 @@ flowchart LR
 - **Công nghệ:** React `19.1`, TypeScript `5.8`, Vite `6.3`, `@xyflow/react` (trình dựng graph kéo-thả), `recharts` (biểu đồ huấn luyện/đánh giá), `lucide-react`.
 - `apps/web/src/main.tsx` khởi tạo `SessionGate`. Lớp này xác nhận phiên trước khi nạp `Workspace.tsx`, đồng bộ các tab và hủy yêu cầu còn chờ khi đổi tài khoản.
 - Các trang trong `Workspace.tsx` dùng chung một hàm gọi API gắn với tài khoản hiện hành.
-  - `account` quản lý tên hiển thị, mật khẩu, đăng xuất và ZIP cá nhân.
+  - `account` quản lý hồ sơ, email, mật khẩu, các phiên, hạn mức, xóa dữ liệu, ZIP cá nhân và đóng tài khoản.
   - `home` có danh sách gần đây, tìm kiếm, nhân bản, lịch sử, thùng rác, mẫu, nhập CSV/ZIP/JSON và SplitImport.
   - `studio` (5 Labs): `Data Lab` → `Model Lab` (`GraphEditor.tsx`) → `Training Lab` (`TrainingSettings.tsx`, `StudyPanel.tsx`) → `Evaluation Lab` (`RegressionEvaluation.tsx`) → `Export Lab`.
   - `tasks`: `TaskStudio.tsx` (8 bài toán có giám sát).
@@ -49,6 +53,7 @@ flowchart LR
   - Giới hạn kích thước request `110 MB` và gắn security headers (`CSP`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`).
 - **Lưu trữ (`storage.py` — SQLite WAL `studio.db`):**
   - `meta(key, value)` lưu phiên bản schema `2`. `users` lưu hồ sơ, mã băm mật khẩu và `session_version`. `revoked_tokens` lưu định danh phiên đã thu hồi và thời điểm hết hạn.
+  - `account_emails` và `email_actions` theo dõi email đã xác minh và mã một lần khi có SMTP. `pending_removals` lưu những đường dẫn chờ dọn sau khi giao dịch đã hoàn thành.
   - `projects`, `archived_projects`, `jobs` và `datasets` có `owner_id` tham chiếu `users.id`. Giá trị NULL dành cho dữ liệu cục bộ.
   - `versions(project_id, revision, body, created)` kế thừa quyền từ dự án. Cập nhật dự án và thêm phiên bản diễn ra trong cùng giao dịch ghi. Khôi phục kiểm tra phiên bản hiện tại rồi tạo bản tiếp theo.
   - `progress(owner_id, id, body)` lưu tiến độ theo từng tài khoản và bài học. Một chỉ mục duy nhất riêng bảo đảm mỗi bài cục bộ cũng chỉ có một bản ghi.
@@ -56,7 +61,7 @@ flowchart LR
   - `core/schema.py`, `core/registry.py`, `core/validation.py`: xác thực DAG không chu trình, kiểm tra `Split` trước tiền xử lý (chống data leakage), suy luận tensor shape và số lượng tham số mà không cần import `torch`.
   - `compiler.py`: sinh file `model.py`, `runtime.py`, `train.py`, `evaluate.py`, `inference.py` chạy giống hệt nhau trong ứng dụng và trong gói Python export độc lập.
 
-### 1.3. Luồng huấn luyện (`supervisor.py` → `worker.py` → `engine/`)
+### 1.3. Luồng huấn luyện cục bộ (`supervisor.py` → `worker.py` → `engine/`)
 1. API lưu bản nháp project, gọi `compile_project()` ghi vào `<workspace>/runs/<run_id>/compiled-project/`, tạo file đánh dấu `ready`.
 2. `Supervisor` claim job (`QUEUED` → `PREPARING`) và khởi chạy subprocess `python -m neurostudio.worker <run_dir>` bằng `engine_python` đã chọn trong `<workspace>/engine.json`.
 3. Worker gắn tiến trình vào Windows Job Object (`winjob.py`) để tự dọn tiến trình con nếu dừng đột ngột, chạy huấn luyện trong `engine/portable.py` hoặc `engine/tasks.py`, ghi atomic JSON (`temp + fsync + os.replace`) vào `status.json`, `events.jsonl`, `manifest.json`, `evaluation.json`, và `model.safetensors` / `pipeline.joblib`.
@@ -116,5 +121,8 @@ sequenceDiagram
 
 Launcher mặc định bật tài khoản. `create_app(..., accounts=False)` giữ hành vi cục bộ cho ứng dụng nhúng và các test cũ. Cờ `--local` buộc launcher dùng loopback. Cookie `neuro_session` phục vụ phiên trình duyệt và CSRF. Cookie `neuro_auth` mang phiên tài khoản. Sau khi đăng nhập, trình duyệt xác nhận danh tính qua `GET /api/v1/auth/me`. Trình duyệt gửi tín hiệu thay đổi giữa các tab mà không ghi token vào localStorage. API kiểm tra phiên với SQLite và từ chối ID tài khoản cũ. Xem [API mục 6](API.md).
 
-### 2.5. Lộ trình cách ly Worker huấn luyện (Docker RFC — T3)
-- Tài liệu `docs/DOCKER_WORKER_RFC.md` (T3) sẽ phân tích cách chuyển subprocess `worker.py` sang chạy trong container Docker có giới hạn `--cpus`, `--memory`, `--network=none` (khi không tải dữ liệu), mount riêng thư mục dữ liệu của từng tài khoản để chặn rò rỉ file và mã độc từ `metric_code`/`loss_code`.
+### 2.5. Dịch vụ CPU cách ly
+
+Trong chế độ `--worker-socket`, `supervisor.py` chọn tác vụ sẵn sàng theo lượt tài khoản. `broker_client.py` lấy dữ liệu đúng chủ. `transport.py` giới hạn cấu trúc, số byte, loại và tên tệp. Broker nhận lệnh CPU, tạo container với image cố định và chuyển dữ liệu qua stdin/stdout. Container không gắn thư mục lưu trữ. Web kiểm tra kết quả, hạn mức và yêu cầu hủy trước khi công bố. Khi mất broker, tác vụ đã đánh dấu cách ly không được chuyển sang chạy bằng tiến trình cục bộ.
+
+Chế độ `--production` kiểm tra cấu hình web từ lúc khởi động và giữ các tác vụ đang xếp hàng khi dịch vụ CPU dừng. Mẫu systemd bật kiểm tra cgroup lúc khởi động broker và từng tác vụ. Xem [hợp đồng dịch vụ CPU](DOCKER_CPU.md), [triển khai HTTPS và phục hồi](PRODUCTION.md) và [đề xuất ban đầu](DOCKER_WORKER_RFC.md).
