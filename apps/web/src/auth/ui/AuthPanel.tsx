@@ -19,18 +19,25 @@ export function AuthPanel({
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [pending, setPending] = useState(false);
   // Lock synchronously, including events in the same render. Invalidate late results on unmount.
-  const inFlight = useRef(false);
-  useLayoutEffect(() => () => { inFlight.current = false; }, []);
+  const inFlight = useRef<AbortController | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  useLayoutEffect(() => () => {
+    inFlight.current?.abort();
+    inFlight.current = null;
+  }, []);
 
   function selectMode(next: AuthMode) {
-    if (inFlight.current || next === mode) return;
+    if (confirming || next === mode) return;
+    inFlight.current?.abort();
+    inFlight.current = null;
+    setPending(false);
     setFeedback(null);
     setMode(next);
     onModeChange?.(next);
   }
 
   function handleKey(event: KeyboardEvent<HTMLButtonElement>) {
-    if (inFlight.current) return;
+    if (confirming) return;
     let next: AuthMode;
     switch (event.key) {
       case 'ArrowLeft':
@@ -54,31 +61,35 @@ export function AuthPanel({
       return;
     }
 
-    inFlight.current = true;
+    const request = new AbortController();
+    inFlight.current = request;
     setPending(true);
     setFeedback(null);
     try {
       let session: AuthSession;
       try {
         session = await (result.mode === 'login'
-          ? client.login(result.input)
-          : client.register(result.input));
+          ? client.login(result.input, request.signal)
+          : client.register(result.input, request.signal));
       } catch (error) {
-        if (inFlight.current) setFeedback({ kind: 'failure', error });
+        if (inFlight.current === request) setFeedback({ kind: 'failure', error });
         return;
       }
-      if (!inFlight.current) return;
+      if (inFlight.current !== request) return;
+      // Once the server has set its cookie, finish /me before allowing another write.
+      setConfirming(true);
       form.reset();
       // An integration failure cannot turn a successful login into a credential error.
       try {
         await onAuthenticated?.(session);
-        if (inFlight.current) setFeedback({ kind: 'success' });
+        if (inFlight.current === request) setFeedback({ kind: 'success' });
       } catch {
-        if (inFlight.current) setFeedback({ kind: 'callbackError' });
+        if (inFlight.current === request) setFeedback({ kind: 'callbackError' });
       }
     } finally {
-      if (inFlight.current) {
-        inFlight.current = false;
+      if (inFlight.current === request) {
+        inFlight.current = null;
+        setConfirming(false);
         setPending(false);
       }
     }
@@ -103,7 +114,7 @@ export function AuthPanel({
             key={item} type="button" className="auth-tab" role="tab"
             id={id + '-tab-' + item} aria-controls={id + '-panel-' + item}
             aria-selected={item === mode} tabIndex={item === mode ? 0 : -1}
-            onKeyDown={handleKey} onClick={() => selectMode(item)} disabled={pending}
+            onKeyDown={handleKey} onClick={() => selectMode(item)} disabled={confirming}
           >
             {copy[item].tab}
           </button>

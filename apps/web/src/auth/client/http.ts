@@ -75,7 +75,7 @@ export function createAuthClient({fetchImpl, getCsrfToken, baseUrl = '/api/v1'}:
 
   async function request<T>(
     path: string, method: 'GET' | 'POST', read: (value: unknown) => T | undefined,
-    body?: unknown,
+    body?: unknown, signal?: AbortSignal,
   ): Promise<T> {
     const headers: Record<string, string> = {Accept: 'application/json'};
     if (method === 'POST') {
@@ -96,6 +96,7 @@ export function createAuthClient({fetchImpl, getCsrfToken, baseUrl = '/api/v1'}:
     try {
       response = await fetchImpl(`${base}/auth/${path}`, {
         method, headers, credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+        ...(signal ? {signal} : {}),
         ...(body === undefined ? {} : {body: JSON.stringify(body)}),
       });
     } catch {
@@ -119,8 +120,8 @@ export function createAuthClient({fetchImpl, getCsrfToken, baseUrl = '/api/v1'}:
   }
 
   return {
-    register: input => request('register', 'POST', readSession, input),
-    login: input => request('login', 'POST', readSession, input),
+    register: (input, signal) => request('register', 'POST', readSession, input, signal),
+    login: (input, signal) => request('login', 'POST', readSession, input, signal),
     me: () => request('me', 'GET', readMe),
     logout: () => request('logout', 'POST', readLogout),
   };

@@ -1,5 +1,7 @@
 # Bàn giao Neuro Studio · 14/12/2026
 
+Xem [bàn giao các issue nhóm và prompt](TEAM_ISSUES.md) cho #3 và #24–#30.
+
 **Tiếp tục ở nhánh [`feat/38-codex-account-workspace`](https://github.com/maithedung79/NeuroStudio-LAILA/tree/feat/38-codex-account-workspace).** Nhánh tích hợp dựa trên `d3691a6` của [PR #40](https://github.com/maithedung79/NeuroStudio-LAILA/pull/40), có cùng lịch sử với `main` tại `a4f4b05`. Mã của PR #40 đã có trong lịch sử nhánh. Không cần chép lại hoặc sửa nhánh của người khác.
 
 ## Đọc trước khi tiếp tục
