@@ -1,5 +1,9 @@
 # Worker Docker cho dữ liệu bảng
 
+## Kiểm tra giới hạn trước triển khai
+
+Dùng [mẫu systemd và Nginx](PRODUCTION.md) với `neurostudio-broker --require-limits` trên máy đích. Cờ này chạy một container kiểm tra cgroup v2 trước khi mở socket, sau đó kiểm tra trong từng tác vụ. Chỉ nhận cờ Docker chưa chứng minh giới hạn có hiệu lực. Xem [kết quả trên máy thử](WEB_TEST_REPORT.md). Các ví dụ bên dưới giữ chế độ thử có dữ liệu giả.
+
 ## Dịch vụ CPU riêng · #43
 
 Ở chế độ `--worker-socket`, máy chủ web chỉ có quyền mở Unix socket của Neuro Studio. Chạy `neurostudio-broker` bằng tài khoản Linux riêng có quyền điều khiển Docker. Tài khoản web không được thuộc nhóm Docker, không được cấp Docker socket hay API Docker TCP. Không chạy dịch vụ này bằng root. Không chia sẻ ổ dữ liệu, cấu hình SMTP, khóa phiên hay studio.db với broker. Chỉ dùng một web server và một broker cho mỗi hàng đợi.
@@ -21,7 +25,7 @@ neurostudio --no-browser --data-dir /srv/laila/data --worker-socket /run/laila/w
 ### Hợp đồng dịch vụ
 
 - Máy chủ vẫn giữ SQLite, lịch sử, trạng thái hủy và SSE. Chỉ tác vụ CPU được phép mới được gửi. Dịch vụ truyền dữ liệu và kết quả qua stdin/stdout, không nhận tên image, lệnh, thư mục gắn ngoài hay tham số Docker từ web. Container không gắn bất kỳ thư mục host nào. Mỗi tác vụ dùng lại đúng ID lượt chạy, tạo mã dự án từ cấu hình đã kiểm tra trong image và chỉ đọc các tệp được phép.
-- Container chạy bằng UID/GID 65532, tắt mạng, 2 CPU, 2 GiB RAM, 128 PID, root chỉ đọc. Thư mục làm việc trong RAM giới hạn 768 MiB và 2.048 inode. Mỗi tệp tối đa 256 MiB, tổng mỗi chiều 480 MiB. Mỗi tệp JSON tối đa 16 MiB. Tác vụ tối đa một giờ. Tắt mã Python, GPU, tải mô hình và bảo trì trong chế độ này.
+- Container chạy bằng UID/GID 65532, tắt mạng và root chỉ đọc. Cấu hình yêu cầu tối đa 2 CPU, 2 GiB RAM và 128 PID. Thư mục làm việc trong RAM giới hạn 768 MiB và 2.048 inode. Mỗi tệp tối đa 256 MiB, tổng mỗi chiều 480 MiB. Mỗi tệp JSON tối đa 16 MiB. Tác vụ tối đa một giờ. Tắt mã Python, GPU, tải mô hình và bảo trì trong chế độ này.
 - Chỉ xuất bản kết quả sau khi nhận đủ tệp, kiểm tra tên, kích thước, trạng thái thoát, định dạng, quyền sở hữu và mã băm dữ liệu CSV. Web không nạp pipeline joblib. Broker giám sát thời gian, kiểm tra nguyên nhân thoát và thu hồi container theo nhãn riêng kể cả sau khởi động lại. Không chuyển sang chạy trực tiếp khi mất dịch vụ. Khi một tác vụ lỗi, kiểm tra tình trạng dịch vụ rồi gửi tác vụ mới. Broker không tự chạy lại thao tác của người dùng.
 
 ## Chế độ tương thích cho nhóm tin cậy

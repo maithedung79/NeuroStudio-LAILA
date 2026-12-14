@@ -2,6 +2,8 @@
 
 Phiên bản mã nguồn này mở trang đăng nhập tiếng Việt theo mặc định. Bạn có thể chuyển sang tiếng Anh, chọn giao diện sáng, tối hoặc tương phản cao. Dữ liệu nằm trong thư mục làm việc của máy chủ. Khi chạy trên máy cá nhân, chính máy đó là máy chủ.
 
+Nếu phụ trách máy chủ, xem [vận hành HTTPS và phục hồi](PRODUCTION.md). Nếu thấy thông báo dịch vụ CPU tạm dừng, bạn vẫn có thể xem và lưu dự án. Trang sẽ tự cập nhật khi kết nối trở lại. Kiểm tra trạng thái lượt chạy cũ trước khi gửi lại.
+
 ## Bắt đầu trên máy cá nhân
 
 Dùng Python 3.12, uv và Node.js 22 trở lên. Trong thư mục gốc của repository, chạy các lệnh sau để có sẵn scikit-learn và bộ dữ liệu Iris.

@@ -1,5 +1,40 @@
 # Kết quả kiểm thử web · 14/12/2026
 
+## Kiểm tra phát hành sau `cbe0ed0` · #43–#46
+
+Lần chạy ngày 14/12/2026 dùng Linux, Python 3.12.14, Chromium 156.0.8078.79, Nginx 1.26.3 và Docker 29.9.2. Máy chủ web cài wheel từ bản dựng Vite trong một môi trường mới chỉ có phụ thuộc cơ sở. Chạy Docker từ broker riêng. Python điều khiển trình duyệt và môi trường dùng `--local` tách biệt. Tất cả dữ liệu do kịch bản tạo, SMTP chỉ nhận địa chỉ `example.org` trong bộ nhớ. Không kết nối dịch vụ đang phục vụ người dùng.
+
+| Bài kiểm tra | Kết quả |
+|---|---|
+| Nâng cấp và quay lui | Cài wheel từ main `a4f4b05`, tạo dự án hai phiên bản và bài học. Phục hồi bản sao trước nâng cấp vào thư mục mới, mở lại được bằng wheel cũ. Sau nâng cấp, bốn tài khoản mới không thấy dự án đó, `--local` vẫn đọc được đúng ID, nội dung và tiến độ cũ. |
+| Quyền và giới hạn | Bốn tài khoản đã xác minh. Truy cập sai chủ nhận 403. Cấm sao lưu máy qua tài khoản và từ chối sao lưu khi web đang chạy. Mức thử 4 MiB và 96 tệp. Gửi tệp vượt dung lượng nhận 413, không phát sinh lượt chạy hoặc thay đổi mức dùng. Kiểm tra số tệp và ghi đồng thời ở `tests/test_account_storage.py`. |
+| Tải thử HTTPS | Bốn phiên song song, mỗi phiên 64 yêu cầu gồm dự án, lịch sử, tài nguyên, bài học, dữ liệu, dung lượng và hồ sơ. 256/256 thành công trong 0,86 giây, khoảng 298 yêu cầu/giây. P50 12,5 ms, P95 22,4 ms, P99 29,5 ms, tính theo thứ hạng gần nhất. Gồm 32 lượt ghi tiến độ. Không tính đăng nhập, SMTP hoặc thời gian huấn luyện. Mẫu ngắn trên loopback, không dùng để cam kết năng lực phục vụ. |
+| Sự cố và phục hồi | Tạm bỏ liên kết tới socket của riêng máy thử. Liveness 200, readiness từ 200 sang 503 rồi về 200. Gửi tác vụ nhận 503, không thêm công việc. Xem được dự án, giao diện tự bật lại nút chạy. Sau đó nhập CSV, train Iris, gửi lại cùng khóa và tải ZIP thành công. |
+| Sao lưu | Kiểm tra SHA-256 ngoài và từng tệp. Từ chối sai mã và đích đã có. ZIP mẫu 90.171 byte được khôi phục vào thư mục mới trong 0,06 giây. Đăng nhập hai người, đối chiếu lịch sử, bài học, quyền tải và từng byte của ZIP. Chạy lại phân tích CSV bằng Docker sau khôi phục. |
+| Giao diện và thư | Nginx kiểm tra cú pháp rồi chạy thật trên loopback. SMTP STARTTLS và TLS trực tiếp dùng CA tạm. Chromium kiểm tra email, đổi mật khẩu, xóa có xác nhận và thông báo [dịch vụ CPU tạm dừng](../assets/screenshots/accounts/cpu-offline-mobile.png). Kiểm tra các chiều rộng 1440, 390 và 320 px bằng viewport Chromium. |
+| Ranh giới dịch vụ | Bubblewrap ẩn Docker CLI và socket runtime khỏi web. Kiểm tra `systemd-analyze verify` với đường dẫn wheel cục bộ và unit Docker thay thế trong không gian tạm. Chưa chạy systemd thật hay tách hai UID trên máy triển khai. |
+| Tài nguyên thật | Docker rootless VFS, cgroup v2 driver `none`. Yêu cầu 2 CPU, RAM 2 GiB, swap 0, 128 PID. Trong container đọc được CPU `400000 100000`, RAM `17179869184`, swap và PID `max`. Kiểm tra `--require-limits` đã từ chối mở socket trên máy này. Các bài Docker còn lại dùng chế độ thử nghiệm. **Chưa đủ điều kiện phục vụ người dùng thật trên máy này.** |
+
+### Lệnh chạy lại #46
+
+Chuẩn bị wheel và image theo [hướng dẫn triển khai](PRODUCTION.md), thêm Nginx, OpenSSL, bubblewrap và Chromium vào máy thử Linux có hỗ trợ user namespace. Dùng Python điều khiển với `httpx==0.28.1` và `playwright==1.62.0`. Đặt đường dẫn tuyệt đối tới hai môi trường cài đặt. Tạo wheel cũ từ một thư mục riêng bằng `git archive a4f4b05`, cài vào môi trường `OLD`. Dùng `NEW` cho wheel hiện tại. Dùng broker mới chỉ dành cho thử nghiệm, trong thư mục riêng do broker sở hữu. Chạy từng kịch bản lần lượt để dành riêng một slot CPU.
+
+```bash
+export NEUROSTUDIO_TEST_BROKER=/run/laila-test/worker.sock
+OLD=/path/to/legacy/bin/python
+NEW=/path/to/current/bin/python
+python3 tests/browser/production_check.py --legacy-python "$OLD" --python "$NEW" --nginx /usr/sbin/nginx
+for mode in starttls ssl; do
+  python3 tests/browser/account_lifecycle.py --production --smtp "$mode" \
+    --python "$NEW" --nginx /usr/sbin/nginx --chromium /usr/bin/chromium
+done
+python3 tests/browser/web_journey.py --python "$NEW" --chromium /usr/bin/chromium
+NEUROSTUDIO_TEST_WORKER_IMAGE=neurostudio-worker:cpu uv run --no-sync pytest -q
+unset NEUROSTUDIO_TEST_BROKER
+```
+
+Không bỏ `--legacy-python` nếu cần kiểm tra nâng cấp. Không dùng socket đang phục vụ người khác. Bài tập thử lỗi đổi tên liên kết tạm trong thư mục của bài kiểm tra, giữ nguyên socket thật và dữ liệu ngoài thư mục đó. Xem [các bước cần xác nhận trên máy đích](PRODUCTION.md#trước-khi-mở-dịch-vụ).
+
 ## Dịch vụ riêng sau mốc 7731c5c
 
 Kiểm tra trên Linux với Docker 29.9.2, trình điều khiển VFS, Debian Python 3.12 và image dựng lại bằng `bash packaging/worker/build.sh`. Chạy broker như [hướng dẫn](DOCKER_CPU.md), sau đó chạy các lệnh dưới đây.

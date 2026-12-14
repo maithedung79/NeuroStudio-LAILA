@@ -14,7 +14,7 @@ Neuro Studio is a **visual machine learning workspace with individual accounts**
 
 ## Run the current website
 
-[Hướng dẫn tiếng Việt](docs/WEB_ACCOUNTS.md) · [Browser tests and screenshots](docs/WEB_TEST_REPORT.md) · [Developer setup](docs/SETUP.md)
+[Hướng dẫn tiếng Việt](docs/WEB_ACCOUNTS.md) · [Browser tests and screenshots](docs/WEB_TEST_REPORT.md) · [Developer setup](docs/SETUP.md) · [Linux deployment and restore](docs/PRODUCTION.md) · [Bàn giao](docs/HANDOFF.md)
 
 Run these commands from the repository root with uv and Python 3.12. This checkout includes the built web application. The engine extra enables the CPU examples immediately.
 
@@ -24,6 +24,8 @@ uv run --no-sync neurostudio
 ```
 
 Open the URL printed by the launcher, usually http://127.0.0.1:8765. Register a local account. Use the globe to switch between Vietnamese and English. The initials button opens profile settings, password changes, personal ZIP import/export and sign-out.
+
+For a shared installation, use the [HTTPS and CPU broker guide](docs/PRODUCTION.md). It includes separate systemd services, email verification, readiness probes, resource checks and offline backup instructions. The [test report](docs/WEB_TEST_REPORT.md) lists the deployment checks that still require a real host.
 
 **Upgrading an existing installation** — Stop the app and copy the entire data directory before upgrading. Existing projects, runs, uploads and learning progress stay in the legacy workspace. Use `uv run --no-sync neurostudio --local` to open it on loopback. To move a project, download a version as JSON, restart without `--local` and import the file under your account. Reconnect any private datasets. See the [migration and private HTTPS guide](docs/WEB_ACCOUNTS.md).
 

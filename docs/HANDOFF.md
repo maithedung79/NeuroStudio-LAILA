@@ -11,7 +11,9 @@
 - Đã rà đủ 15 issue mở, gồm phần của các thành viên khác. Mã #3, #24–#30, #38, #39, #41, #43–#45 đã có trên nhánh. Đầu đợt kiểm tra lại đạt 158 bài Python với Docker và broker thật, 42 bài Node và build Vite. Xem [bảng đối chiếu](TEAM_ISSUES.md).
 - **#43 và #46** đã có chế độ web `--production`, hai probe, broker kiểm tra image, từ chối tác vụ mới khi mất dịch vụ và giữ hàng chờ. Xem [mẫu triển khai](PRODUCTION.md), kiểm thử `tests/test_production.py` và `tests/browser/account_lifecycle.py --production`. Web cài từ wheel cơ sở không có thư viện engine, không thấy CLI hay socket Docker. Đã kiểm tra Nginx, SMTP STARTTLS cục bộ, đóng tài khoản và huấn luyện Iris bằng Docker.
 - **Giới hạn máy thử** Docker dùng cgroup v2 với driver `none`. Trong container đo được 4 CPU, 16 GiB RAM và PID `max`. Cờ `--require-limits` đã chặn broker trên máy này. Chỉ dùng chế độ thử trên dữ liệu giả. Chưa khởi chạy systemd trên máy chủ, chưa có tên miền hoặc hộp thư thật được xác nhận.
-- **Bước đang làm** kiểm tra bản nâng cấp từ main, tải đồng thời, sự cố broker và sao lưu ngoại tuyến. Cập nhật ghi chú, ảnh và kết quả cuối sau khi chạy xong.
+- **Mốc `93d8adb`** đạt 176 bài Python khi bật hai cách dùng Docker. [CI Ubuntu và Windows](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49321644224) đã đạt. `8170c46` thêm `neurostudio-maintenance` cho bản sao ngoại tuyến. Lệnh dùng chung khóa với launcher, kiểm tra SQLite và từng tệp, không ghi đè, vô hiệu hóa phiên và liên kết email cũ sau khôi phục.
+- **Mốc `95666cb`** thêm cảnh báo mất kết nối CPU Việt/Anh, khóa các nút chạy khi dịch vụ dừng và tự mở lại. Kiểm tra trên trình duyệt với SMTP TLS trực tiếp và hai chiều rộng 320, 390 px.
+- **Diễn tập #46** đạt trên bản cài từ wheel. Dùng main `a4f4b05` tạo dữ liệu cũ, thử quay lại trước nâng cấp, sau đó lên bản mới, bốn phiên HTTPS, 256 yêu cầu, mất broker, vượt hạn mức, train, tải và khôi phục ZIP sang thư mục mới. Đã mở lại lịch sử, bài học, chạy lại CSV và kiểm tra dữ liệu NULL qua `--local`. Xem [báo cáo và lệnh](WEB_TEST_REPORT.md) cùng [điều kiện máy đích](PRODUCTION.md#trước-khi-mở-dịch-vụ).
 
 ## Đợt sau mốc `7731c5c` (lịch sử)
 
