@@ -1,43 +1,36 @@
-export type AuthMode = 'login' | 'register';
-
-export interface LoginPayload {
-  identifier: string;
-  password: string;
-  rememberMe?: boolean;
-}
-
-export interface RegisterPayload {
-  email: string;
-  username: string;
-  password: string;
-  confirmPassword: string;
-}
-
-export interface AuthUser {
+// Structural copy of the T2 client contract. The UI needs no HTTP implementation.
+export type AuthUser = {
   id: string;
-  email: string;
   username: string;
+  email: string;
+  display_name: string;
+  created_at: number;
+};
+
+export type AuthMe = { user: AuthUser; expires_at: number };
+export type AuthSession = AuthMe & { access_token: string; token_type: 'bearer' };
+export type LoginInput = { identifier: string; password: string };
+export type RegisterInput = {
+  username: string;
+  email: string;
+  password: string;
+  display_name?: string;
+};
+
+export interface AuthClient {
+  login(input: LoginInput): Promise<AuthSession>;
+  register(input: RegisterInput): Promise<AuthSession>;
+  me(): Promise<AuthMe>;
+  logout(): Promise<{ logged_out: true }>;
 }
 
-export interface AuthSession {
-  user: AuthUser;
-  accessToken?: string;
-}
-
-export interface AuthUiError {
-  code?: string;
-  message: string;
-  field?: 'identifier' | 'email' | 'username' | 'password' | 'confirmPassword' | 'form';
-}
-
-export interface AuthClientAdapter {
-  login(payload: LoginPayload): Promise<AuthSession>;
-  register(payload: RegisterPayload): Promise<AuthSession>;
-}
+export type AuthMode = 'login' | 'register';
+export type Locale = 'vi' | 'en';
 
 export interface AuthPanelProps {
+  client: AuthClient;
+  locale: Locale;
+  onAuthenticated?: (session: AuthSession) => void;
   initialMode?: AuthMode;
-  client: AuthClientAdapter;
-  onSuccess?: (session: AuthSession) => void;
   onModeChange?: (mode: AuthMode) => void;
 }
