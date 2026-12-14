@@ -10,6 +10,8 @@
 
 Worker CPU Docker tùy chọn cho tài khoản trên Linux. Xem [cách dựng và chạy](DOCKER_CPU.md). Mã chính ở `docker_worker.py`, `supervisor.py`, `worker.py` và `packaging/worker/`. Thử nghiệm với dữ liệu bảng và tài khoản giả. Chưa có môi trường public. Không mở trực tiếp cổng dịch vụ cho Internet.
 
+Bộ lọc `body_limit.py` giới hạn kích thước theo luồng, kể cả khi không có Content-Length. Kiểm thử ở `tests/test_body_limit.py`. Xác thực trước khi phân tích multipart. Xem [giới hạn yêu cầu](API.md#kích-thước-yêu-cầu).
+
 ## Nhận việc trong phiên mới
 
 Với thư mục mới, chạy các lệnh sau.

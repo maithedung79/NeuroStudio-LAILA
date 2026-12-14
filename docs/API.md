@@ -321,3 +321,9 @@ Máy chủ lọc dự án và lượt chạy trong SQLite trước khi xếp th�
 ### Giới hạn xác thực
 
 Chế độ tài khoản giới hạn trong cửa sổ trượt 60 giây theo địa chỉ máy khách mà ASGI nhận được. Mỗi địa chỉ có 5 lần đăng ký, 10 lần đăng nhập và 5 lần đổi mật khẩu. Tổng cộng tối đa 120 yêu cầu thuộc ba nhóm này cho mỗi tiến trình trong 60 giây. Tính cả yêu cầu hợp lệ và lỗi kiểm tra biểu mẫu. Khi bị giới hạn, máy chủ trả HTTP 429, `code=AUTH_RATE_LIMITED` và `Retry-After` theo giây. Trạng thái ở bộ nhớ, đặt lại khi khởi động.
+
+### Kích thước yêu cầu
+
+Với thao tác ghi, máy chủ kiểm tra `Content-Length` nếu có và đếm byte thực nhận trong khi xử lý. Giới hạn cho `/api/v1/auth/` là 16 KiB. Các yêu cầu ghi khác có giới hạn tổng 110 MiB, gồm cả thông tin phân tách và các trường của multipart. Các giới hạn riêng theo loại tệp vẫn áp dụng. Vượt giới hạn tổng trả HTTP 413 với `code=REQUEST_TOO_LARGE`. Chế độ tài khoản yêu cầu phiên hợp lệ trước khi đọc nội dung multipart.
+
+`GET /api/v1/system/status` có thêm `worker_mode` với giá trị `process` hoặc `docker-cpu`. Xem [hướng dẫn Docker CPU](DOCKER_CPU.md) về tác vụ và dữ liệu được hỗ trợ.

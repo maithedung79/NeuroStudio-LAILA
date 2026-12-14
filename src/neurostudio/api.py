@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from . import account_data, project_routes
+from .body_limit import BodyLimit
 from .auth.bootstrap import configure_accounts
 from .auth.contracts import AuthError
 from .auth.dependencies import auth_error_response, get_current_user
@@ -85,6 +86,8 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
     async def validation_error(request, error):
         return JSONResponse({"code": "VALIDATION_ERROR", "detail": error.errors()[0]["msg"]}, status_code=422)
 
+    app.add_middleware(BodyLimit)
+
     @app.middleware('http')
     async def security(request,call_next):
         def reject(code, status=403):
@@ -115,8 +118,12 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
                     request.headers.get("x-neurostudio", "").encode(), token.encode()
                 ):
                     return reject("CSRF_REJECTED")
-        size=request.headers.get('content-length')
-        if size and (not size.isdigit() or int(size)>110*1024**2):return JSONResponse({'detail':'REQUEST_TOO_LARGE'},status_code=413)
+        # FastAPI normally parses multipart files before dependencies run.
+        if accounts and is_api and request.headers.get('content-type', '').lower().strip().startswith('multipart/'):
+            try:
+                get_current_user(request)
+            except AuthError as error:
+                return auth_error_response(error)
         response=await call_next(request)
         if is_api:response.headers['Cache-Control']='no-store'
         response.headers['X-Content-Type-Options']='nosniff';response.headers['Referrer-Policy']='no-referrer';response.headers['X-Frame-Options']='DENY'
