@@ -130,3 +130,19 @@ def test_recover_only_worker_markers(tmp_path, monkeypatch):
     assert docker_worker.recover(tmp_path) == {identifier}
     assert removed == [identifier]
     assert not marker.exists() and unrelated.exists()
+
+
+def test_export_reserves_space_before_enqueue(tmp_path, monkeypatch):
+    store = Store(tmp_path)
+    supervisor = Supervisor(store)
+    original = supervisor.submit(store, "train", {})
+    store.state(original["id"], "COMPLETED")
+    folder = supervisor.directory(original["id"])
+    (folder / "pipeline.joblib").write_bytes(b"model")
+    available = SimpleNamespace(free=250 * 1024**2 + 9)
+    monkeypatch.setattr("neurostudio.supervisor.shutil.disk_usage", lambda _: available)
+    with pytest.raises(ValueError, match="DISK_FULL"):
+        supervisor.submit(store, "export", {}, parent=original["id"])
+    assert len(store.jobs()) == 1
+    available.free += 1
+    supervisor.check_export_space("export", original["id"])

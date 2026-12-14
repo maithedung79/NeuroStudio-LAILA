@@ -2,6 +2,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import signal
+import shutil
 import subprocess
 import sys
 import threading
@@ -60,10 +61,23 @@ class Supervisor:
                 workspace.state(job['id'],'INTERRUPTED','Ứng dụng bị dừng. Có thể tiếp tục từ checkpoint hợp lệ.')
         self.thread=threading.Thread(target=self.loop,daemon=True);self.thread.start()
     def directory(self,id):return self.root/'runs'/id
+    def check_export_space(self, kind, parent):
+        if kind not in {'export', 'task_export', 'exploration_export'}:
+            return
+        # Allow room for a staging copy, an incompressible archive and overhead.
+        source = self.directory(parent)
+        large = ('model.safetensors', 'pipeline.joblib', 'sample.npy', 'clusters.csv')
+        size = sum((source / name).stat().st_size for name in large if (source / name).is_file())
+        if shutil.disk_usage(self.root).free < 2 * size + 250 * 1024**2:
+            raise ValueError('DISK_FULL: Không đủ dung lượng để xuất ZIP. Liên hệ người quản lý máy chủ.')
+
     def submit(self,workspace,kind,spec,project_id=None,parent=None,key=None):
         from .storage import Conflict
         if self.image:
             docker_worker.validate_task(kind, spec)
+        if kind in {'export', 'task_export', 'exploration_export'}:
+            workspace.job(parent)
+            self.check_export_space(kind, parent)
         with self.operation_lock:
             if read_json(self.root/'setup.json',{}).get('state')=='RUNNING':raise Conflict('Đang cài môi trường, vui lòng chờ.')
             job=workspace.enqueue(kind,spec,project_id,parent,key)
@@ -117,6 +131,7 @@ class Supervisor:
             env['PYTHONUNBUFFERED']='1';env['CUBLAS_WORKSPACE_CONFIG']=':4096:8'
             marker = self.root / ('docker-' + job['id'])
             try:
+                self.check_export_space(job['kind'], job['parent_id'])
                 if self.image:
                     command = docker_worker.command(self.image, workspace, job)
                     marker.touch()

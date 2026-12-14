@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 
@@ -156,6 +157,8 @@ def publish(workspace, job):
         exports = root / "exports"
         exports.mkdir(exist_ok=True)
         archive.replace(exports / (parent["id"] + ".zip"))
+        # The UI serves only the ZIP. Do not retain another model per export.
+        shutil.rmtree(out / "export", ignore_errors=True)
     else:
         result = out / "result.json"
         if result.is_symlink() or not result.is_file():

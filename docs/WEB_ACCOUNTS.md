@@ -84,3 +84,20 @@ Xem [hợp đồng HTTP](API.md), [kiến trúc](ARCHITECTURE.md) và [kết qu�
 ### Khi gặp thông báo quá nhiều yêu cầu
 
 Chờ một phút trước khi đăng nhập, đăng ký hoặc đổi mật khẩu lại. Xem [hạn mức xác thực](API.md#giới-hạn-xác-thực). Với một reverse proxy trên loopback, đặt `proxy_set_header X-Forwarded-For $remote_addr` để ghi đè giá trị từ máy khách. Nếu dùng proxy riêng, chỉ cấu hình `FORWARDED_ALLOW_IPS` cho IP của proxy tin cậy và chặn truy cập trực tiếp đến ứng dụng. Nếu không nhận diện được IP thật thì những người dùng cùng proxy chia sẻ hạn mức. Khi triển khai nhiều tiến trình cần giới hạn chung tại proxy.
+
+### Cấu hình Nginx mẫu
+
+Tệp [nginx-private.conf](nginx-private.conf) dành cho một proxy Nginx trên cùng máy với launcher. Mẫu chỉ lắng nghe ở `127.0.0.1:8443`. Đặt tệp trong phần `http` của Nginx, thay tên máy chủ và hai đường dẫn chứng chỉ. Không đưa khóa riêng vào Git. Kiểm tra cấu hình với `nginx -t`. Máy khách cần phân giải tên miền tới địa chỉ đích và tin cậy chứng chỉ. Nếu dùng cổng HTTPS mặc định 443, bỏ phần cổng ở trusted origin.
+
+```bash
+uv run --no-sync neurostudio --no-browser --port 8765 \
+  --data-dir "$HOME/neurostudio-docker" \
+  --worker-image neurostudio-worker:cpu \
+  --trusted-origin https://studio.example.org:8443
+```
+
+Giữ launcher ở loopback. Nếu thay listener Nginx cho nhóm dùng thử, giới hạn nguồn truy cập ở VPN hoặc lớp kiểm soát của nhóm. Cấu hình mẫu tắt bộ đệm phản hồi cho SSE và chuyển tiếp Host kèm cổng. Nginx có thể trả 413 hoặc 429 trước khi yêu cầu đến ứng dụng. Giới hạn 32 kết nối đồng thời theo IP trong ví dụ cần điều chỉnh khi nhiều người dùng chung NAT.
+
+### Dung lượng xuất ZIP
+
+Trước khi nhận và khi bắt đầu lượt xuất, máy chủ kiểm tra dung lượng còn trống trong thư mục dữ liệu. Ước tính gồm hai bản của các tệp lớn đã biết và 250 MiB dự phòng. Với Docker, thư mục tạo ZIP tạm được dọn sau khi chuyển ZIP thành công. Nếu gặp `DISK_FULL`, kiểm tra riêng cả ổ lưu dữ liệu và ổ Docker, gồm image và cache build. Đây là kiểm tra tại thời điểm gửi và chạy. Cần theo dõi dung lượng thực, vì tiến trình khác vẫn có thể ghi thêm vào cùng ổ.
