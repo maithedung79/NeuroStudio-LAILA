@@ -1,21 +1,351 @@
+"""SQLite workspace. HTTP handlers receive a view bound to exactly one owner."""
+
 from __future__ import annotations
+
 from contextlib import contextmanager
-from pathlib import Path
+from dataclasses import dataclass
 import json
+from pathlib import Path
 import sqlite3
 import time
 import uuid
+
+from .auth.ownership_migration import migrate_ownership
+from .auth.ownership_repo import check_owner
+from .auth.project_writes import clone_project, create_project, project_row
 from .util import canonical
 
 
-class Conflict(Exception):pass
+class Conflict(Exception):
+    pass
 
 
-class Store:
-    def __init__(self, root):
-        self.root=Path(root);self.root.mkdir(parents=True,exist_ok=True)
+_TERMINAL_SQL = "('COMPLETED','FAILED','CANCELLED','INTERRUPTED')"
+
+
+def _project(row):
+    return dict(
+        id=row["id"],
+        revision=row["revision"],
+        project=json.loads(row["body"]),
+        updated=row["updated"],
+    )
+
+
+def _job(row):
+    data = dict(row)
+    data["spec"] = json.loads(data["spec"])
+    if data["owner_id"] and data["idempotency"]:
+        data["idempotency"] = data["idempotency"].removeprefix(data["owner_id"] + ":")
+    return data
+
+
+def _owned_row(db, table, resource_id, owner_id):
+    # table is supplied by the storage methods below, never from the request.
+    row = db.execute(f"SELECT * FROM {table} WHERE id=?", (resource_id,)).fetchone()
+    if not row:
+        raise KeyError(resource_id)
+    check_owner(row["owner_id"], owner_id)
+    return row
+
+
+@dataclass(frozen=True)
+class Workspace:
+    root: Path
+    owner_id: str | None
+
+    @contextmanager
+    def connect(self, *, write=False, snapshot=False):
+        db = sqlite3.connect(self.root / "studio.db", timeout=15)
+        db.row_factory = sqlite3.Row
+        try:
+            db.execute("PRAGMA foreign_keys=ON")
+            if write:
+                db.execute("BEGIN IMMEDIATE")
+            elif snapshot:
+                db.execute("BEGIN")
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
+    def create(self, body):
+        with self.connect(write=True) as db:
+            identifier = create_project(db, body, self.owner_id)
+            return _project(project_row(db, identifier, self.owner_id))
+
+    def clone(self, identifier, *, name=None):
+        with self.connect(write=True) as db:
+            new_id = clone_project(db, identifier, self.owner_id, name=name)
+            return _project(project_row(db, new_id, self.owner_id))
+
+    def project(self, id):
         with self.connect() as db:
-            db.executescript('''
+            return _project(project_row(db, id, self.owner_id))
+
+    def _projects(self, db):
+        return [
+            _project(row)
+            for row in db.execute(
+                "SELECT * FROM projects WHERE owner_id IS ? ORDER BY updated DESC, id",
+                (self.owner_id,),
+            )
+        ]
+
+    def projects(self):
+        with self.connect() as db:
+            return self._projects(db)
+
+    def archive_project(self, id, revision):
+        with self.connect(write=True) as db:
+            row = project_row(db, id, self.owner_id)
+            if row["revision"] != revision:
+                raise Conflict("Dự án đã thay đổi. Tải lại trước khi xóa.")
+            active = db.execute(
+                f"SELECT 1 FROM jobs WHERE project_id=? AND state NOT IN {_TERMINAL_SQL}",
+                (id,),
+            ).fetchone()
+            if active:
+                raise Conflict("Dừng hoặc chờ tác vụ của dự án hoàn tất trước khi xóa.")
+            db.execute(
+                "INSERT INTO archived_projects(id,body,deleted,owner_id) VALUES(?,?,?,?)",
+                (id, canonical(dict(row)), time.time(), self.owner_id),
+            )
+            db.execute("DELETE FROM projects WHERE id=?", (id,))
+        return dict(id=id, archived=True)
+
+    def archived_projects(self):
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT * FROM archived_projects WHERE owner_id IS ? ORDER BY deleted DESC",
+                (self.owner_id,),
+            )
+            return [
+                dict(
+                    id=r["id"],
+                    name=json.loads(json.loads(r["body"])["body"])["name"],
+                    deleted=r["deleted"],
+                )
+                for r in rows
+            ]
+
+    def restore_project(self, id):
+        with self.connect(write=True) as db:
+            row = _owned_row(db, "archived_projects", id, self.owner_id)
+            project = json.loads(row["body"])
+            db.execute(
+                "INSERT INTO projects(id,revision,body,updated,owner_id) VALUES(?,?,?,?,?)",
+                (id, project["revision"], project["body"], time.time(), self.owner_id),
+            )
+            db.execute("DELETE FROM archived_projects WHERE id=?", (id,))
+            return _project(project_row(db, id, self.owner_id))
+
+    def versions(self, id):
+        with self.connect(snapshot=True) as db:
+            project_row(db, id, self.owner_id)
+            return [
+                dict(row)
+                for row in db.execute(
+                    "SELECT revision,created,json_extract(body,'$.name') AS name FROM versions "
+                    "WHERE project_id=? ORDER BY revision DESC",
+                    (id,),
+                )
+            ]
+
+    def version(self, id, revision):
+        with self.connect(snapshot=True) as db:
+            project_row(db, id, self.owner_id)
+            row = db.execute(
+                "SELECT project_id AS id,revision,body,created AS updated FROM versions "
+                "WHERE project_id=? AND revision=?",
+                (id, revision),
+            ).fetchone()
+            if not row:
+                raise KeyError(revision)
+            return _project(row)
+
+    def update(self, id, revision, body):
+        with self.connect(write=True) as db:
+            current = project_row(db, id, self.owner_id)
+            if current["revision"] != revision:
+                raise Conflict("Dự án đã thay đổi ở tab khác. Tải lại trước khi lưu.")
+            now = time.time()
+            payload = canonical(body)
+            db.execute(
+                "UPDATE projects SET revision=revision+1,body=?,updated=? WHERE id=? AND revision=?",
+                (payload, now, id, revision),
+            )
+            db.execute(
+                "INSERT INTO versions(project_id,revision,body,created) VALUES(?,?,?,?)",
+                (id, revision + 1, payload, now),
+            )
+            return _project(project_row(db, id, self.owner_id))
+
+    def job(self, id):
+        with self.connect() as db:
+            return _job(_owned_row(db, "jobs", id, self.owner_id))
+
+    def jobs(self):
+        with self.connect() as db:
+            return [
+                _job(row)
+                for row in db.execute(
+                    "SELECT * FROM jobs WHERE owner_id IS ? ORDER BY created DESC, id LIMIT 200",
+                    (self.owner_id,),
+                )
+            ]
+
+    def enqueue(self, kind, spec, project_id=None, parent=None, key=None):
+        id, now = uuid.uuid4().hex, time.time()
+        if key is not None and (not isinstance(key, str) or not 1 <= len(key) <= 256):
+            raise ValueError("IDEMPOTENCY_KEY_INVALID")
+        if key and self.owner_id:
+            key = self.owner_id + ":" + key
+        with self.connect(write=True) as db:
+            if project_id:
+                project = project_row(db, project_id, self.owner_id)
+            if parent:
+                source = _owned_row(db, "jobs", parent, self.owner_id)
+                if source["project_id"] != project_id:
+                    raise Conflict("Lượt chạy không thuộc dự án này.")
+            if key:
+                found = db.execute(
+                    "SELECT * FROM jobs WHERE idempotency=?", (key,)
+                ).fetchone()
+                if found:
+                    check_owner(found["owner_id"], self.owner_id)
+                    existing = _job(found)
+                    if (
+                        existing["spec"],
+                        existing["kind"],
+                        existing["project_id"],
+                        existing["parent_id"],
+                    ) != (spec, kind, project_id, parent):
+                        raise Conflict("IDEMPOTENCY_CONFLICT")
+                    return existing
+            if (
+                project_id
+                and kind == "train"
+                and project["revision"]
+                != spec.get("project_revision", project["revision"])
+            ):
+                raise Conflict("Dự án đã thay đổi ở tab khác. Tải lại trước khi chạy.")
+            db.execute(
+                "INSERT INTO jobs(id,kind,state,spec,project_id,parent_id,created,updated,idempotency,owner_id) "
+                "VALUES(?,?,'QUEUED',?,?,?,?,?,?,?)",
+                (
+                    id,
+                    kind,
+                    canonical(spec),
+                    project_id,
+                    parent,
+                    now,
+                    now,
+                    key,
+                    self.owner_id,
+                ),
+            )
+            return _job(_owned_row(db, "jobs", id, self.owner_id))
+
+    def cancel_queued(self, id):
+        with self.connect() as db:
+            changed = db.execute(
+                "UPDATE jobs SET state='CANCELLED',updated=? WHERE id=? AND state='QUEUED' AND owner_id IS ?",
+                (time.time(), id, self.owner_id),
+            )
+            return changed.rowcount == 1
+
+    def state(self, id, state, error=None):
+        with self.connect() as db:
+            db.execute(
+                "UPDATE jobs SET state=?,updated=?,error=? WHERE id=? AND owner_id IS ?",
+                (state, time.time(), error, id, self.owner_id),
+            )
+
+    def _dataset_key(self, id):
+        # User uploads have UUIDs. The downloadable template uses a fixed public name.
+        return f"cifar10:{self.owner_id}" if self.owner_id and id == "cifar10" else id
+
+    def save_dataset(self, id, body):
+        key = self._dataset_key(id)
+        with self.connect(write=True) as db:
+            current = db.execute(
+                "SELECT owner_id FROM datasets WHERE id=?", (key,)
+            ).fetchone()
+            if current:
+                check_owner(current["owner_id"], self.owner_id)
+            db.execute(
+                "INSERT INTO datasets(id,body,owner_id) VALUES(?,?,?) "
+                "ON CONFLICT(id) DO UPDATE SET body=excluded.body",
+                (key, canonical(body), self.owner_id),
+            )
+
+    def datasets(self):
+        with self.connect() as db:
+            return [
+                json.loads(r["body"])
+                for r in db.execute(
+                    "SELECT body FROM datasets WHERE owner_id IS ? ORDER BY rowid",
+                    (self.owner_id,),
+                )
+            ]
+
+    def dataset(self, id):
+        if id == "diabetes":
+            return dict(
+                id="diabetes",
+                kind="diabetes",
+                name="Diabetes · Hồi quy",
+                hash="sklearn-diabetes-v1",
+                task="regression",
+            )
+        if id == "iris":
+            return dict(
+                id="iris",
+                kind="iris",
+                name="Iris",
+                hash="sklearn-iris-v1",
+                task="classification",
+            )
+        with self.connect() as db:
+            row = _owned_row(db, "datasets", self._dataset_key(id), self.owner_id)
+            return json.loads(row["body"])
+
+    def save_progress(self, id, body):
+        with self.connect() as db:
+            db.execute(
+                "INSERT OR REPLACE INTO progress(id,body,owner_id) VALUES(?,?,?)",
+                (id, canonical(body), self.owner_id),
+            )
+
+    def _progress(self, db):
+        return {
+            r["id"]: json.loads(r["body"])
+            for r in db.execute(
+                "SELECT id,body FROM progress WHERE owner_id IS ?", (self.owner_id,)
+            )
+        }
+
+    def progress(self):
+        with self.connect() as db:
+            return self._progress(db)
+
+    def snapshot(self):
+        with self.connect(snapshot=True) as db:
+            return self._projects(db), self._progress(db)
+
+
+class Store(Workspace):
+    """Process-local workspace and supervisor queue. NULL is local data only."""
+
+    def __init__(self, root):
+        super().__init__(Path(root), None)
+        self.root.mkdir(parents=True, exist_ok=True)
+        with self.connect() as db:
+            db.executescript("""
             PRAGMA journal_mode=WAL;
             CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY,value TEXT);
             INSERT OR IGNORE INTO meta VALUES('schema','1');
@@ -25,102 +355,27 @@ class Store:
             CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,kind TEXT,state TEXT,spec TEXT,project_id TEXT,parent_id TEXT,created REAL,updated REAL,idempotency TEXT UNIQUE,error TEXT);
             CREATE TABLE IF NOT EXISTS datasets(id TEXT PRIMARY KEY,body TEXT);
             CREATE TABLE IF NOT EXISTS progress(id TEXT PRIMARY KEY,body TEXT);
-            ''')
-            if db.execute("SELECT value FROM meta WHERE key='schema'").fetchone()[0]!='1':raise RuntimeError("DATABASE_VERSION_UNSUPPORTED")
-    @contextmanager
-    def connect(self):
-        db=sqlite3.connect(self.root/"studio.db",timeout=15);db.row_factory=sqlite3.Row
-        try:yield db;db.commit()
-        except Exception:db.rollback();raise
-        finally:db.close()
-    def create(self, body):
-        id=uuid.uuid4().hex;now=time.time()
+            """)
+        migrate_ownership(self.root / "studio.db")
+
+    def for_owner(self, owner_id):
+        return Workspace(self.root, owner_id)
+
+    def pending_jobs(self, state=None):
+        where = "state=?" if state else f"state NOT IN {_TERMINAL_SQL}"
         with self.connect() as db:
-            db.execute("INSERT INTO projects VALUES(?,?,?,?)",(id,1,canonical(body),now))
-            db.execute("INSERT INTO versions VALUES(?,?,?,?)",(id,1,canonical(body),now))
-        return self.project(id)
-    def project(self,id):
-        with self.connect() as db:row=db.execute("SELECT * FROM projects WHERE id=?",(id,)).fetchone()
-        if not row:raise KeyError(id)
-        return dict(id=id,revision=row['revision'],project=json.loads(row['body']),updated=row['updated'])
-    def projects(self):
-        with self.connect() as db:rows=db.execute("SELECT id FROM projects ORDER BY updated DESC").fetchall()
-        return [self.project(r['id']) for r in rows]
-    def archive_project(self,id,revision):
+            return [
+                _job(row)
+                for row in db.execute(
+                    f"SELECT * FROM jobs WHERE {where} ORDER BY created,id",
+                    (state,) if state else (),
+                )
+            ]
+
+    def claim(self, id):
         with self.connect() as db:
-            db.execute('BEGIN IMMEDIATE')
-            row=db.execute('SELECT * FROM projects WHERE id=?',(id,)).fetchone()
-            if not row:raise KeyError(id)
-            if row['revision']!=revision:raise Conflict('Dự án đã thay đổi; tải lại trước khi xóa.')
-            active=db.execute("SELECT 1 FROM jobs WHERE project_id=? AND state NOT IN ('COMPLETED','FAILED','CANCELLED','INTERRUPTED')",(id,)).fetchone()
-            if active:raise Conflict('Dừng hoặc chờ tác vụ của dự án hoàn tất trước khi xóa.')
-            db.execute('INSERT INTO archived_projects VALUES(?,?,?)',(id,canonical(dict(row)),time.time()))
-            db.execute('DELETE FROM projects WHERE id=?',(id,))
-        return dict(id=id,archived=True)
-    def archived_projects(self):
-        with self.connect() as db:rows=db.execute('SELECT * FROM archived_projects ORDER BY deleted DESC').fetchall()
-        return [dict(id=r['id'],name=json.loads(json.loads(r['body'])['body'])['name'],deleted=r['deleted']) for r in rows]
-    def restore_project(self,id):
-        with self.connect() as db:
-            db.execute('BEGIN IMMEDIATE')
-            row=db.execute('SELECT body FROM archived_projects WHERE id=?',(id,)).fetchone()
-            if not row:raise KeyError(id)
-            project=json.loads(row['body'])
-            db.execute('INSERT INTO projects VALUES(?,?,?,?)',(id,project['revision'],project['body'],time.time()))
-            db.execute('DELETE FROM archived_projects WHERE id=?',(id,))
-        return self.project(id)
-    def update(self,id,revision,body):
-        now=time.time()
-        with self.connect() as db:
-            result=db.execute("UPDATE projects SET revision=revision+1,body=?,updated=? WHERE id=? AND revision=?",(canonical(body),now,id,revision))
-            if result.rowcount!=1:raise Conflict("Project đã thay đổi ở tab khác. Tải lại trước khi lưu.")
-            db.execute("INSERT INTO versions VALUES(?,?,?,?)",(id,revision+1,canonical(body),now))
-        return self.project(id)
-    def job(self,id):
-        with self.connect() as db:row=db.execute("SELECT * FROM jobs WHERE id=?",(id,)).fetchone()
-        if not row:raise KeyError(id)
-        d=dict(row);d['spec']=json.loads(d['spec']);return d
-    def jobs(self):
-        with self.connect() as db:rows=db.execute("SELECT id FROM jobs ORDER BY created DESC LIMIT 200").fetchall()
-        return [self.job(r['id']) for r in rows]
-    def pending_jobs(self,state=None):
-        with self.connect() as db:
-            if state:rows=db.execute('SELECT id FROM jobs WHERE state=? ORDER BY created,id',(state,)).fetchall()
-            else:rows=db.execute("SELECT id FROM jobs WHERE state NOT IN ('COMPLETED','FAILED','CANCELLED','INTERRUPTED') ORDER BY created,id").fetchall()
-        return [self.job(row['id']) for row in rows]
-    def enqueue(self,kind,spec,project_id=None,parent=None,key=None):
-        id=uuid.uuid4().hex;now=time.time()
-        with self.connect() as db:
-            db.execute('BEGIN IMMEDIATE')
-            if project_id and not db.execute('SELECT 1 FROM projects WHERE id=?',(project_id,)).fetchone():raise Conflict('Dự án đã bị xóa; khôi phục trước khi chạy.')
-            if key:
-                found=db.execute("SELECT id FROM jobs WHERE idempotency=?",(key,)).fetchone()
-                if found:
-                    existing=self.job(found['id'])
-                    if existing['spec']!=spec or existing['kind']!=kind or existing['project_id']!=project_id or existing['parent_id']!=parent:raise Conflict("IDEMPOTENCY_CONFLICT")
-                    return existing
-            inserted=db.execute("INSERT OR IGNORE INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?)",(id,kind,"QUEUED",canonical(spec),project_id,parent,now,now,key,None))
-            if inserted.rowcount==0:
-                found=db.execute('SELECT id FROM jobs WHERE idempotency=?',(key,)).fetchone()
-                existing=self.job(found['id'])
-                if existing['spec']!=spec or existing['kind']!=kind or existing['project_id']!=project_id or existing['parent_id']!=parent:raise Conflict('IDEMPOTENCY_CONFLICT')
-                return existing
-        return self.job(id)
-    def cancel_queued(self,id):
-        with self.connect() as db:
-            changed=db.execute("UPDATE jobs SET state='CANCELLED',updated=? WHERE id=? AND state='QUEUED'",(time.time(),id))
-            return changed.rowcount==1
-    def claim(self,id):
-        with self.connect() as db:
-            changed=db.execute("UPDATE jobs SET state='PREPARING',updated=? WHERE id=? AND state='QUEUED'",(time.time(),id))
-            return changed.rowcount==1
-    def state(self,id,state,error=None):
-        with self.connect() as db:db.execute("UPDATE jobs SET state=?,updated=?,error=? WHERE id=?",(state,time.time(),error,id))
-    def save_dataset(self,id,body):
-        with self.connect() as db:db.execute("INSERT OR REPLACE INTO datasets VALUES(?,?)",(id,canonical(body)))
-    def dataset(self,id):
-        if id=='diabetes':return dict(id='diabetes',kind='diabetes',name='Diabetes · Hồi quy',hash='sklearn-diabetes-v1',task='regression')
-        if id=='iris':return dict(id='iris',kind='iris',name='Iris',hash='sklearn-iris-v1',task='classification')
-        with self.connect() as db:row=db.execute("SELECT body FROM datasets WHERE id=?",(id,)).fetchone()
-        if not row:raise ValueError("DATASET_NOT_READY: Nhập hoặc tải dataset trước khi train.")
-        return json.loads(row['body'])
+            changed = db.execute(
+                "UPDATE jobs SET state='PREPARING',updated=? WHERE id=? AND state='QUEUED'",
+                (time.time(), id),
+            )
+            return changed.rowcount == 1

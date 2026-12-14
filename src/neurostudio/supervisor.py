@@ -38,8 +38,9 @@ class Supervisor:
         # recovery records include PID + creation time to avoid PID-reuse kills.
         import psutil
         for job in self.store.pending_jobs():
+            workspace=self.store.for_owner(job['owner_id'])
             if job['state']=='QUEUED' and not (self.directory(job['id'])/'ready').exists():
-                self.store.state(job['id'],'FAILED','Job staging bị gián đoạn. Hãy tạo lần chạy mới.');continue
+                workspace.state(job['id'],'FAILED','Job staging bị gián đoạn. Hãy tạo lần chạy mới.');continue
             if job['state'] not in TERMINAL|{'QUEUED'}:
                 info=read_json(self.directory(job['id'])/'process.json',{})
                 try:
@@ -48,39 +49,44 @@ class Supervisor:
                         for child in p.children(recursive=True):child.kill()
                         p.kill()
                 except (psutil.Error,KeyError):pass
-                self.store.state(job['id'],'INTERRUPTED','Ứng dụng bị dừng. Có thể tiếp tục từ checkpoint hợp lệ.')
+                workspace.state(job['id'],'INTERRUPTED','Ứng dụng bị dừng. Có thể tiếp tục từ checkpoint hợp lệ.')
         self.thread=threading.Thread(target=self.loop,daemon=True);self.thread.start()
     def directory(self,id):return self.root/'runs'/id
-    def submit(self,kind,spec,project_id=None,parent=None,key=None):
+    def submit(self,workspace,kind,spec,project_id=None,parent=None,key=None):
         from .storage import Conflict
         with self.operation_lock:
             if read_json(self.root/'setup.json',{}).get('state')=='RUNNING':raise Conflict('Đang cài môi trường, vui lòng chờ.')
-            job=self.store.enqueue(kind,spec,project_id,parent,key)
+            job=workspace.enqueue(kind,spec,project_id,parent,key)
             out=self.directory(job['id']);out.mkdir(parents=True,exist_ok=True)
+            if job['state']!='QUEUED' or (out/'ready').exists():return job
             task=dict(spec,kind=kind,run_id=job['id'],project_id=project_id,parent_run=parent)
             try:atomic_json(out/'task.json',task)
             except OSError as e:
-                self.store.state(job['id'],'FAILED','Không thể ghi task: '+str(e));raise
+                workspace.state(job['id'],'FAILED','Không thể ghi task: '+str(e));raise
             return job
-    def cancel(self,id,stop=False):
-        job=self.store.job(id)
+    def cancel(self,workspace,id,stop=False):
+        job=workspace.job(id)
         if job['state'] in TERMINAL:return job
         if job['state']=='QUEUED':
-            if self.store.cancel_queued(id):return self.store.job(id)
-            job=self.store.job(id)
+            if workspace.cancel_queued(id):return workspace.job(id)
+            job=workspace.job(id)
             if job['state'] in TERMINAL:return job
         flag='stop' if stop else 'cancel';(self.directory(id)/flag).touch()
-        self.store.state(id,'STOP_REQUESTED' if stop else 'CANCEL_REQUESTED')
-        return self.store.job(id)
+        workspace.state(id,'STOP_REQUESTED' if stop else 'CANCEL_REQUESTED')
+        return workspace.job(id)
     def loop(self):
         while not self.halt.wait(0.2):
             jobs=self.store.pending_jobs(state='QUEUED')
             if not jobs:continue
-            job=jobs[0];self.active=job['id'];out=self.directory(job['id'])
+            job=jobs[0];out=self.directory(job['id'])
+            workspace=self.store.for_owner(job['owner_id'])
             # Submit stages all files before exposing a runnable marker.
             if not (out/'ready').exists():continue
             if not self.store.claim(job['id']):continue
-            env=os.environ.copy();env['PYTHONPATH']=str(Path(__file__).resolve().parents[1])+os.pathsep+env.get('PYTHONPATH','')
+            self.active=job['id']
+            env=os.environ.copy()
+            env.pop('NEUROSTUDIO_AUTH_SECRET',None)
+            env['PYTHONPATH']=str(Path(__file__).resolve().parents[1])+os.pathsep+env.get('PYTHONPATH','')
             for key in ['OMP_NUM_THREADS','MKL_NUM_THREADS','OPENBLAS_NUM_THREADS']:env[key]='2'
             env['PYTHONUNBUFFERED']='1';env['CUBLAS_WORKSPACE_CONFIG']=':4096:8'
             try:
@@ -92,8 +98,8 @@ class Supervisor:
                     timeout=job['spec'].get('timeout_seconds',job['spec'].get('project',{}).get('training',{}).get('timeout_seconds',3600))
                     while self.process.poll() is None:
                         state=read_json(out/'status.json',{}).get('state','PREPARING')
-                        current=self.store.job(job['id'])['state']
-                        if current not in {'CANCEL_REQUESTED','STOP_REQUESTED'} and state not in TERMINAL:self.store.state(job['id'],state)
+                        current=workspace.job(job['id'])['state']
+                        if current not in {'CANCEL_REQUESTED','STOP_REQUESTED'} and state not in TERMINAL:workspace.state(job['id'],state)
                         if self.halt.is_set() or (out/'cancel').exists() or time.monotonic()-began>timeout:
                             if cancel_started is None:cancel_started=time.monotonic()
                             if time.monotonic()-cancel_started>3:kill_tree(self.process);break
@@ -103,19 +109,19 @@ class Supervisor:
                     task=read_json(out/'task.json',{})
                     if retry and job['kind']=='train' and status.get('state')=='PREPARING' and not task.get('force_cpu_reason') and not (out/'cancel').exists() and not self.halt.is_set():
                         task['force_cpu_reason']=retry['reason'];atomic_json(out/'task.json',task)
-                        self.store.state(job['id'],'QUEUED');continue
+                        workspace.state(job['id'],'QUEUED');continue
                     state=status.get('state','FAILED');message=status.get('message')
                     if (out/'cancel').exists():state='CANCELLED'
                     elif self.halt.is_set():state='INTERRUPTED'
                     elif self.process.returncode!=0 or state not in TERMINAL:state='FAILED';message=message or 'Worker dừng bất thường. Xem worker.log trong gói chẩn đoán.'
                     if state=='COMPLETED' and job['kind'] in ('import','download','clean','task_import'):
-                        result=read_json(out/'result.json');self.store.save_dataset(result['dataset']['id'],result['dataset'])
+                        result=read_json(out/'result.json');workspace.save_dataset(result['dataset']['id'],result['dataset'])
                     if state!='COMPLETED':
                         manifest=read_json(out/'manifest.json')
                         if manifest:
                             manifest.update(completed=False,terminal_state=state);atomic_json(out/'manifest.json',manifest)
-                    self.store.state(job['id'],state,message)
-            except Exception as e:self.store.state(job['id'],'FAILED',str(e))
+                    workspace.state(job['id'],state,message)
+            except Exception as e:workspace.state(job['id'],'FAILED',str(e))
             finally:self.process=None;self.active=None
     def close(self):
         self.halt.set()

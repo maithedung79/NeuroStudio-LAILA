@@ -8,9 +8,16 @@ import time
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 from neurostudio.auth.contracts import DuplicateUserError, UserRecord, UserRepository
+
+
+@dataclass(frozen=True)
+class StoredUser(UserRecord):
+    session_version: int = 0
+
 
 _BUSY_TIMEOUT_MS = 5000
 
@@ -35,7 +42,7 @@ _MIGRATION_STATEMENTS = (
     """,
 )
 
-_USER_COLUMNS = "id, username, email, display_name, password_hash, created_at"
+_USER_COLUMNS = "id, username, email, display_name, password_hash, created_at, session_version"
 
 
 def _close_quietly(conn: sqlite3.Connection | None) -> None:
@@ -107,6 +114,8 @@ def migrate_users_table(db_path: str | Path) -> None:
     with _managed_connection(resolved_path, write=True) as conn:
         for statement in _MIGRATION_STATEMENTS:
             conn.execute(statement)
+        if "session_version" not in {r[1] for r in conn.execute("PRAGMA table_info(users)")}:
+            conn.execute("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0")
 
 
 def _validate_non_empty_str(value: str, field_name: str) -> str:
@@ -118,14 +127,15 @@ def _validate_non_empty_str(value: str, field_name: str) -> str:
     return normalized
 
 
-def _row_to_user_record(row: sqlite3.Row) -> UserRecord:
-    return UserRecord(
+def _row_to_user_record(row: sqlite3.Row) -> StoredUser:
+    return StoredUser(
         id=str(row["id"]),
         username=str(row["username"]),
         email=str(row["email"]),
         display_name=str(row["display_name"]),
         password_hash=str(row["password_hash"]),
         created_at=float(row["created_at"]),
+        session_version=row["session_version"],
     )
 
 
@@ -149,7 +159,7 @@ class SQLiteUserRepository(UserRepository):
         email: str,
         password_hash: str,
         display_name: str,
-    ) -> UserRecord:
+    ) -> StoredUser:
         """Tạo tài khoản mới với username/email chuẩn hóa và duy nhất không phân biệt hoa/thường."""
         raw_username = _validate_non_empty_str(username, "username")
         norm_username = raw_username.lower()
@@ -167,7 +177,7 @@ class SQLiteUserRepository(UserRepository):
         if not math.isfinite(created_at):
             raise ValueError("created_at phải là số hữu hạn.")
 
-        user = UserRecord(
+        user = StoredUser(
             id=f"usr_{uuid.uuid4().hex}",
             username=norm_username,
             email=norm_email,
@@ -182,20 +192,20 @@ class SQLiteUserRepository(UserRepository):
                 (user.username,),
             ).fetchone()
             if existing_username is not None:
-                raise DuplicateUserError("Username đã tồn tại.")
+                raise DuplicateUserError("Username đã tồn tại.", field="username")
 
             existing_email = conn.execute(
                 "SELECT 1 FROM users WHERE LOWER(email) = ? LIMIT 1;",
                 (user.email,),
             ).fetchone()
             if existing_email is not None:
-                raise DuplicateUserError("Email đã tồn tại.")
+                raise DuplicateUserError("Email đã tồn tại.", field="email")
 
             try:
                 conn.execute(
                     f"""
                     INSERT INTO users ({_USER_COLUMNS})
-                    VALUES (?, ?, ?, ?, ?, ?);
+                    VALUES (?, ?, ?, ?, ?, ?, 0);
                     """,
                     (
                         user.id,
@@ -211,7 +221,7 @@ class SQLiteUserRepository(UserRepository):
 
         return user
 
-    def get_by_id(self, user_id: str) -> UserRecord | None:
+    def get_by_id(self, user_id: str) -> StoredUser | None:
         """Tìm người dùng theo khóa chính id."""
         if not isinstance(user_id, str) or not user_id.strip():
             return None
@@ -222,7 +232,7 @@ class SQLiteUserRepository(UserRepository):
             ).fetchone()
             return _row_to_user_record(row) if row is not None else None
 
-    def get_by_username(self, username: str) -> UserRecord | None:
+    def get_by_username(self, username: str) -> StoredUser | None:
         """Tìm người dùng theo username (trim + lowercase, không phân biệt hoa/thường)."""
         if not isinstance(username, str) or not username.strip():
             return None
@@ -234,7 +244,7 @@ class SQLiteUserRepository(UserRepository):
             ).fetchone()
             return _row_to_user_record(row) if row is not None else None
 
-    def get_by_email(self, email: str) -> UserRecord | None:
+    def get_by_email(self, email: str) -> StoredUser | None:
         """Tìm người dùng theo email (trim + lowercase, không phân biệt hoa/thường)."""
         if not isinstance(email, str) or not email.strip():
             return None
@@ -246,7 +256,7 @@ class SQLiteUserRepository(UserRepository):
             ).fetchone()
             return _row_to_user_record(row) if row is not None else None
 
-    def get_by_identifier(self, identifier: str) -> UserRecord | None:
+    def get_by_identifier(self, identifier: str) -> StoredUser | None:
         """Tìm người dùng theo username hoặc email từ một chuỗi định danh."""
         if not isinstance(identifier, str) or not identifier.strip():
             return None
@@ -262,3 +272,24 @@ class SQLiteUserRepository(UserRepository):
                 (norm_identifier, norm_identifier),
             ).fetchone()
             return _row_to_user_record(row) if row is not None else None
+
+    def set_display_name(self, user_id: str, display_name: str) -> StoredUser:
+        with _managed_connection(self._db_path, write=True) as conn:
+            row = conn.execute(
+                f"UPDATE users SET display_name=? WHERE id=? RETURNING {_USER_COLUMNS}",
+                (_validate_non_empty_str(display_name, "display_name"), user_id),
+            ).fetchone()
+            if not row:
+                raise KeyError(user_id)
+            return _row_to_user_record(row)
+
+    def change_password(self, user: StoredUser, password_hash: str) -> bool:
+        # Verify against the same account state as the submitted current password.
+        # An increment invalidates every earlier session, including on other devices.
+        with _managed_connection(self._db_path, write=True) as conn:
+            changed = conn.execute(
+                "UPDATE users SET password_hash=?, session_version=session_version+1 "
+                "WHERE id=? AND session_version=?",
+                (_validate_non_empty_str(password_hash, "password_hash"), user.id, user.session_version),
+            )
+            return changed.rowcount == 1

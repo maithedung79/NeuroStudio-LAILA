@@ -13,7 +13,7 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from .contracts import AuthError, AuthService, DuplicateUserError, UserRecord, UserRepository
-from .dependencies import account_token, auth_error_response, require_csrf
+from .dependencies import account_token, auth_error_response, check_expected_account, require_csrf
 
 
 class AccountRoute(APIRoute):
@@ -36,6 +36,8 @@ class AccountRoute(APIRoute):
                     "password",
                     "display_name",
                     "identifier",
+                    "current_password",
+                    "new_password",
                 }:
                     body["field"] = loc[1]
                 response = JSONResponse(body, status_code=422)
@@ -136,9 +138,10 @@ def create_auth_router(user_repo: UserRepository, auth_service: AuthService) -> 
                 display_name=body.display_name or body.username,
             )
         except DuplicateUserError as error:
-            raise AuthError(
-                "USER_ALREADY_EXISTS", "Tên đăng nhập hoặc email đã tồn tại.", 409
-            ) from error
+            detail = {"code": "USER_ALREADY_EXISTS", "detail": "Tên đăng nhập hoặc email đã tồn tại."}
+            if error.field in {"email", "username"}:
+                detail["field"] = error.field
+            return JSONResponse(detail, status_code=409)
         return signed_in(user, request, response)
 
     @router.post("/login", dependencies=[Depends(check_browser_write)])
@@ -161,7 +164,7 @@ def create_auth_router(user_repo: UserRepository, auth_service: AuthService) -> 
 
     @router.post("/logout")
     def logout(request: Request, response: Response, token: str = Depends(account_token)) -> dict:
-        auth_service.verify_token(token)
+        check_expected_account(request, auth_service.verify_token(token))
         auth_service.revoke_token(token)
         if request.cookies.get("neuro_auth") == token:
             response.delete_cookie(

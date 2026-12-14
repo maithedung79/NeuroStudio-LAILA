@@ -41,7 +41,17 @@ def account_token(request: Request) -> str:
 
 
 def authenticate(request: Request, service: AuthService) -> AuthenticatedUser:
-    return service.verify_token(account_token(request))
+    current = service.verify_token(account_token(request))
+    check_expected_account(request, current)
+    return current
+
+
+def check_expected_account(request: Request, current: AuthenticatedUser) -> None:
+    # A stale tab may share the new account cookie. Never execute its pending writes
+    # under a different identity. This header cannot grant any rights.
+    expected = request.headers.get("X-Neuro-Account")
+    if expected is not None and current.id != expected:
+        raise AuthError("ACCOUNT_CHANGED", "Tài khoản đã thay đổi. Hãy tải lại phiên.")
 
 
 def get_current_user(request: Request) -> AuthenticatedUser:

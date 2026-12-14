@@ -21,10 +21,7 @@ def catalog(store):
             if data.get('format')!='neurostudio.task-dataset.v1':continue
             id='benchmark-'+file_hash(path)[:24]
             result.append(dict(id=id,kind='task_bundle',name=data.get('name',path.parent.name),task=data['task'],path=str(path.resolve()),hash=file_hash(path),counts={key:len(value) for key,value in data.get('splits',{}).items()},labels=data.get('labels',[]),source=data.get('source')))
-    with store.connect() as db:
-        for row in db.execute('SELECT body FROM datasets').fetchall():
-            data=json.loads(row[0])
-            if data.get('kind')=='task_bundle':result.append(data)
+    result.extend(data for data in store.datasets() if data.get('kind')=='task_bundle')
     return result
 
 

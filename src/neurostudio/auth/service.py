@@ -219,6 +219,7 @@ class AuthService:
         *,
         ttl_seconds: int | float | None = None,
         session_store: RevokedTokenStore | None = None,
+        lookup_user: Callable[[str], Any] | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self._secret: bytes = _resolve_secret(secret)
@@ -227,6 +228,7 @@ class AuthService:
             session_store if session_store is not None else InMemoryRevokedTokenStore(clock=clock)
         )
         self._clock: Callable[[], float] = clock
+        self._lookup_user = lookup_user
 
     def hash_password(self, plain_password: str) -> str:
         """Băm mật khẩu bằng scrypt có salt ngẫu nhiên."""
@@ -326,6 +328,7 @@ class AuthService:
             "email": str(user.email),
             "display_name": str(user.display_name),
             "jti": jti,
+            "version": getattr(user, "session_version", 0),
             "iat": now,
             "exp": expires_at,
         }
@@ -433,6 +436,12 @@ class AuthService:
         if self._session_store.is_revoked(jti):
             msg = "Token đã hết hiệu lực do đã bị thu hồi."
             raise AuthError("TOKEN_EXPIRED", msg)
+
+        if self._lookup_user is not None:
+            user = self._lookup_user(payload["sub"])
+            if user is None or user.session_version != payload.get("version", 0):
+                raise AuthError("TOKEN_EXPIRED", "Phiên đã hết hiệu lực. Hãy đăng nhập lại.")
+            payload["display_name"] = user.display_name
 
         return _build_authenticated_user(
             user_id=str(payload["sub"]),
