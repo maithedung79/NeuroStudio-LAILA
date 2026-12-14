@@ -1,11 +1,11 @@
 """Bind the API to a user's workspace, or explicitly to the local workspace."""
 
-from typing import Annotated
+from typing import Annotated, Protocol
 
 from fastapi import Depends, Request
 
 from ..storage import Workspace
-from .contracts import AuthError, OwnershipRepository
+from .contracts import AuthError
 from .dependencies import get_current_user
 from .ownership_repo import check_owner
 
@@ -21,7 +21,15 @@ def current_workspace(request: Request) -> Workspace:
 CurrentWorkspace = Annotated[Workspace, Depends(current_workspace)]
 
 
-def ownership_repository(request: Request) -> OwnershipRepository:
+class OwnershipLookup(Protocol):
+    """The guard needs an existence check to distinguish NULL from missing."""
+
+    def get_owner_id(self, resource_type: str, resource_id: str) -> str | None: ...
+
+    def exists(self, resource_type: str, resource_id: str) -> bool: ...
+
+
+def ownership_repository(request: Request) -> OwnershipLookup:
     return request.app.state.ownership
 
 
@@ -31,7 +39,7 @@ def require_resource_owner(resource_type: str):
     def guard(
         id: str,
         store: CurrentWorkspace,
-        repo: OwnershipRepository = Depends(ownership_repository),
+        repo: OwnershipLookup = Depends(ownership_repository),
     ):
         actual = repo.get_owner_id(resource_type, id)
         if actual is None and not repo.exists(resource_type, id):

@@ -40,8 +40,11 @@ def test_guard_matrix_for_both_kinds(tmp_path):
     with TestClient(app, base_url="http://localhost") as client:
         base = "/api/v1/example/"
         client.headers["X-NeuroStudio"] = client.get("/api/v1/session").json()["token"]
-        assert client.get(base + "project/project").status_code == 401
-        assert client.get(base + "run/run").status_code == 401
+        for kind in ("project", "run"):
+            for resource in (kind, "foreign", "legacy", "missing"):
+                denied = client.get(base + kind + "/" + resource)
+                assert denied.status_code == 401
+                assert denied.json()["code"] == "AUTH_REQUIRED"
         user = client.post(
             "/api/v1/auth/register",
             json={
@@ -54,6 +57,10 @@ def test_guard_matrix_for_both_kinds(tmp_path):
         for kind in ("project", "run"):
             path = base + kind + "/"
             assert client.get(path + kind).status_code == 200
-            assert client.get(path + "foreign").status_code == 403
-            assert client.get(path + "legacy").status_code == 403
-            assert client.get(path + "missing").status_code == 404
+            for resource in ("foreign", "legacy"):
+                denied = client.get(path + resource)
+                assert denied.status_code == 403
+                assert denied.json()["code"] == "FORBIDDEN_RESOURCE"
+            missing = client.get(path + "missing")
+            assert missing.status_code == 404
+            assert missing.json()["code"] == "NOT_FOUND"

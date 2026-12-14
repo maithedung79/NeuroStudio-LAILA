@@ -83,3 +83,55 @@ def test_new_database_is_repeatable(tmp_path):
         assert "idx_jobs_owner" in {
             row["name"] for row in db.execute("PRAGMA index_list(jobs)")
         }
+
+
+def test_repeat_upgrade_preserves_mixed_owners_and_foreign_keys(tmp_path):
+    from neurostudio.auth.repository import SQLiteUserRepository
+
+    path = tmp_path / "studio.db"
+    with closing(sqlite3.connect(path)) as db:
+        legacy_database(db)
+    store = Store(tmp_path)
+    owner = SQLiteUserRepository(path).create_user(
+        username="alice",
+        email="alice@example.org",
+        display_name="Alice",
+        password_hash="fake",
+    )
+    workspace = store.for_owner(owner.id)
+    project = workspace.create({"name": "new"})
+    workspace.enqueue("profile", {}, project["id"])
+
+    def snapshot():
+        with store.connect() as db:
+            return {
+                table: [
+                    tuple(row)
+                    for row in db.execute(f"SELECT * FROM {table} ORDER BY id")
+                ]
+                for table in ("jobs", "projects")
+            }
+
+    before = snapshot()
+    for _ in range(2):
+        migrate_ownership(path)
+        assert snapshot() == before
+    with store.connect() as db:
+        for table in ("projects", "jobs"):
+            keys = {
+                (r["from"], r["table"], r["to"])
+                for r in db.execute(f"PRAGMA foreign_key_list({table})")
+            }
+            assert ("owner_id", "users", "id") in keys
+            assert (
+                db.execute(
+                    f"SELECT COUNT(*) FROM {table} WHERE owner_id IS NULL"
+                ).fetchone()[0]
+                == 1
+            )
+            assert (
+                db.execute(
+                    f"SELECT COUNT(*) FROM {table} WHERE owner_id=?", (owner.id,)
+                ).fetchone()[0]
+                == 1
+            )
