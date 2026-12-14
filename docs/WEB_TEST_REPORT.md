@@ -15,6 +15,33 @@ Lần chạy ngày 14/12/2026 dùng Linux, Python 3.12.14, Chromium 156.0.8078.7
 | Ranh giới dịch vụ | Bubblewrap ẩn Docker CLI và socket runtime khỏi web. Kiểm tra `systemd-analyze verify` với đường dẫn wheel cục bộ và unit Docker thay thế trong không gian tạm. Chưa chạy systemd thật hay tách hai UID trên máy triển khai. |
 | Tài nguyên thật | Docker rootless VFS, cgroup v2 driver `none`. Yêu cầu 2 CPU, RAM 2 GiB, swap 0, 128 PID. Trong container đọc được CPU `400000 100000`, RAM `17179869184`, swap và PID `max`. Kiểm tra `--require-limits` đã từ chối mở socket trên máy này. Các bài Docker còn lại dùng chế độ thử nghiệm. **Chưa đủ điều kiện phục vụ người dùng thật trên máy này.** |
 
+### Trình duyệt và sự cố broker
+
+Kịch bản tại `d7fe88f` dùng Playwright 1.62. Chromium dùng tệp thực thi hệ thống. Firefox và WebKit dùng bản Playwright cho Linux. Với WebKit, máy thử nạp các thư viện Debian tạm từ thư mục thử, kiểm tra liên kết động và chạy được MiniBrowser. Trên máy khác cài các phụ thuộc chuẩn của Playwright. Chưa thử Safari trên thiết bị Apple, GPU hoặc điện thoại vật lý.
+
+| Kịch bản | Chromium 156 | Firefox 153 | WebKit 26.5 |
+|---|---|---|---|
+| `web_journey.py` với wheel và engine CPU | Đạt | Đạt | Đạt |
+| `auth_handoff.py` chặn gửi trùng, bỏ kết quả cũ, xác nhận phiên | Đạt | Đạt | Đạt |
+| `queue_journey.py` hàng đợi 3 chỗ, đổi VI/EN và hủy | Đạt | Đạt | Đạt |
+| `account_lifecycle.py --production` qua HTTPS, web không có Docker, broker thật | Đạt STARTTLS và TLS trực tiếp | Đạt TLS trực tiếp | Đạt STARTTLS |
+
+`web_journey.py` còn đạt với Chromium dùng `--worker-socket` trên wheel chỉ cài phụ thuộc web. Đối chiếu index và 6 tài nguyên, chạy hai tài khoản, hai tab, desktop và mobile, huấn luyện, holdout, tải ZIP, phiên bản xung đột, dữ liệu cá nhân, khởi động lại, hết hạn và `--local`. Không ghi nhận lỗi JavaScript chưa xử lý hoặc 5xx trong các hành trình này.
+
+`tests/test_broker_recovery.py` dùng socket riêng và worker Docker thật. Một tác vụ chờ dữ liệu đã hết thời gian theo cấu hình. Broker mới dọn container của broker thử vừa dừng đột ngột trước khi nhận việc mới. Lần dừng có kiểm soát trả trạng thái `shutdown`. Hết bài không còn container nào của fixture. Lần chạy riêng mất 41,91 giây.
+
+```bash
+python3 -m playwright install chromium firefox webkit
+for browser in chromium firefox webkit; do
+  for script in auth_handoff queue_journey web_journey; do
+    python3 "tests/browser/$script.py" --browser "$browser" --python "$ENGINE_PYTHON"
+  done
+done
+NEUROSTUDIO_TEST_WORKER_IMAGE=neurostudio-worker:cpu uv run --no-sync pytest -q tests/test_broker_recovery.py
+```
+
+Đặt `ENGINE_PYTHON` trỏ tới đường dẫn Python tuyệt đối của môi trường cài wheel kèm extra `engine` và bỏ hai biến `NEUROSTUDIO_TEST_*` trước vòng lặp trình duyệt. Khi dùng Chromium của hệ thống có thể thay `--browser chromium` bằng `--chromium /usr/bin/chromium`. Lệnh email bên dưới nhận cùng tùy chọn trình duyệt.
+
 ### Lệnh chạy lại #46
 
 Chuẩn bị wheel và image theo [hướng dẫn triển khai](PRODUCTION.md), thêm Nginx, OpenSSL, bubblewrap và Chromium vào máy thử Linux có hỗ trợ user namespace. Dùng Python điều khiển với `httpx==0.28.1` và `playwright==1.62.0`. Đặt đường dẫn tuyệt đối tới hai môi trường cài đặt. Tạo wheel cũ từ một thư mục riêng bằng `git archive a4f4b05`, cài vào môi trường `OLD`. Dùng `NEW` cho wheel hiện tại. Dùng broker mới chỉ dành cho thử nghiệm, trong thư mục riêng do broker sở hữu. Chạy từng kịch bản lần lượt để dành riêng một slot CPU.

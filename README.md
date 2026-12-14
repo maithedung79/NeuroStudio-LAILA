@@ -12,6 +12,8 @@
 
 Neuro Studio is a **visual machine learning workspace with individual accounts** by **LAILA Technical Team**. Its website helps you import data, assemble models, tune training, inspect results and export independent Python projects. Computation runs in real Python, scikit-learn and PyTorch. PyTorch prefers a working GPU and falls back to CPU when the initial GPU probe cannot run.
 
+> **Chuyển phiên làm việc** · [Prompt để sao chép](docs/NEXT_AGENT_PROMPT.md) · [Hướng dẫn tiếp quản](docs/HUONG_DAN_TIEP_QUAN.md) · [Tiến độ 15 issue](docs/TEAM_ISSUES.md). Nhánh `token` lưu cùng mốc với nhánh tích hợp của [PR #42](https://github.com/maithedung79/NeuroStudio-LAILA/pull/42) mỗi lần bàn giao.
+
 ## Run the current website
 
 [Hướng dẫn tiếng Việt](docs/WEB_ACCOUNTS.md) · [Browser tests and screenshots](docs/WEB_TEST_REPORT.md) · [Developer setup](docs/SETUP.md) · [Linux deployment and restore](docs/PRODUCTION.md) · [Bàn giao](docs/HANDOFF.md)
@@ -120,7 +122,7 @@ The launcher binds to loopback by default. Closing a tab leaves training running
 
 Stop the launcher and back up the full data directory, including hidden files, before switching source versions. Keep the previous source and database together for rollback. Never downgrade an upgraded database in place. Personal ZIPs contain current project configurations and lesson progress. Use Export Lab to keep a trained model.
 
-There is no automatic source updater. The operator’s workspace backup tool restores into a new directory. See [recovery instructions](docs/WEB_ACCOUNTS.md).
+There is no automatic source updater. The operator’s workspace backup tool restores into a new directory. See [recovery instructions](docs/PRODUCTION.md).
 
 ## Development
 

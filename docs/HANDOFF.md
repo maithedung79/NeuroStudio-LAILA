@@ -1,8 +1,15 @@
 # Bàn giao Neuro Studio · 14/12/2026
 
-**[Prompt sao chép cho agent tiếp theo](NEXT_AGENT_PROMPT.md)** · [Bảng đối chiếu issue](TEAM_ISSUES.md) · [Kiểm thử](WEB_TEST_REPORT.md). Luôn lấy đầu nhánh hiện tại. Phần “Ghi chú bàn giao trước đây” bên dưới chỉ là lịch sử.
+**[Prompt sao chép cho agent tiếp theo](NEXT_AGENT_PROMPT.md)** · [Hướng dẫn từng bước](HUONG_DAN_TIEP_QUAN.md) · [Bảng đối chiếu issue](TEAM_ISSUES.md) · [Kiểm thử](WEB_TEST_REPORT.md). Luôn lấy đầu nhánh hiện tại. Phần “Ghi chú bàn giao trước đây” bên dưới chỉ là lịch sử.
 
 **Tiếp tục ở nhánh [`feat/38-codex-account-workspace`](https://github.com/maithedung79/NeuroStudio-LAILA/tree/feat/38-codex-account-workspace).** Nhánh tích hợp dựa trên `d3691a6` của [PR #40](https://github.com/maithedung79/NeuroStudio-LAILA/pull/40), có cùng lịch sử với `main` tại `a4f4b05`. Mã của PR #40 đã có trong lịch sử nhánh. Không cần chép lại hoặc sửa nhánh của người khác.
+
+## Đọc trước khi tiếp tục
+
+- Nhánh `token` lưu **toàn bộ mã nguồn và tài liệu**. Trong mỗi lần bàn giao, nhánh này và nhánh phát triển của PR #42 trỏ đến cùng một commit. Chỉ cần gửi cho phiên sau [đường dẫn này](https://github.com/maithedung79/NeuroStudio-LAILA/tree/token). Xem SHA mới nhất bằng lệnh trong [hướng dẫn](HUONG_DAN_TIEP_QUAN.md).
+- Tại `f3347bb`, [CI Ubuntu và Windows](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49323276214) đã đạt. Mốc `d7fe88f` bổ sung kiểm tra mất broker có container thật và tùy chọn trình duyệt. Đã qua các hành trình chính trên Chromium 156, Firefox 153, WebKit 26.5. `a71821b` cập nhật tài liệu API, sơ đồ kiến trúc và địa chỉ kho trong wheel.
+- Bước đầu tiên của phiên sau là kiểm tra lại SHA mới nhất, CI, review và issue mới. Nếu không phát sinh lỗi, ưu tiên diễn tập trên máy thử có cgroup v2 thực sự áp hạn mức, hai UID dịch vụ, TLS và SMTP được xác nhận. Kiểm tra thiết bị thật và chính sách lưu giữ dữ liệu trước khi mở dịch vụ. Tiếp tục dùng dữ liệu tổng hợp khi chưa có đích được ủy quyền.
+- Không tự gộp PR, đóng issue hay đổi phân công. Không có dữ liệu người dùng thật trong bộ thử. Thao tác phát hành công khai vẫn cần máy đích và quyền triển khai.
 
 ## Mốc tiếp nối từ `cbe0ed0` · PR #42
 
@@ -14,6 +21,9 @@
 - **Mốc `93d8adb`** đạt 176 bài Python khi bật hai cách dùng Docker. [CI Ubuntu và Windows](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49321644224) đã đạt. `8170c46` thêm `neurostudio-maintenance` cho bản sao ngoại tuyến. Lệnh dùng chung khóa với launcher, kiểm tra SQLite và từng tệp, không ghi đè, vô hiệu hóa phiên và liên kết email cũ sau khôi phục.
 - **Mốc `95666cb`** thêm cảnh báo mất kết nối CPU Việt/Anh, khóa các nút chạy khi dịch vụ dừng và tự mở lại. Kiểm tra trên trình duyệt với SMTP TLS trực tiếp và hai chiều rộng 320, 390 px.
 - **Diễn tập #46** đạt trên bản cài từ wheel. Dùng main `a4f4b05` tạo dữ liệu cũ, thử quay lại trước nâng cấp, sau đó lên bản mới, bốn phiên HTTPS, 256 yêu cầu, mất broker, vượt hạn mức, train, tải và khôi phục ZIP sang thư mục mới. Đã mở lại lịch sử, bài học, chạy lại CSV và kiểm tra dữ liệu NULL qua `--local`. Xem [báo cáo và lệnh](WEB_TEST_REPORT.md) cùng [điều kiện máy đích](PRODUCTION.md#trước-khi-mở-dịch-vụ).
+
+<details>
+<summary>Ghi chú bàn giao trước đây · chỉ để tra cứu</summary>
 
 ## Đợt sau mốc `7731c5c` (lịch sử)
 
@@ -42,7 +52,7 @@ Mốc trước đợt issue nhóm có 128 bài Python. Đợt #3 và #24–#30 �
 
 Kiểm tra lại cả đĩa chứa dữ liệu và Docker trước khi chạy. Trong môi trường thử 7,9 GB với Docker VFS, nhiều bản dựng tạm kết hợp với các container chạy đồng thời từng làm đầy đĩa. Đã dọn cache build và image thử cũ, sau đó chạy tuần tự. Không dọn image của người khác. Nếu mật độ dữ liệu cao, đặt thư mục Docker và dữ liệu trên các phân vùng có dung lượng phù hợp.
 
-## Nhận việc trong phiên mới
+## Cách chạy ở phiên trước
 
 Với thư mục mới, chạy các lệnh sau.
 
@@ -67,20 +77,6 @@ Nếu đã có repository, kiểm tra `git status` trước, chạy `git fetch o
 
 Các mốc trên là commit đầu tiên cho từng phần. Luôn lấy HEAD của nhánh để nhận các cập nhật mới nhất. Chi tiết có trong [hướng dẫn sử dụng và nâng cấp](WEB_ACCOUNTS.md), [API](API.md) và [báo cáo kiểm thử](WEB_TEST_REPORT.md).
 
-## Việc cần làm khi tiếp nhận
+</details>
 
-1. Xem trạng thái pull request, CI trên Ubuntu và Windows cùng góp ý review. Kiểm tra thay đổi mới trên `main` và PR #40 trước khi đồng bộ. Chủ repository quyết định việc hợp nhất theo [CONTRIBUTING.md](CONTRIBUTING.md).
-2. Nếu sửa giao diện, chạy `npm test --prefix apps/web` và `npm run build --prefix apps/web`. Kiểm tra thay đổi trong `src/neurostudio/static/` vì wheel phục vụ trực tiếp các tệp này. Nếu sửa API, chạy `uv run --no-sync ruff check src tests` và `uv run --no-sync pytest -q`. Chạy lại kịch bản Chromium trên wheel mới trước khi phát hành.
-3. Dùng dữ liệu thử nghiệm. Trước khi nâng cấp thư mục thật, sao lưu toàn bộ khi đã dừng launcher. Chế độ tài khoản là mặc định. Dữ liệu cũ có `owner_id = NULL` chỉ mở bằng `--local`. Không gán dữ liệu cũ cho người đăng ký đầu tiên.
-4. Phạm vi được kiểm tra là CPU và nhóm dùng thử riêng. Nếu cần triển khai công khai, xem [kế hoạch](MASTERPLAN.md) và [đề xuất cách ly worker](DOCKER_WORKER_RFC.md) trước. Không bật mã Python tùy chỉnh hoặc bảo trì máy cho tài khoản web.
-
-## Việc ưu tiên trước khi mở Internet
-
-1. Tách tiến trình web khỏi quyền điều khiển Docker. Dùng dịch vụ worker riêng, cho phép đúng loại tác vụ, kiểm tra kết quả và đường dẫn trước khi máy chủ đọc. Thử với nhiều tài khoản trên máy staging. Cần môi trường cô lập mạnh nếu về sau cho phép mã tùy chỉnh.
-2. Giới hạn dung lượng và số tệp từng tài khoản, đặt chính sách lưu trữ, hỗ trợ dọn dữ liệu theo quyền sở hữu. Xác minh xóa dữ liệu không ảnh hưởng tài khoản khác, bản sao và lịch sử có tham chiếu. Kiểm tra khôi phục từ bản sao lưu ngoại tuyến.
-3. Xác minh email và bổ sung khôi phục mật khẩu bằng liên kết dùng một lần khi có nhà cung cấp thư. Chuẩn bị quy trình đóng tài khoản và xóa dữ liệu. Các bước này chưa có trong phiên bản hiện tại.
-4. Kiểm thử tải và theo dõi độ dài hàng đợi, dung lượng và lỗi worker. Giới hạn xác thực hiện nằm trong một tiến trình. Cấu hình giới hạn tại proxy nếu mở rộng. Chỉ chuyển sang dịch vụ công khai sau khi kiểm tra phân quyền, TLS, bảo mật worker và khôi phục dữ liệu trên hạ tầng đích.
-
-## Nội dung có thể gửi cho phiên tiếp theo
-
-> Tiếp tục dự án maithedung79/NeuroStudio-LAILA từ HEAD của nhánh `feat/38-codex-account-workspace`. Đọc `docs/HANDOFF.md`, `docs/DOCKER_CPU.md` và `docs/WEB_TEST_REPORT.md`. Kiểm tra trạng thái nhánh và CI mới nhất. Ưu tiên tách quyền Docker khỏi máy chủ web và hạn mức đĩa từng tài khoản. Giữ dữ liệu cũ, chạy lại kiểm thử, cập nhật bàn giao và commit trên nhánh. Không tự hợp nhất vào main.
+[Prompt hiện hành](NEXT_AGENT_PROMPT.md) · [Hướng dẫn lưu mốc tiếp theo](HUONG_DAN_TIEP_QUAN.md) · [Lịch sử bàn giao cũ](https://github.com/maithedung79/NeuroStudio-LAILA/blob/cbe0ed0/docs/HANDOFF.md)

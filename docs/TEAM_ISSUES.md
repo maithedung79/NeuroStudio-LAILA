@@ -2,7 +2,17 @@
 
 Nhánh tích hợp `feat/38-codex-account-workspace` của [PR #42](https://github.com/maithedung79/NeuroStudio-LAILA/pull/42). Nhánh `token` lưu mốc bàn giao. Từ `cbe0ed0` đã đối chiếu đủ 15 issue mở trên GitHub. Trạng thái mở khác với mức độ hoàn thành trên nhánh. Không đóng issue, không thay người phụ trách, không push nhánh cá nhân hoặc merge main.
 
-## Tiếp nhận sau mốc `7731c5c`
+## Kiểm tra lại ngày 14/12/2026
+
+Đã kiểm tra 15 issue mở, PR #40 và #42. [Bản kiểm tra CI tại `f3347bb`](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49323276214) đạt trên Ubuntu và Windows. Chạy lại 34 bài Python tập trung cho phần việc của nhóm, 42 bài Node và Vite. Chromium, Firefox và WebKit đã qua `auth_handoff.py`, `queue_journey.py`, `web_journey.py` và `account_lifecycle.py --production`. Xem [báo cáo](WEB_TEST_REPORT.md). Các bài cần Docker được chạy riêng trên Linux.
+
+| Issue | Điểm kiểm tra tích hợp |
+|---|---|
+| #38 | `api.py`, `storage.py`, `supervisor.py`, `tests/test_account_workspace.py`. Hai chủ sở hữu và kho NULL riêng. |
+| #39 | `SessionGate.tsx`, `AccountSettings.tsx`, `WorkspaceNav.tsx`. Giao diện hai ngôn ngữ, bàn phím, ba chiều rộng, đổi phiên và hết hạn. |
+| #41 | `project_routes.py`, `account_data.py`. Tìm kiếm, clone, xem và khôi phục lịch sử, 409 giữa hai cửa sổ, tải và nhập lại ZIP. |
+
+### Nhóm vận hành mở rộng
 
 Nhánh của PR #42 đã bao gồm #40. CI tại mốc bàn giao đạt. Đã đối chiếu 11 issue mở trước khi tạo các đầu việc #43–#46. Chạy lại 34 bài tập trung và 38 bài Node thành công. Các đầu việc bổ sung giữ nguyên phân công và các nhánh cá nhân.
 
