@@ -4,7 +4,14 @@ Xem [bàn giao các issue nhóm và prompt](TEAM_ISSUES.md) cho #3 và #24–#30
 
 **Tiếp tục ở nhánh [`feat/38-codex-account-workspace`](https://github.com/maithedung79/NeuroStudio-LAILA/tree/feat/38-codex-account-workspace).** Nhánh tích hợp dựa trên `d3691a6` của [PR #40](https://github.com/maithedung79/NeuroStudio-LAILA/pull/40), có cùng lịch sử với `main` tại `a4f4b05`. Mã của PR #40 đã có trong lịch sử nhánh. Không cần chép lại hoặc sửa nhánh của người khác.
 
-## Đọc trước khi tiếp tục
+## Đợt sau mốc `7731c5c`
+
+Tiếp tục trên cùng nhánh tích hợp của PR #42, không gộp main. Đã xác nhận 11 issue trước đó trên GitHub, chạy lại 34 bài tập trung và 38 bài Node. Đợt mở rộng có bốn issue #43–#46. Đọc trạng thái mới nhất tại đây trước các ghi chú cũ.
+
+- **#43** Đã thêm dịch vụ `neurostudio-broker`, giao thức truyền tệp có giới hạn, image CPU dùng tmpfs và `--worker-socket` cho tiến trình web. Chạy lại từ [hướng dẫn Docker](DOCKER_CPU.md). Đã chạy thật bảy tác vụ từ nhập CSV đến kiểm tra chéo và xuất ZIP trên Docker Linux VFS. Chế độ `--worker-image` cũ chỉ dùng nội bộ.
+- **#44, #45, #46** Hạn mức lưu trữ, vòng đời tài khoản và kiểm tra triển khai tiếp tục trên nhánh này. Không tự mở Internet hoặc gửi thư thật khi chưa có cấu hình vận hành.
+
+## Ghi chú bàn giao trước đây
 
 Lần này bắt đầu từ `9bb16f2`. Đã kiểm tra `origin/main` ở `a4f4b05` và PR #40 ở `d3691a6`. Cả hai đã có trong lịch sử nhánh. Không merge vào main, không phát hành lên Internet. Bản thử nghiệm dành cho nhóm tin cậy. Không có dữ liệu tài khoản thật trong repo.
 

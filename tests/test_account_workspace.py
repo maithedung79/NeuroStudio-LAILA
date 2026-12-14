@@ -254,9 +254,10 @@ def wait_for_job(client, submitted):
 
 
 def test_real_worker_import_train_evaluate_and_download(tmp_path):
-    image = os.environ.get("NEUROSTUDIO_TEST_WORKER_IMAGE")
+    broker = os.environ.get("NEUROSTUDIO_TEST_BROKER")
+    image = None if broker else os.environ.get("NEUROSTUDIO_TEST_WORKER_IMAGE")
     app = create_app(
-        tmp_path, accounts=True, engine_python=sys.executable, worker_image=image
+        tmp_path, accounts=True, engine_python=sys.executable, worker_image=image, worker_socket=broker
     )
     # Only the outer client runs the lifespan and the worker thread.
     with account(app, "alice") as a:
@@ -280,8 +281,9 @@ def test_real_worker_import_train_evaluate_and_download(tmp_path):
             a, a.post(API + "/datasets/import", files={"file": ("data.csv", csv)})
         )
         dataset = imported["result"]["dataset"]
-        if image:
+        if image or broker:
             assert a.get(API + "/system/status").json()["worker_mode"] == "docker-cpu"
+            assert a.get(API + "/system/status").json()["worker_service"] == bool(broker)
             assert a.post(API + "/explain").status_code == 422
             profiled = wait_for_job(
                 a, a.post(API + "/datasets/" + dataset["id"] + "/profile", json={})
@@ -298,6 +300,9 @@ def test_real_worker_import_train_evaluate_and_download(tmp_path):
         tested = wait_for_job(a, a.post(job + "/evaluate-test"))
         assert tested["parent_id"] == run["id"]
         assert a.get(job).json()["test_evaluation"]
+        if broker:
+            assert wait_for_job(a, a.post(job + "/inference", json={}))["result"][0]["label"]
+            assert wait_for_job(a, a.post(job + "/study", json={"folds": 2}))["result"]
         exported = wait_for_job(a, a.post(job + "/export"))
         path = exported["result"]["url"]
         assert_denied(b.get(path))

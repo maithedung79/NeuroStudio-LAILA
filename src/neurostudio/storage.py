@@ -287,6 +287,14 @@ class Workspace:
                 (state, time.time(), error, id, self.owner_id),
             )
 
+    def worker_progress(self, id, state):
+        with self.connect() as db:
+            db.execute(
+                "UPDATE jobs SET state=?,updated=? WHERE id=? AND owner_id IS ? "
+                "AND state IN ('PREPARING','RUNNING','EVALUATING')",
+                (state, time.time(), id, self.owner_id),
+            )
+
     def _dataset_key(self, id):
         # User uploads have UUIDs. The downloadable template uses a fixed public name.
         return f"cifar10:{self.owner_id}" if self.owner_id and id == "cifar10" else id

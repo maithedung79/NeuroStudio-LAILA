@@ -51,10 +51,13 @@ class RunInput(BaseModel):
     idempotency_key: str | None = Field(default=None, min_length=1, max_length=256)
 
 
-def create_app(root=None, engine_python=None, start_worker=True, *, accounts=False, trusted_origin=None, worker_image=None):
+def create_app(root=None, engine_python=None, start_worker=True, *, accounts=False, trusted_origin=None, worker_image=None, worker_socket=None):
     """The launcher enables accounts. Embedded local callers retain the v1 default."""
     resources_cache=ResourceCache()
-    store=Store(root or data_home());supervisor=Supervisor(store,engine_python,worker_image=worker_image)
+    if worker_socket is not None and not accounts:
+        raise ValueError("A worker socket requires account mode.")
+    store=Store(root or data_home())
+    supervisor=Supervisor(store,engine_python,worker_image=worker_image,worker_socket=worker_socket)
     token=secrets.token_urlsafe(32)
     @asynccontextmanager
     async def lifespan(app):
@@ -190,10 +193,10 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
             except metadata.PackageNotFoundError:pass
         engine_nlp = installed('transformers') and installed('peft')
         profile = read_json(store.root/'engine.json',{}).get('profile')
-        if supervisor.image:
+        if supervisor.isolated:
             engine_ready,engine_torch,engine_nlp,torch_version,profile = True,False,False,None,'tabular'
         return dict(version=__version__,progress=progress,torch_version=torch_version,engine_profile=profile,engine_ready=engine_ready,engine_torch=engine_torch,engine_nlp=engine_nlp,data_directory=None if accounts else str(store.root),engine_python=None if accounts else supervisor.engine_python,
-                    worker_mode="docker-cpu" if supervisor.image else "process",queue=store.queue_usage(),active_job=active,disk_free_gb=round(shutil.disk_usage(store.root).free/1024**3,2),setup={'state':'IDLE'} if accounts else read_json(store.root/'setup.json',{'state':'IDLE'}))
+                    worker_mode="docker-cpu" if supervisor.isolated else "process",worker_service=bool(supervisor.worker_socket),queue=store.queue_usage(),active_job=active,disk_free_gb=round(shutil.disk_usage(store.root).free/1024**3,2),setup={'state':'IDLE'} if accounts else read_json(store.root/'setup.json',{'state':'IDLE'}))
     @maintenance.post('/api/v1/system/offline-bundle')
     def offline_bundle(store: CurrentWorkspace, body:dict):
         profile=body.get('profile','tabular')

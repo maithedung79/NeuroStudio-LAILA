@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 from .util import atomic_json, read_json
+from .transport import CPU_TASKS
 
 
 def worker_image(reference):
@@ -28,18 +29,16 @@ def worker_image(reference):
 
 
 def validate_task(kind, spec):
-    if kind not in {
-        "train",
-        "evaluate",
-        "inference",
-        "study",
-        "export",
-        "import",
-        "clean",
-        "profile",
-        "preview",
-    }:
+    if kind not in CPU_TASKS:
         raise ValueError("DOCKER_CPU_ONLY: Chế độ Docker CPU chỉ hỗ trợ dữ liệu bảng.")
+    for project in [spec.get("project", {}), *spec.get("candidates", [])]:
+        training = project.get("training", {})
+        if project.get("backend", "sklearn") != "sklearn" or any(
+            training.get(key) for key in ("metric_code", "loss_code", "hf_model", "pretrained_path")
+        ):
+            raise ValueError("DOCKER_CPU_ONLY: Only built-in CPU models are supported.")
+    if spec.get("resume"):
+        raise ValueError("DOCKER_CPU_ONLY: Checkpoints require the local engine.")
     dataset = spec.get("dataset", {})
     if (
         dataset.get("kind") not in (None, "iris", "diabetes", "csv")

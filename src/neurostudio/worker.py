@@ -10,9 +10,10 @@ import traceback
 from neurostudio.util import atomic_json,read_json,file_hash
 
 
-def main():
-    p=argparse.ArgumentParser();p.add_argument('directory');args=p.parse_args()
-    out=Path(args.directory);task=read_json(out/'task.json');seq=0
+def main(directory=None, *, on_event=None):
+    if directory is None:
+        p=argparse.ArgumentParser();p.add_argument('directory');directory=p.parse_args().directory
+    out=Path(directory);task=read_json(out/'task.json');seq=0
     if (out/'events.jsonl').exists():
         for line in (out/'events.jsonl').read_text(encoding='utf-8').splitlines():
             try:seq=max(seq,json.loads(line)['seq'])
@@ -22,6 +23,7 @@ def main():
         seq+=1;event=dict(seq=seq,run_id=out.name,type=kind,time=time.time(),data=data)
         with open(out/'events.jsonl','a',encoding='utf-8') as f:f.write(json.dumps(event,ensure_ascii=False,allow_nan=False,default=str)+'\n');f.flush()
         if kind=='status':atomic_json(out/'status.json',data)
+        if on_event is not None:on_event(event)
     began=time.monotonic()
     def control():
         if (out/'cancel').exists():raise Cancelled('Người dùng đã hủy lần chạy.')

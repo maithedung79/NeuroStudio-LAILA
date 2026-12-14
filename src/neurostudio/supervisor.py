@@ -7,7 +7,7 @@ import subprocess
 import sys
 import threading
 import time
-from . import docker_worker
+from . import broker_client, docker_worker
 from .util import atomic_json,read_json
 
 TERMINAL={'COMPLETED','FAILED','CANCELLED','INTERRUPTED'}
@@ -31,24 +31,31 @@ def kill_tree(process):
 
 
 class Supervisor:
-    def __init__(self,store,engine_python=None,*,worker_image=None):
+    def __init__(self,store,engine_python=None,*,worker_image=None,worker_socket=None):
+        if worker_socket is not None and (worker_image is not None or not Path(worker_socket).is_absolute()):
+            raise ValueError("Provide an absolute worker socket path without --worker-image.")
+        self.worker_socket = worker_socket
         self.image = docker_worker.worker_image(worker_image) if worker_image is not None else None
         self.store=store;self.root=store.root;self.engine_python=engine_python or os.environ.get('NEUROSTUDIO_ENGINE_PYTHON',sys.executable)
         self.operation_lock=threading.RLock()
         self._turns = {}
         self._last_owner = object()
         self.halt=threading.Event();self.process=None;self.active=None;self.thread=None
+    @property
+    def isolated(self):
+        return bool(self.image or self.worker_socket)
+
     def start(self):
         # Workspace lock in launcher prevents multiple owners. A previous supervisor owns no surviving processes:
         # recovery records include PID + creation time to avoid PID-reuse kills.
         import psutil
-        recovered = docker_worker.recover(self.root)
+        recovered = set() if self.worker_socket else docker_worker.recover(self.root)
         for job in self.store.pending_jobs():
             workspace=self.store.for_owner(job['owner_id'])
             if job['state']=='QUEUED' and not (self.directory(job['id'])/'ready').exists():
                 workspace.state(job['id'],'FAILED','Job staging bị gián đoạn. Hãy tạo lần chạy mới.');continue
             if job['state'] not in TERMINAL|{'QUEUED'}:
-                if job['id'] in recovered:
+                if self.worker_socket or job['id'] in recovered:
                     workspace.state(job['id'], 'INTERRUPTED', 'Docker worker bị gián đoạn.')
                     continue
                 info=read_json(self.directory(job['id'])/'process.json',{})
@@ -73,7 +80,7 @@ class Supervisor:
 
     def submit(self,workspace,kind,spec,project_id=None,parent=None,key=None):
         from .storage import Conflict
-        if self.image:
+        if self.isolated:
             docker_worker.validate_task(kind, spec)
         if kind in {'export', 'task_export', 'exploration_export'}:
             workspace.job(parent)
@@ -84,8 +91,10 @@ class Supervisor:
             out=self.directory(job['id']);out.mkdir(parents=True,exist_ok=True)
             if job['state']!='QUEUED' or (out/'ready').exists():return job
             task=dict(spec,kind=kind,run_id=job['id'],project_id=project_id,parent_run=parent)
-            if self.image:
+            if self.isolated:
                 task['docker_required'] = True
+            if self.worker_socket:
+                task['broker_required'] = True
             try:atomic_json(out/'task.json',task)
             except OSError as e:
                 workspace.state(job['id'],'FAILED','Không thể ghi task: '+str(e));raise
@@ -98,7 +107,7 @@ class Supervisor:
             job=workspace.job(id)
             if job['state'] in TERMINAL:return job
         flag='stop' if stop else 'cancel';(self.directory(id)/flag).touch()
-        workspace.state(id,'STOP_REQUESTED' if stop else 'CANCEL_REQUESTED')
+        workspace.worker_progress(id,'STOP_REQUESTED' if stop else 'CANCEL_REQUESTED')
         return workspace.job(id)
     def claim_next(self):
         # Retain waiting owners' order. New arrivals join before the previous
@@ -132,6 +141,23 @@ class Supervisor:
             marker = self.root / ('docker-' + job['id'])
             try:
                 self.check_export_space(job['kind'], job['parent_id'])
+                if self.worker_socket:
+                    try:
+                        state, message = broker_client.execute(self.worker_socket, workspace, job, self.halt)
+                    except Exception:
+                        if self.halt.is_set():
+                            state, message = "INTERRUPTED", "WORKER_STOPPED"
+                        elif workspace.job(job['id'])['state'] == "CANCEL_REQUESTED":
+                            state, message = "CANCELLED", None
+                        else:
+                            import logging
+                            logging.getLogger(__name__).exception("CPU broker job failed")
+                            state, message = "FAILED", "WORKER_UNAVAILABLE: Không thể nhận kết quả từ dịch vụ CPU."
+                    workspace.state(job['id'], state, message)
+                    atomic_json(out / 'status.json', {'state': state, 'message': message})
+                    continue
+                if read_json(out/'task.json', {}).get('broker_required'):
+                    raise ValueError('Tác vụ cần dịch vụ CPU. Sử dụng --worker-socket.')
                 if self.image:
                     command = docker_worker.command(self.image, workspace, job)
                     marker.touch()
@@ -149,7 +175,7 @@ class Supervisor:
                     while self.process.poll() is None:
                         state=read_json(out/'status.json',{}).get('state','PREPARING')
                         current=workspace.job(job['id'])['state']
-                        if current not in {'CANCEL_REQUESTED','STOP_REQUESTED'} and state not in TERMINAL:workspace.state(job['id'],state)
+                        if current not in {'CANCEL_REQUESTED','STOP_REQUESTED'} and state not in TERMINAL:workspace.worker_progress(job['id'],state)
                         if self.halt.is_set() or (out/'cancel').exists() or time.monotonic()-began>timeout:
                             if cancel_started is None:cancel_started=time.monotonic()
                             if time.monotonic()-cancel_started>3:kill_tree(self.process);break

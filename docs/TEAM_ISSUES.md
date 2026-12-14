@@ -2,6 +2,17 @@
 
 Nhánh tích hợp `feat/38-codex-account-workspace`. Mốc bắt đầu đợt này là `e5350d3`. Đã đối chiếu 11 issue mở trên GitHub. Trạng thái mở khác với mức độ hoàn thành trên nhánh. Không đóng issue, không thay người phụ trách, không push nhánh cá nhân hoặc merge main.
 
+## Tiếp nhận sau mốc `7731c5c`
+
+Nhánh của PR #42 đã bao gồm #40. CI tại mốc bàn giao đạt. Đã đối chiếu 11 issue mở trước khi tạo các đầu việc #43–#46. Chạy lại 34 bài tập trung và 38 bài Node thành công. Các đầu việc bổ sung giữ nguyên phân công và các nhánh cá nhân.
+
+| Issue | Hạng mục | Điểm kiểm tra |
+|---|---|---|
+| #43 | Tách dịch vụ Docker | `broker.py`, `broker_client.py`, `isolated.py`, `transport.py`, `tests/test_worker_broker.py`, [tài liệu](DOCKER_CPU.md) |
+| #44 | Dung lượng và dọn dữ liệu | Tiếp tục từ `storage.py` và `account_data.py` |
+| #45 | Email, mật khẩu, đóng tài khoản | Tiếp tục từ `auth/` |
+| #46 | Cài đặt và kiểm thử | Bổ sung vào [báo cáo](WEB_TEST_REPORT.md) |
+
 ## Đối chiếu từng người
 
 | Issue | Người phụ trách trên GitHub | Phần có trên nhánh tích hợp | Commit bổ sung |

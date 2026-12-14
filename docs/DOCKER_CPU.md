@@ -1,5 +1,31 @@
 # Worker Docker cho dữ liệu bảng
 
+## Dịch vụ CPU riêng · #43
+
+Ở chế độ `--worker-socket`, máy chủ web chỉ có quyền mở Unix socket của Neuro Studio. Chạy `neurostudio-broker` bằng tài khoản Linux riêng có quyền điều khiển Docker. Tài khoản web không được thuộc nhóm Docker, không được cấp Docker socket hay API Docker TCP. Không chạy dịch vụ này bằng root. Không chia sẻ ổ dữ liệu, cấu hình SMTP, khóa phiên hay studio.db với broker. Chỉ dùng một web server và một broker cho mỗi hàng đợi.
+
+1. Cài cùng phiên bản wheel cho hai dịch vụ. Trên máy chạy broker, dựng image từ cùng mã nguồn bằng `bash packaging/worker/build.sh`. Tạo thư mục socket do tài khoản broker sở hữu, nhóm chung chỉ chứa dịch vụ web và broker, quyền `2750`. Broker tạo socket với quyền `0660`. Dùng thư mục riêng cho dữ liệu web.
+2. Khởi động hai tiến trình độc lập. Thay đường dẫn bằng vị trí cài đặt và thư mục dữ liệu thực tế.
+
+```bash
+neurostudio-broker --socket /run/laila/worker.sock --image neurostudio-worker:cpu
+```
+
+```bash
+neurostudio --no-browser --data-dir /srv/laila/data --worker-socket /run/laila/worker.sock
+```
+
+3. Với proxy HTTPS, đặt thêm `--trusted-origin https://studio.example.org` ở tiến trình web, giữ cổng nội bộ riêng. Kiểm tra `worker_service=true` và `worker_mode=docker-cpu` trong trạng thái hệ thống sau đăng nhập. Khi thay đổi image phải khởi động lại broker vì ID được cố định từ lúc khởi động.
+4. Chạy lại bằng `NEUROSTUDIO_TEST_BROKER=/run/laila/worker.sock uv run --no-sync pytest -q tests/test_worker_broker.py tests/test_account_workspace.py` với dịch vụ thử nghiệm. Biến tương tự được hỗ trợ trong `tests/browser/web_journey.py`.
+
+### Hợp đồng dịch vụ
+
+- Máy chủ vẫn giữ SQLite, lịch sử, trạng thái hủy và SSE. Chỉ tác vụ CPU được phép mới được gửi. Dịch vụ truyền dữ liệu và kết quả qua stdin/stdout, không nhận tên image, lệnh, thư mục gắn ngoài hay tham số Docker từ web. Container không gắn bất kỳ thư mục host nào. Mỗi tác vụ dùng lại đúng ID lượt chạy, tạo mã dự án từ cấu hình đã kiểm tra trong image và chỉ đọc các tệp được phép.
+- Container chạy bằng UID/GID 65532, tắt mạng, 2 CPU, 2 GiB RAM, 128 PID, root chỉ đọc. Thư mục làm việc trong RAM giới hạn 768 MiB và 2.048 inode. Mỗi tệp tối đa 256 MiB, tổng mỗi chiều 480 MiB. Mỗi tệp JSON tối đa 16 MiB. Tác vụ tối đa một giờ. Tắt mã Python, GPU, tải mô hình và bảo trì trong chế độ này.
+- Chỉ xuất bản kết quả sau khi nhận đủ tệp, kiểm tra tên, kích thước, trạng thái thoát, định dạng, quyền sở hữu và mã băm dữ liệu CSV. Web không nạp pipeline joblib. Broker giám sát thời gian, kiểm tra nguyên nhân thoát và thu hồi container theo nhãn riêng kể cả sau khởi động lại. Không chuyển sang chạy trực tiếp khi mất dịch vụ. Khi một tác vụ lỗi, kiểm tra tình trạng dịch vụ rồi gửi tác vụ mới. Broker không tự chạy lại thao tác của người dùng.
+
+## Chế độ tương thích cho nhóm tin cậy
+
 Chế độ thử nghiệm cho nhóm tin cậy trên Linux. Máy chủ web quản lý phiên, quyền sở hữu, SQLite và hàng đợi. Mỗi tác vụ chạy trong một container mới. Dùng thư mục dữ liệu riêng để tránh trộn các lượt chạy của hai chế độ. Giữ proxy riêng và giới hạn người truy cập.
 
 ## Dựng và khởi động

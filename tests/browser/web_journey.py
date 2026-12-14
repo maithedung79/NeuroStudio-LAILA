@@ -58,6 +58,8 @@ def studio(python: str, root: Path, port: int, *, local=False, ttl=86400):
     ]
     if local:
         command.append("--local")
+    elif broker := os.environ.get("NEUROSTUDIO_TEST_BROKER"):
+        command.extend(["--worker-socket", broker])
     elif image := os.environ.get("NEUROSTUDIO_TEST_WORKER_IMAGE"):
         command.extend(["--worker-image", image])
     with (root.parent / "server.log").open("ab") as log:

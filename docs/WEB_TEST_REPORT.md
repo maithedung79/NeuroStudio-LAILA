@@ -1,5 +1,17 @@
 # Kết quả kiểm thử web · 14/12/2026
 
+## Dịch vụ riêng sau mốc 7731c5c
+
+Kiểm tra trên Linux với Docker 29.9.2, trình điều khiển VFS, Debian Python 3.12 và image dựng lại bằng `bash packaging/worker/build.sh`. Chạy broker như [hướng dẫn](DOCKER_CPU.md), sau đó chạy các lệnh dưới đây.
+
+```bash
+NEUROSTUDIO_TEST_WORKER_IMAGE=neurostudio-worker:cpu NEUROSTUDIO_TEST_BROKER=/run/laila/worker.sock uv run --no-sync pytest -q
+```
+
+Đạt 143 bài, không bỏ qua bài nào, 110,59 giây. Có một cảnh báo Starlette/AnyIO. Lượt kiểm tra chức năng riêng qua socket chạy xong nhập CSV, phân tích dữ liệu, huấn luyện Iris, đánh giá holdout, dự đoán, kiểm tra chéo và xuất ZIP. Mỗi lượt mất khoảng 4–12 giây trên máy thử này. Có kiểm tra mất kết nối, hủy, từ chối chuyển sang chạy trực tiếp và xác nhận tài khoản thứ hai không tải được ZIP.
+
+## Kết quả các đợt trước
+
 Kết quả mới hơn cho #3 và #24–#30 nằm ở [bàn giao nhóm](TEAM_ISSUES.md#kết-quả-tích-hợp). Bảng bên dưới ghi lại lần kiểm tra trước đó.
 
 Kiểm tra trên Linux x86-64, Python 3.12.14, Node.js 24.22.3, Playwright 1.62.0 và Chromium 156.0.8078.79. Backend ở `016ae97`, giao diện ở `fed75cf`. Kịch bản Chromium toàn bộ với Docker chạy ở `016ae97`. Sau đó đã chỉnh bố cục Quản lý tác vụ và kiểm tra riêng trên wheel mới. Các bài thử dùng tài khoản và dữ liệu giả. Máy kiểm thử dùng Docker Engine 29.9.2, Nginx 1.26.3 và chứng chỉ HTTPS tự ký chỉ trên loopback. Chưa thử GPU, Windows hay máy chủ Internet.
