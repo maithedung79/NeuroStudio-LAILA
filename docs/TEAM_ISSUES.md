@@ -75,8 +75,8 @@ uv run --no-sync pytest -q tests/test_auth_routes.py tests/test_owner_guard.py t
 
 1. Fetch origin, xác định HEAD và so sánh với main. Chạy kiểm thử tập trung ở trên. Xem diff từ `e5350d3` để phân biệt phần có sẵn và phần bổ sung.
 2. Khi có PR của nhóm, đối chiếu từng tiêu chí với bảng trên và giữ ghi nhận tác giả. Không áp dụng lại nguyên nhánh nếu đã có cùng thay đổi. Chủ repo quyết định việc gộp hoặc đóng issue.
-3. Khi các tiêu chí đã đủ, tiếp tục ưu tiên tách Docker khỏi web, hạn mức đĩa, xác minh email và khôi phục mật khẩu theo [kế hoạch bàn giao](HANDOFF.md#việc-ưu-tiên-trước-khi-mở-internet).
+3. Đối chiếu các mốc #43–#46 ở đầu tài liệu và ưu tiên việc còn thiếu trong [bàn giao hiện tại](HANDOFF.md). Các mục lịch sử ghi tình trạng tại thời điểm của từng commit.
 
 ## Prompt tiếp tục
 
-> Tiếp quản repo maithedung79/NeuroStudio-LAILA, nhánh feat/38-codex-account-workspace. Đọc docs/TEAM_ISSUES.md và docs/HANDOFF.md, fetch và kiểm tra git status trước khi sửa. Đối chiếu từng tiêu chí #3, #24–#30 với HEAD và các PR mới. Giữ phần đã tích hợp, bổ sung phần thiếu, kiểm tra lại #38, #39, #41. Không sửa nhánh cá nhân, không đóng issue hay merge main. Chạy test, cập nhật hai tài liệu bàn giao và commit, push lên đúng nhánh tích hợp.
+Mở [NEXT_AGENT_PROMPT.md](NEXT_AGENT_PROMPT.md) và sao chép khối văn bản. Prompt yêu cầu lấy đầu nhánh mới nhất trước khi sửa.
