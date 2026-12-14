@@ -4,7 +4,16 @@
 
 **Tiếp tục ở nhánh [`feat/38-codex-account-workspace`](https://github.com/maithedung79/NeuroStudio-LAILA/tree/feat/38-codex-account-workspace).** Nhánh tích hợp dựa trên `d3691a6` của [PR #40](https://github.com/maithedung79/NeuroStudio-LAILA/pull/40), có cùng lịch sử với `main` tại `a4f4b05`. Mã của PR #40 đã có trong lịch sử nhánh. Không cần chép lại hoặc sửa nhánh của người khác.
 
-## Đợt sau mốc `7731c5c`
+## Mốc tiếp nối từ `cbe0ed0` · PR #42
+
+[Nhánh `token`](https://github.com/maithedung79/NeuroStudio-LAILA/tree/token) giữ bản bàn giao theo yêu cầu chủ dự án. Đọc ghi chú ở đó khi đổi phiên. Phát triển trên đầu nhánh tích hợp mới nhất của [PR #42](https://github.com/maithedung79/NeuroStudio-LAILA/pull/42), kiểm tra lại cả hai SHA trước khi làm. Chỉ cập nhật `token` bằng fast-forward từ các mốc đã lưu nếu nhánh chưa phân kỳ.
+
+- Đã rà đủ 15 issue mở, gồm phần của các thành viên khác. Mã #3, #24–#30, #38, #39, #41, #43–#45 đã có trên nhánh. Đầu đợt kiểm tra lại đạt 158 bài Python với Docker và broker thật, 42 bài Node và build Vite. Xem [bảng đối chiếu](TEAM_ISSUES.md).
+- **#43 và #46** đã có chế độ web `--production`, hai probe, broker kiểm tra image, từ chối tác vụ mới khi mất dịch vụ và giữ hàng chờ. Xem [mẫu triển khai](PRODUCTION.md), kiểm thử `tests/test_production.py` và `tests/browser/account_lifecycle.py --production`. Web cài từ wheel cơ sở không có thư viện engine, không thấy CLI hay socket Docker. Đã kiểm tra Nginx, SMTP STARTTLS cục bộ, đóng tài khoản và huấn luyện Iris bằng Docker.
+- **Giới hạn máy thử** Docker dùng cgroup v2 với driver `none`. Trong container đo được 4 CPU, 16 GiB RAM và PID `max`. Cờ `--require-limits` đã chặn broker trên máy này. Chỉ dùng chế độ thử trên dữ liệu giả. Chưa khởi chạy systemd trên máy chủ, chưa có tên miền hoặc hộp thư thật được xác nhận.
+- **Bước đang làm** kiểm tra bản nâng cấp từ main, tải đồng thời, sự cố broker và sao lưu ngoại tuyến. Cập nhật ghi chú, ảnh và kết quả cuối sau khi chạy xong.
+
+## Đợt sau mốc `7731c5c` (lịch sử)
 
 Tiếp tục trên cùng nhánh tích hợp của PR #42, không gộp main. Đã xác nhận 11 issue trước đó trên GitHub, chạy lại 34 bài tập trung và 38 bài Node. Đợt mở rộng có bốn issue #43–#46. Đọc trạng thái mới nhất tại đây trước các ghi chú cũ.
 

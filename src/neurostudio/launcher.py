@@ -15,6 +15,11 @@ def main():
     )
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument(
+        "--production",
+        action="store_true",
+        help="Linux HTTPS service with verified email and an independent CPU broker",
+    )
     parser.add_argument("--data-dir", type=Path)
     parser.add_argument(
         "--local",
@@ -29,9 +34,14 @@ def main():
     )
     worker = parser.add_mutually_exclusive_group()
     worker.add_argument(
-        "--worker-image", help="Local Docker image for isolated tabular CPU workers on Linux"
+        "--worker-image",
+        help="Local Docker image for isolated tabular CPU workers on Linux",
     )
-    worker.add_argument("--worker-socket", type=Path, help="Unix socket of the separate Linux CPU broker")
+    worker.add_argument(
+        "--worker-socket",
+        type=Path,
+        help="Unix socket of the separate Linux CPU broker",
+    )
     args = parser.parse_args()
     if args.worker_socket is not None and (args.local or os.name == "nt"):
         parser.error("--worker-socket requires account mode on Linux")
@@ -41,8 +51,17 @@ def main():
         parser.error("--local only supports loopback without --trusted-origin")
     if args.host != "127.0.0.1" and not args.trusted_origin:
         parser.error("A private HTTPS --trusted-origin is required with --host 0.0.0.0")
+    if args.production and (
+        args.local
+        or args.host != "127.0.0.1"
+        or not args.worker_socket
+        or not args.trusted_origin
+    ):
+        parser.error(
+            "--production requires loopback, --trusted-origin and --worker-socket"
+        )
     root = (args.data_dir or data_home()).resolve()
-    root.mkdir(parents=True, exist_ok=True)
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
     lock = open(root / "workspace.lock", "a+b")
     try:
         if os.name == "nt":
@@ -73,6 +92,7 @@ def main():
             root,
             os.environ.get("NEUROSTUDIO_ENGINE_PYTHON") or engine,
             accounts=not args.local,
+            production=args.production,
             worker_image=args.worker_image,
             worker_socket=args.worker_socket,
             trusted_origin=args.trusted_origin,
@@ -110,7 +130,13 @@ def main():
         threading.Thread(target=open_when_ready, daemon=True).start()
     try:
         uvicorn.Server(
-            uvicorn.Config(app, host=args.host, port=port, log_level="info")
+            uvicorn.Config(
+                app,
+                host=args.host,
+                port=port,
+                log_level="info",
+                access_log=not args.production,
+            )
         ).run(sockets=[sock])
     except KeyboardInterrupt:
         print(

@@ -38,17 +38,9 @@ def docker(*args, timeout=15):
     ).strip()
 
 
-def create_args(image: str, label: str, kind: str, identifier: str):
-    if kind not in wire.CPU_TASKS or not wire.valid_id(identifier):
-        raise ValueError("Unsupported worker request")
+def container_options():
     return [
-        "create",
         "--pull=never",
-        "--interactive",
-        "--label",
-        label,
-        "--label",
-        "io.laila.run=" + identifier,
         "--network=none",
         "--read-only",
         "--cap-drop=ALL",
@@ -63,6 +55,75 @@ def create_args(image: str, label: str, kind: str, identifier: str):
         "--user=65532:65532",
         "--env=NEUROSTUDIO_ISOLATED=1",
         "--entrypoint=python",
+    ]
+
+
+def verify_limits(image: str):
+    """Run an empty probe with the same resource options as a real job."""
+    try:
+        result = docker(
+            "run",
+            "--rm",
+            *container_options(),
+            image,
+            "-I",
+            "-m",
+            "neurostudio.worker_limits",
+            timeout=90,
+        )
+    except (OSError, subprocess.SubprocessError):
+        result = ""
+    if result != "limits-ok":
+        raise ValueError(
+            "Cannot verify CPU, memory, swap and PID limits. Check Docker cgroup v2 "
+            "delegation and rebuild the worker image before starting the service."
+        )
+
+
+class ImageHealth:
+    """Coalesce dashboard polls into at most one daemon check every five seconds."""
+
+    def __init__(self, image):
+        self.image = image
+        self.lock = threading.Lock()
+        self.expires = 0.0
+        self.ready = False
+
+    def available(self):
+        with self.lock:
+            if time.monotonic() >= self.expires:
+                try:
+                    self.ready = (
+                        docker(
+                            "image",
+                            "inspect",
+                            "--format={{.Id}}",
+                            "--",
+                            self.image,
+                            timeout=0.7,
+                        )
+                        == self.image
+                    )
+                except (OSError, subprocess.SubprocessError):
+                    self.ready = False
+                self.expires = time.monotonic() + 5
+            return self.ready
+
+
+def create_args(
+    image: str, label: str, kind: str, identifier: str, *, require_limits=False
+):
+    if kind not in wire.CPU_TASKS or not wire.valid_id(identifier):
+        raise ValueError("Unsupported worker request")
+    return [
+        "create",
+        "--interactive",
+        "--label",
+        label,
+        "--label",
+        "io.laila.run=" + identifier,
+        *container_options(),
+        *(["--env=NEUROSTUDIO_REQUIRE_LIMITS=1"] if require_limits else []),
         image,
         "-I",
         "-m",
@@ -129,7 +190,13 @@ def run_job(server, connection, header):
     kind, identifier, timeout = header["kind"], header["id"], header["timeout"]
     if type(timeout) is not int or not 1 <= timeout <= wire.TIME_LIMIT:
         raise ValueError("Invalid timeout")
-    args = create_args(server.image, server.label, kind, identifier)
+    args = create_args(
+        server.image,
+        server.label,
+        kind,
+        identifier,
+        require_limits=server.require_limits,
+    )
     try:
         actual = docker(*args, timeout=45)
         if not CONTAINER_ID.fullmatch(actual):
@@ -155,7 +222,12 @@ class Handler(socketserver.BaseRequestHandler):
                 connection.makefile("wb") as writer,
             ):
                 header = wire.receive(reader, 1024)
-                if header.get("v") != 1 or self.server.unavailable.is_set():
+                if (
+                    header.get("v") != 1
+                    or self.server.stopping.is_set()
+                    or self.server.unavailable.is_set()
+                    or not self.server.health.available()
+                ):
                     wire.send(writer, {"error": "UNAVAILABLE"})
                     return
                 if header.get("op") == "ping":
@@ -187,7 +259,7 @@ class Handler(socketserver.BaseRequestHandler):
             LOG.warning("Worker request ended (%s)", type(exc).__name__)
 
 
-def serve(path: Path, image: str):
+def serve(path: Path, image: str, *, require_limits=False):
     import fcntl
 
     class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -208,6 +280,8 @@ def serve(path: Path, image: str):
     with path.with_suffix(".lock").open("a+b") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         reconcile(label)
+        if require_limits:
+            verify_limits(image)
         if path.exists():
             if not stat.S_ISSOCK(path.stat().st_mode):
                 raise ValueError("Refusing to replace a non-socket file")
@@ -223,6 +297,8 @@ def serve(path: Path, image: str):
             server.slot = threading.BoundedSemaphore(1)
             server.label = label
             server.image = image
+            server.health = ImageHealth(image)
+            server.require_limits = require_limits
             for sig in (signal.SIGTERM, signal.SIGINT):
                 signal.signal(sig, lambda *_: server.stopping.set())
             LOG.info("CPU broker ready on %s", path)
@@ -248,12 +324,17 @@ def main():
     parser.add_argument(
         "--image", required=True, help="Local CPU image controlled by the operator"
     )
+    parser.add_argument(
+        "--require-limits",
+        action="store_true",
+        help="Require effective cgroup v2 limits at startup and for every job",
+    )
     args = parser.parse_args()
     if sys.platform != "linux":
         parser.error("The broker requires Linux")
     logging.basicConfig(level=logging.INFO)
     try:
-        serve(args.socket, worker_image(args.image))
+        serve(args.socket, worker_image(args.image), require_limits=args.require_limits)
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         parser.error(str(exc))
 

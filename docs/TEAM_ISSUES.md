@@ -1,6 +1,6 @@
 # Bàn giao công việc nhóm LAILA · 14/12/2026
 
-Nhánh tích hợp `feat/38-codex-account-workspace`. Mốc bắt đầu đợt này là `e5350d3`. Đã đối chiếu 11 issue mở trên GitHub. Trạng thái mở khác với mức độ hoàn thành trên nhánh. Không đóng issue, không thay người phụ trách, không push nhánh cá nhân hoặc merge main.
+Nhánh tích hợp `feat/38-codex-account-workspace` của [PR #42](https://github.com/maithedung79/NeuroStudio-LAILA/pull/42). Nhánh `token` lưu mốc bàn giao. Từ `cbe0ed0` đã đối chiếu đủ 15 issue mở trên GitHub. Trạng thái mở khác với mức độ hoàn thành trên nhánh. Không đóng issue, không thay người phụ trách, không push nhánh cá nhân hoặc merge main.
 
 ## Tiếp nhận sau mốc `7731c5c`
 
@@ -11,7 +11,7 @@ Nhánh của PR #42 đã bao gồm #40. CI tại mốc bàn giao đạt. Đã đ
 | #43 | Tách dịch vụ Docker | `broker.py`, `broker_client.py`, `isolated.py`, `transport.py`, `tests/test_worker_broker.py`, [tài liệu](DOCKER_CPU.md) |
 | #44 | Dung lượng và dọn dữ liệu | Đã có `quota.py`, `personal_data.py`, `StoragePanel.tsx`, 7 bài trong `tests/test_account_storage.py`. Dọn cần xác nhận đúng danh sách và không có tác vụ đang chạy. |
 | #45 | Email, mật khẩu, đóng tài khoản | API và các kiểm thử SQLite ở `auth/lifecycle.py`, `auth/email_actions.py`, `auth/mailer.py` và `tests/test_account_lifecycle.py`. Đã nối giao diện trong `EmailFlow.tsx`, `SessionGate.tsx`, `SessionControls.tsx` và kiểm tra bằng `tests/browser/account_lifecycle.py` qua HTTPS. |
-| #46 | Cài đặt và kiểm thử | Bổ sung vào [báo cáo](WEB_TEST_REPORT.md) |
+| #46 | Cài đặt và kiểm thử | [Cấu hình triển khai](PRODUCTION.md), `operations.py`, `worker_limits.py`, `tests/test_production.py`, [báo cáo](WEB_TEST_REPORT.md) |
 
 ## Đối chiếu từng người
 

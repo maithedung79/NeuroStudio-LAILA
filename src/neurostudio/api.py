@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, ValidationError
-from . import account_data, personal_data, project_routes, quota
+from . import account_data, operations, personal_data, project_routes, quota
 from .body_limit import BodyLimit
 from .auth.bootstrap import configure_accounts
 from .auth.contracts import AuthError
@@ -52,13 +52,24 @@ class RunInput(BaseModel):
     idempotency_key: str | None = Field(default=None, min_length=1, max_length=256)
 
 
-def create_app(root=None, engine_python=None, start_worker=True, *, accounts=False, trusted_origin=None, worker_image=None, worker_socket=None):
+def create_app(
+    root=None, engine_python=None, start_worker=True, *, accounts=False, trusted_origin=None,
+    worker_image=None, worker_socket=None, production=False,
+):
     """The launcher enables accounts. Embedded local callers retain the v1 default."""
     resources_cache=ResourceCache()
     if worker_socket is not None and not accounts:
         raise ValueError("A worker socket requires account mode.")
-    store=Store(root or data_home())
-    supervisor=Supervisor(store,engine_python,worker_image=worker_image,worker_socket=worker_socket)
+    root = root or data_home()
+    mailer = None
+    if production:
+        mailer = operations.deployment_mailer(
+            accounts=accounts, start_worker=start_worker, worker_image=worker_image,
+            worker_socket=worker_socket, trusted_origin=trusted_origin, root=root,
+        )
+    store=Store(root)
+    supervisor=Supervisor(store,engine_python,worker_image=worker_image,worker_socket=worker_socket,
+                          require_service=production)
     token=secrets.token_urlsafe(32)
     @asynccontextmanager
     async def lifespan(app):
@@ -73,9 +84,11 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
         from .setup import stop_setup
         stop_setup(store.root)
         if start_worker:supervisor.close()
-    app=FastAPI(title='Neuro Studio',version=__version__,lifespan=lifespan)
+    app=FastAPI(title='Neuro Studio',version=__version__,lifespan=lifespan,
+                openapi_url=None if production else "/openapi.json")
+    app.include_router(operations.router)
     app.state.store=store;app.state.supervisor=supervisor;app.state.token=token
-    configure_accounts(app, accounts, trusted_origin)
+    configure_accounts(app, accounts, trusted_origin, mailer=mailer)
     workspace = APIRouter(dependencies=[Depends(current_workspace)])
     workspace.include_router(project_routes.router)
     if accounts:
@@ -135,6 +148,12 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
         response.headers['X-Content-Type-Options']='nosniff';response.headers['Referrer-Policy']='no-referrer';response.headers['X-Frame-Options']='DENY'
         response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'"
         return response
+    @app.exception_handler(operations.WorkerUnavailable)
+    async def unavailable(request, error):
+        return JSONResponse(
+            {"code": "WORKER_UNAVAILABLE", "detail": "Dịch vụ huấn luyện tạm dừng. Hãy thử lại sau."},
+            status_code=503, headers={"Retry-After": "10"},
+        )
     @app.exception_handler(quota.StorageFull)
     async def storage_full(request, error):
         return JSONResponse({
@@ -167,7 +186,6 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
 
     @workspace.get('/api/v1/system/status')
     def system_status(store: CurrentWorkspace):
-        import importlib.util
         progress=None
         active=supervisor.active
         if active and app.state.ownership.get_owner_id("run", active) != store.owner_id:
@@ -180,6 +198,15 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
                         event=json.loads(line)
                         if event['type']=='download':progress=event['data'];break
                     except ValueError:pass
+        if supervisor.isolated:
+            return dict(
+                version=__version__, progress=progress, torch_version=None,
+                engine_profile="tabular", engine_ready=supervisor.worker_available(),
+                engine_torch=False, engine_nlp=False, data_directory=None, engine_python=None,
+                worker_mode="docker-cpu", worker_service=bool(supervisor.worker_socket),
+                queue=store.queue_usage(), active_job=active,
+                disk_free_gb=round(shutil.disk_usage(store.root).free/1024**3, 2), setup={"state": "IDLE"},
+            )
         import importlib.util
         executable=Path(supervisor.engine_python)
         site=executable.parent.parent/('Lib/site-packages' if os.name=='nt' else 'lib/python3.12/site-packages')
@@ -203,10 +230,8 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
             except metadata.PackageNotFoundError:pass
         engine_nlp = installed('transformers') and installed('peft')
         profile = read_json(store.root/'engine.json',{}).get('profile')
-        if supervisor.isolated:
-            engine_ready,engine_torch,engine_nlp,torch_version,profile = True,False,False,None,'tabular'
         return dict(version=__version__,progress=progress,torch_version=torch_version,engine_profile=profile,engine_ready=engine_ready,engine_torch=engine_torch,engine_nlp=engine_nlp,data_directory=None if accounts else str(store.root),engine_python=None if accounts else supervisor.engine_python,
-                    worker_mode="docker-cpu" if supervisor.isolated else "process",worker_service=bool(supervisor.worker_socket),queue=store.queue_usage(),active_job=active,disk_free_gb=round(shutil.disk_usage(store.root).free/1024**3,2),setup={'state':'IDLE'} if accounts else read_json(store.root/'setup.json',{'state':'IDLE'}))
+                    worker_mode="process",worker_service=False,queue=store.queue_usage(),active_job=active,disk_free_gb=round(shutil.disk_usage(store.root).free/1024**3,2),setup={'state':'IDLE'} if accounts else read_json(store.root/'setup.json',{'state':'IDLE'}))
     @maintenance.post('/api/v1/system/offline-bundle')
     def offline_bundle(store: CurrentWorkspace, body:dict):
         profile=body.get('profile','tabular')
@@ -216,9 +241,11 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
     @workspace.get('/api/v1/system/resources')
     def resources():
         from .hardware import system_resources
-        return resources_cache.get(system_resources)
+        return resources_cache.get(lambda: system_resources(include_gpu=not supervisor.isolated))
     @workspace.get('/api/v1/system/hardware')
     def hardware():
+        if supervisor.isolated:
+            return dict(gpus=[],recommended_profile="cpu",error=None)
         from .hardware import hardware_inventory
         return hardware_inventory()
     @maintenance.post('/api/v1/system/doctor')

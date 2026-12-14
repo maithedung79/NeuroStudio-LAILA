@@ -88,6 +88,11 @@ def execute(root: Path, reader, writer, kind: str, run_id: str):
 
 
 def main():
+    if os.environ.get("NEUROSTUDIO_REQUIRE_LIMITS") == "1":
+        from .worker_limits import enforced
+
+        if not enforced():
+            raise SystemExit(1)
     # Reserve the original stdout for framed results. ML libraries may print.
     kind, identifier = sys.argv[1:]
     with os.fdopen(os.dup(1), "wb") as writer:

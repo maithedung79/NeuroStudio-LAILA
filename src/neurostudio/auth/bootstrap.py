@@ -59,7 +59,11 @@ def signing_key(root: Path) -> bytes | str:
 
 
 def configure_accounts(
-    app: FastAPI, accounts: bool, trusted_origin: str | None
+    app: FastAPI,
+    accounts: bool,
+    trusted_origin: str | None,
+    *,
+    mailer: Mailer | None = None,
 ) -> None:
     state = app.state
     state.accounts = accounts
@@ -79,7 +83,7 @@ def configure_accounts(
     service = AuthService(
         secret=signing_key(root), session_store=sessions, lookup_user=users.get_by_id
     )
-    transport = Mailer.configured()
+    transport = mailer or Mailer.configured()
     if transport:
         if not state.trusted_origin:
             raise ValueError("SMTP requires an explicit HTTPS --trusted-origin.")

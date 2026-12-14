@@ -31,9 +31,12 @@ def kill_tree(process):
 
 
 class Supervisor:
-    def __init__(self,store,engine_python=None,*,worker_image=None,worker_socket=None):
+    def __init__(self,store,engine_python=None,*,worker_image=None,worker_socket=None,require_service=False):
         if worker_socket is not None and (worker_image is not None or not Path(worker_socket).is_absolute()):
             raise ValueError("Provide an absolute worker socket path without --worker-image.")
+        if require_service and worker_socket is None:
+            raise ValueError("An independent broker is required.")
+        self.require_service = require_service
         self.worker_socket = worker_socket
         self.image = docker_worker.worker_image(worker_image) if worker_image is not None else None
         self.store=store;self.root=store.root;self.engine_python=engine_python or os.environ.get('NEUROSTUDIO_ENGINE_PYTHON',sys.executable)
@@ -44,6 +47,11 @@ class Supervisor:
     @property
     def isolated(self):
         return bool(self.image or self.worker_socket)
+
+    def worker_available(self):
+        if self.require_service and (self.halt.is_set() or not self.thread or not self.thread.is_alive()):
+            return False
+        return not self.worker_socket or broker_client.available(self.worker_socket)
 
     def start(self):
         # Workspace lock in launcher prevents multiple owners. A previous supervisor owns no surviving processes:
@@ -82,6 +90,9 @@ class Supervisor:
         from .storage import Conflict
         if self.isolated:
             docker_worker.validate_task(kind, spec)
+        if self.require_service and not self.worker_available():
+            from .operations import WorkerUnavailable
+            raise WorkerUnavailable()
         if kind in {'export', 'task_export', 'exploration_export'}:
             workspace.job(parent)
             self.check_export_space(kind, parent)
@@ -113,6 +124,8 @@ class Supervisor:
         # Retain waiting owners' order. New arrivals join before the previous
         # winner, so a burst from one account never monopolizes the worker.
         heads = self.store.queue_heads()
+        if heads and self.require_service and not self.worker_available():
+            return None
         self._turns = dict.fromkeys(owner for owner in self._turns if owner in heads)
         self._turns.update(dict.fromkeys(heads))
         if self._last_owner in heads:

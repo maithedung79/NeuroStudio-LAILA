@@ -11,6 +11,8 @@ import os
 from pathlib import Path
 from queue import Queue
 import re
+import shutil
+import signal
 import socket
 from socketserver import StreamRequestHandler, ThreadingTCPServer
 import ssl
@@ -97,16 +99,19 @@ class Inbox(ThreadingTCPServer):
 @contextmanager
 def process(command, folder, env, log_name):
     with (folder / log_name).open("ab") as log:
-        proc = subprocess.Popen(command, cwd=folder, env=env, stdout=log, stderr=log)
+        proc = subprocess.Popen(
+            command, cwd=folder, env=env, stdout=log, stderr=log, start_new_session=True
+        )
         try:
             yield proc
         finally:
             if proc.poll() is None:
-                proc.terminate()
+                # Include the web child if it runs inside bubblewrap.
+                os.killpg(proc.pid, signal.SIGTERM)
                 try:
                     proc.wait(timeout=12)
                 except subprocess.TimeoutExpired:
-                    proc.kill()
+                    os.killpg(proc.pid, signal.SIGKILL)
                     proc.wait()
 
 
@@ -136,6 +141,59 @@ def certificate(folder):
         stderr=subprocess.DEVNULL,
     )
     return cert, key
+
+
+def web_sandbox(cmd, folder, env, worker_socket):
+    """Keep the web fixture off Docker even if the test runner can use it."""
+    if not worker_socket or not Path(worker_socket).is_absolute():
+        raise ValueError("Set NEUROSTUDIO_TEST_BROKER to the absolute test socket path")
+    if not shutil.which("bwrap"):
+        raise RuntimeError("The Linux production exercise requires bubblewrap")
+    env.update(PATH="/usr/bin:/bin", HOME=str(folder), TMPDIR=str(folder))
+    wrapper = [
+        "bwrap",
+        "--unshare-user",
+        "--unshare-pid",
+        "--die-with-parent",
+        "--ro-bind",
+        "/",
+        "/",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        "/run",
+        "--bind",
+        str(folder),
+        str(folder),
+    ]
+    # Bind the dedicated socket directory, never the host /run directory.
+    parent = Path(worker_socket).parent
+    if parent.resolve() in (Path("/"), Path("/run"), Path("/tmp")):
+        raise ValueError("Use a dedicated broker directory")
+    wrapper.extend(["--ro-bind", str(parent), "/run/test-worker"])
+    for location in {
+        shutil.which("docker"),
+        "/usr/bin/docker",
+        "/usr/local/bin/docker",
+    }:
+        if location and Path(location).is_file():
+            wrapper.extend(["--ro-bind", "/dev/null", location])
+    return [
+        *wrapper,
+        "--",
+        "/bin/sh",
+        "-ec",
+        "test ! -S /var/run/docker.sock && test ! -S /run/docker.sock || exit 1\n"
+        "if command -v docker >/dev/null; then exit 1; fi\n"
+        'exec "$@"',
+        "test-web",
+        *cmd,
+        "--production",
+        "--worker-socket",
+        f"/run/test-worker/{Path(worker_socket).name}",
+    ]
 
 
 @contextmanager
@@ -182,11 +240,7 @@ http {{
     with Inbox(cert, key, mode) as inbox:
         thread = threading.Thread(target=inbox.serve_forever, daemon=True)
         thread.start()
-        env = {
-            k: v
-            for k, v in os.environ.items()
-            if not k.startswith("NEUROSTUDIO_") and k != "PYTHONPATH"
-        }
+        env = {"PATH": os.defpath, "LANG": "C.UTF-8", "HOME": str(folder)}
         env.update(
             NEUROSTUDIO_SMTP_HOST="127.0.0.1",
             NEUROSTUDIO_SMTP_PORT=str(inbox.server_address[1]),
@@ -208,10 +262,10 @@ http {{
             "--trusted-origin",
             origin,
         ]
-        if worker_socket:
-            cmd.extend(["--worker-socket", str(worker_socket)])
         if production:
-            cmd.append("--production")
+            cmd = web_sandbox(cmd, folder, env, worker_socket)
+        elif worker_socket:
+            cmd.extend(["--worker-socket", str(worker_socket)])
         context = ssl.create_default_context(cafile=str(cert))
         try:
             with (
@@ -219,13 +273,17 @@ http {{
                 process(
                     [*proxy, "-g", "daemon off;"],
                     folder,
-                    os.environ.copy(),
+                    {"PATH": os.defpath, "LANG": "C.UTF-8"},
                     "proxy.log",
                 ) as gateway,
             ):
                 for _ in range(200):
                     if web.poll() is not None or gateway.poll() is not None:
-                        raise RuntimeError("Test application or proxy did not start")
+                        raise RuntimeError(
+                            "Test application or proxy did not start: "
+                            + (folder / "web.log").read_text()[-900:]
+                            + (folder / "proxy.log").read_text()[-300:]
+                        )
                     try:
                         with urlopen(
                             origin + "/api/v1/session", context=context, timeout=2
@@ -236,6 +294,14 @@ http {{
                         time.sleep(0.1)
                 else:
                     raise TimeoutError("Loopback HTTPS startup timeout")
+                if production:
+                    with urlopen(
+                        origin + "/health/ready", context=context, timeout=4
+                    ) as r:
+                        assert r.status == 200
+                    print(
+                        "PASS HTTPS readiness, web has no Docker command or runtime socket"
+                    )
                 yield origin, inbox, context
         finally:
             inbox.shutdown()
