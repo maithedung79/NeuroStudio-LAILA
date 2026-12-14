@@ -12,6 +12,7 @@ from urllib.error import URLError
 from urllib.request import urlopen
 
 from playwright.sync_api import expect, sync_playwright
+from web_journey import browser_options, launch_browser
 from web_journey import (
     DESKTOP,
     SMALL,
@@ -28,7 +29,7 @@ from web_journey import (
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python", default=sys.executable)
-    parser.add_argument("--chromium")
+    browser_options(parser)
     parser.add_argument("--screenshots", type=Path)
     args = parser.parse_args()
     if args.screenshots:
@@ -63,7 +64,7 @@ def main():
                 except URLError:
                     time.sleep(0.1)
             verify_assets(url)
-            browser = pw.chromium.launch(executable_path=args.chromium)
+            browser = launch_browser(pw, args)
             page = browser.new_page(viewport=DESKTOP)
             page.goto(url)
             register(page, "userdemo", secrets.token_urlsafe(18))

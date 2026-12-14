@@ -6,6 +6,7 @@ import secrets
 from tempfile import TemporaryDirectory
 
 from playwright.sync_api import expect, sync_playwright
+from web_journey import browser_options, launch_browser
 from web_journey import (
     DESKTOP,
     PHONE,
@@ -20,7 +21,7 @@ from web_journey import (
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python", required=True, type=Path)
-    parser.add_argument("--chromium")
+    browser_options(parser)
     parser.add_argument("--screenshots", type=Path)
     args = parser.parse_args()
     if args.screenshots:
@@ -31,7 +32,7 @@ def main():
         sync_playwright() as pw,
     ):
         verify_assets(url)
-        browser = pw.chromium.launch(executable_path=args.chromium)
+        browser = launch_browser(pw, args)
         page = browser.new_page(viewport=DESKTOP)
         # Simulate a slow client that ignores abort. Hold the real confirmation
         # separately so a successful registration cannot bypass /me.

@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from playwright.sync_api import expect, sync_playwright
 
 from https_studio import broker_offline, https_studio
+from web_journey import browser_options, launch_browser
 from web_journey import DESKTOP, PHONE, SMALL, capture, fits, login, nav, submit
 
 
@@ -175,7 +176,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python", required=True)
     parser.add_argument("--nginx", default="nginx")
-    parser.add_argument("--chromium")
+    browser_options(parser)
     parser.add_argument("--screenshots", type=Path)
     parser.add_argument("--smtp", default="starttls", choices=["starttls", "ssl"])
     parser.add_argument("--production", action="store_true")
@@ -192,7 +193,7 @@ def main():
             worker_socket=os.environ.get("NEUROSTUDIO_TEST_BROKER"),
             production=args.production,
         ) as (origin, inbox, _):
-            browser = pw.chromium.launch(executable_path=args.chromium)
+            browser = launch_browser(pw, args)
             try:
                 page = browser.new_page(ignore_https_errors=True, viewport=DESKTOP)
                 page.set_default_timeout(12000)

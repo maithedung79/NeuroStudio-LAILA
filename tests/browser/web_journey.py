@@ -1,4 +1,4 @@
-"""Exercise the installed application in Chromium using a disposable SQLite workspace.
+"""Exercise the installed application in a real browser using a disposable SQLite workspace.
 
 No existing server is contacted. The runner can use a different Python from
 the installed wheel, so Playwright is never a runtime dependency.
@@ -31,6 +31,24 @@ DESKTOP = {"width": 1440, "height": 900}
 PHONE = {"width": 390, "height": 844}
 SMALL = {"width": 320, "height": 740}
 API = "/api/v1/"
+
+
+def browser_options(parser):
+    parser.add_argument(
+        "--browser",
+        default="chromium",
+        choices=["chromium", "firefox", "webkit"],
+        help="Playwright engine to run against the local fixture",
+    )
+    parser.add_argument("--chromium", help="Path to a system Chromium executable")
+
+
+def launch_browser(pw, args):
+    if args.chromium and args.browser != "chromium":
+        raise ValueError("Use --chromium only with the Chromium engine.")
+    browser = getattr(pw, args.browser).launch(executable_path=args.chromium)
+    print(f"{args.browser} {browser.version}")
+    return browser
 
 
 def free_port() -> int:
@@ -515,9 +533,7 @@ def main():
         default=sys.executable,
         help="Python with neurostudio[engine] installed",
     )
-    parser.add_argument(
-        "--chromium", help="Optional executable, otherwise Playwright's browser"
-    )
+    browser_options(parser)
     parser.add_argument(
         "--screenshots",
         type=Path,
@@ -530,9 +546,8 @@ def main():
         TemporaryDirectory(prefix="neurostudio-web-") as directory,
         sync_playwright() as pw,
     ):
-        browser = pw.chromium.launch(executable_path=args.chromium)
+        browser = launch_browser(pw, args)
         try:
-            print(f"Chromium {browser.version}")
             run(
                 browser,
                 os.path.abspath(args.python),
