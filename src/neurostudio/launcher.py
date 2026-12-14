@@ -7,6 +7,7 @@ import threading
 import time
 import webbrowser
 from .util import data_home, read_json
+from .workspace_lock import WorkspaceBusy, workspace_lock
 
 
 def main():
@@ -62,25 +63,18 @@ def main():
         )
     root = (args.data_dir or data_home()).resolve()
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    lock = open(root / "workspace.lock", "a+b")
     try:
-        if os.name == "nt":
-            import msvcrt
-
-            lock.seek(0)
-            lock.write(b"0")
-            lock.flush()
-            lock.seek(0)
-            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+        with workspace_lock(root):
+            launch(args, parser, root)
+    except WorkspaceBusy as exc:
+        if args.production:
+            parser.error(str(exc))
         print(
             "Neuro Studio đang chạy với thư mục này. Mở cửa sổ đang có hoặc chọn --data-dir khác."
         )
-        return
+
+
+def launch(args, parser, root):
     from .api import create_app
     import uvicorn
 
@@ -143,7 +137,6 @@ def main():
             "Neuro Studio đã dừng. Dự án và checkpoint đã lưu được giữ lại.", flush=True
         )
     finally:
-        lock.close()
         sock.close()
 
 

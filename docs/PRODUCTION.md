@@ -69,3 +69,36 @@ curl --fail --silent --show-error --max-time 5 https://studio.example.org:8443/h
 - `live` phản ánh khả năng trả lời HTTP của web. `ready` kiểm tra luồng điều phối, giao diện đã đóng gói, phiên bản SQLite, quyền ghi, đĩa trống ít nhất 250 MiB và broker. Broker kiểm tra image bằng Docker tối đa mỗi 5 giây. Đáp ứng 200 hoặc 503, không lộ người dùng hay đường dẫn. Proxy giới hạn probe trên loopback. Kiểm tra riêng việc gửi/nhận thư bằng hộp thư thử đã được phép.
 - Nếu broker mất, người dùng vẫn có thể xem và lưu dự án. Yêu cầu tính toán mới nhận 503 `WORKER_UNAVAILABLE` với `Retry-After: 10`. Tác vụ đang xếp hàng chờ kết nối lại. Kiểm tra trạng thái tác vụ đang chạy trước khi gửi lại. Không tự chuyển sang chạy trên web. Tránh khởi động lại web liên tục chỉ vì lỗi dịch vụ phụ thuộc.
 - Theo dõi thời gian chờ hàng đợi, lỗi 5xx, 413, 429, dung lượng đĩa, inode, RAM, CPU, số lần dừng do thiếu tài nguyên và tuổi bản sao lưu. Chừa đĩa cho SQLite WAL, tải tạm, kết quả, ZIP và phục hồi. Hạn mức từng tài khoản không thay cho giới hạn tổng của ổ đĩa.
+
+## Sao lưu, nâng cấp và phục hồi
+
+1. Dùng kho riêng cho mỗi lần diễn tập. Trước lần chuyển đổi thật, thông báo lịch bảo trì, dừng nhận việc, chờ hàng đợi rỗng, dừng web, sau đó dừng broker. Bảo đảm không còn ứng dụng mở kho. Chạy công cụ dưới danh tính có quyền đọc dữ liệu và ghi vào nơi sao lưu riêng. Tài khoản web qua HTTP không có API sao lưu máy.
+2. Kiểm tra dung lượng ổ đĩa và inode cho tệp tạm, kho nén và bản giải nén. Dùng đĩa cục bộ có hỗ trợ hard link để công bố bản sao hoàn tất mà không ghi đè. Dùng tên mới cho mỗi lần. Ví dụ trong bash sau khi đã dừng dịch vụ.
+
+```sh
+umask 077
+TOOL=/opt/laila/venv/bin/neurostudio-maintenance
+ARCHIVE=/mnt/laila-backups/$(date -u +%Y%m%dT%H%M%SZ).zip
+"$TOOL" backup --data-dir /var/lib/neurostudio --output "$ARCHIVE"
+```
+
+3. Ghi **SHA-256 từ kết quả lúc tạo** vào nơi tin cậy riêng. Bảo vệ, mã hóa và chuyển bản sao đến kho hạn chế truy cập, theo chính sách lưu giữ và xóa của tổ chức. ZIP chứa cơ sở dữ liệu, hàm băm mật khẩu, email và tệp của mọi tài khoản. Không gửi cho người dùng. Bản sao gồm `studio.db`, `datasets/`, `runs/`, `exports/`, `uploads/` và `settings.json` nếu có. Không chứa `.auth-key`, mật khẩu SMTP bên ngoài, chứng chỉ, môi trường Python, cache hay các bản sao lưu lồng nhau.
+4. Dùng cùng wheel hoặc wheel mới tương thích để phục hồi vào thư mục chưa tồn tại. Thay `SHA256_DA_LUU` bằng giá trị đã lưu bên ngoài. Không tạo lại giá trị tin cậy từ một tệp vừa nhận.
+
+```sh
+"$TOOL" restore --archive "$ARCHIVE" --sha256 "$SHA256_DA_LUU" \
+  --destination /var/lib/neurostudio-restored
+```
+
+5. Kiểm tra nhật ký lệnh, số tài khoản, dự án, lịch sử, dữ liệu và quyền của ít nhất hai tài khoản thử. File được kiểm tra SHA-256, SQLite chạy `quick_check` và `foreign_key_check`. Đường dẫn dữ liệu và kết quả được ánh xạ sang thư mục mới. Công việc chưa hoàn thành chuyển sang `INTERRUPTED`. Bản phục hồi vô hiệu hóa các phiên và liên kết email đang chờ. Người dùng đăng nhập lại, yêu cầu liên kết mới khi cần. Tôn trọng yêu cầu xóa tài khoản đã phát sinh sau thời điểm tạo bản sao trước khi cho phép truy cập lại.
+6. Khởi động thử bằng kho đã phục hồi và đúng cặp wheel/image ở địa chỉ riêng. Chỉ chuyển cấu hình dịch vụ sang thư mục mới sau khi đối chiếu kết quả. Cập nhật cả `StateDirectory`, `--data-dir`, quyền sở hữu và các đường dẫn cấm ở broker. Giữ bản gốc nguyên vẹn trong thời hạn cho phép để quay lui.
+7. Khi cần quay về bản cũ, dùng đúng bản sao **trước nâng cấp** và wheel cũ. Bản trước có schema 1 sẽ từ chối schema 2. Các dự án cũ có chủ sở hữu NULL tiếp tục dùng trong `--local` trên loopback. Tệp ZIP cá nhân khác với bản sao hệ thống. Xem [phạm vi tệp cá nhân](WEB_ACCOUNTS.md#chọn-loại-tệp-cần-tải).
+
+Công cụ ngoại tuyến giữ cùng khóa với launcher. Lệnh thất bại nếu web còn mở thư mục, đích đã tồn tại, sai SHA-256 hoặc SQLite không hợp lệ. Khi sao lưu cần dùng thư mục đích ngoài kho dữ liệu. Không dùng lệnh cho dữ liệu đang phục vụ. Bài diễn tập lặp lại được từ [báo cáo web](WEB_TEST_REPORT.md).
+
+## Trước khi mở dịch vụ
+
+- Xác nhận người phụ trách, máy đích, tên miền, chứng chỉ, cơ chế gia hạn và máy chủ thư thật. Thử gửi đến hộp thư kiểm soát được, kiểm tra cả khả năng nhận thư, giới hạn, SPF, DKIM và DMARC. Chỉ nhận HTTPS sau khi xác nhận origin và cookie.
+- Kiểm tra hai UID riêng, quyền socket, Docker cgroup v2, hạn mức ổ đĩa và kết quả `--require-limits` trên máy thật. Kiểm tra journal, probe và khởi động lại sau reboot. Máy web không được có đường điều khiển Docker ngoài giao thức broker.
+- Đặt ngưỡng cảnh báo, thời hạn lưu dữ liệu, thời gian có thể gián đoạn và lượng dữ liệu có thể mất. Đo tải với kích thước tệp, số người dùng và phần cứng thực tế trong môi trường thử được phép. Diễn tập sự cố broker, thiếu đĩa, quay lui, phục hồi và kiểm tra quyền. Kết quả với Iris trên loopback không dự báo năng lực máy chủ thật.
+- Kiểm tra giao diện trên thiết bị thật, trình duyệt mục tiêu và đường mạng dự kiến. Hoàn tất rà soát vận hành và quyền riêng tư trước khi tiếp nhận dữ liệu thực.

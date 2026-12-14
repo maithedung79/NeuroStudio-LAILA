@@ -173,6 +173,9 @@ def web_sandbox(cmd, folder, env, worker_socket):
     if parent.resolve() in (Path("/"), Path("/run"), Path("/tmp")):
         raise ValueError("Use a dedicated broker directory")
     wrapper.extend(["--ro-bind", str(parent), "/run/test-worker"])
+    # A disposable link lets tests simulate an outage without touching the broker.
+    endpoint = folder / "test-broker.sock"
+    endpoint.symlink_to(f"/run/test-worker/{Path(worker_socket).name}")
     for location in {
         shutil.which("docker"),
         "/usr/bin/docker",
@@ -192,8 +195,20 @@ def web_sandbox(cmd, folder, env, worker_socket):
         *cmd,
         "--production",
         "--worker-socket",
-        f"/run/test-worker/{Path(worker_socket).name}",
+        str(endpoint),
     ]
+
+
+@contextmanager
+def broker_offline(folder):
+    endpoint = folder / "test-broker.sock"
+    assert endpoint.is_symlink()
+    hidden = folder / "test-broker-offline"
+    endpoint.rename(hidden)
+    try:
+        yield
+    finally:
+        hidden.rename(endpoint)
 
 
 @contextmanager
