@@ -1,5 +1,7 @@
 # Neuro Studio — Đặc tả API Xác thực & Hợp đồng Giao diện Module
 
+> Luồng đang chạy, các API hồ sơ, lịch sử dự án và tệp ZIP được mô tả ở mục 6. Xem [cách chạy và chuyển dữ liệu](WEB_ACCOUNTS.md).
+>
 > Tài liệu này là **hợp đồng chung (contract)** cho các nhóm phát triển song song từ **Tuần 2 đến Tuần 5**.  
 > Mọi module (`auth_routes`, `user_repository`, `auth_service`, `ownership`, `read_routes`, `write_routes`, Frontend) phải tuân thủ chính xác chữ ký hàm, trường dữ liệu và mã lỗi dưới đây để có thể kiểm thử độc lập bằng `mock/fake` và ghép nối trơn tru khi tích hợp.
 
@@ -154,7 +156,7 @@
 | Chưa đăng nhập truy cập tài nguyên bảo vệ | `401` | `AUTH_REQUIRED` |
 | Đã đăng nhập nhưng truy cập/sửa/xóa tài nguyên của người khác | `403` | `FORBIDDEN_RESOURCE` |
 | Tài nguyên không tồn tại | `404` | `NOT_FOUND` |
-| Tài nguyên cũ chưa có `owner_id` (`NULL`) | Theo chính sách Core | Không tự gán chủ sở hữu ngẫu nhiên; chỉ đọc/xử lý theo quy tắc thống nhất với Core trong T4. |
+| Tài nguyên cũ có `owner_id = NULL` trong chế độ tài khoản | `403` | `FORBIDDEN_RESOURCE` |
 
 **Danh sách API ưu tiên áp dụng phân quyền (T5):**
 - **Nhóm đọc (`read_routes`):**
@@ -271,3 +273,43 @@ class OwnershipRepository(Protocol):
   - Hợp đồng giao diện và contract test dùng chung thuộc **Issue #6** (Văn Phong).
 - **Cookie & CSRF:** Sử dụng cookie `neuro_auth` tách biệt hoàn toàn với `neuro_session`; các request thay đổi trạng thái dùng cookie trên trình duyệt phải đi kèm cơ chế kiểm tra CSRF (header `X-NeuroStudio`).
 - **Hợp đồng phía Frontend:** Kiểu dữ liệu `AuthClient`, chuẩn hóa lỗi và CSRF callback phía Web được quy định và đồng bộ tại **Issue #16** (Thế Dũng).
+
+## 6. Luồng web đã tích hợp
+
+Các đường dẫn trong bảng dưới đây dùng tiền tố `/api/v1`. Xem [hướng dẫn vận hành](WEB_ACCOUNTS.md) để chọn chế độ chạy và nguồn HTTPS.
+
+### Khởi động và xác nhận phiên
+
+1. `GET /session` đặt cookie `neuro_session` và trả `{token, version, accounts, has_account_cookie}`. Giá trị `token` dùng cho CSRF, không xác định chủ tài khoản. `has_account_cookie` chỉ giúp trình duyệt biết khi nào cần gọi `GET /auth/me` để xác thực lại.
+2. Với trình duyệt, gửi cookie cùng nguồn và header `X-NeuroStudio` mang giá trị CSRF cho các yêu cầu ghi, kể cả đăng nhập và đăng ký. Sau đăng nhập hoặc đăng ký, xác nhận `GET /auth/me` trùng với người vừa đăng nhập trước khi tải dữ liệu. Giao diện không lưu `access_token` trong bộ nhớ trình duyệt lâu dài.
+3. Các yêu cầu trong workspace gửi thêm `X-Neuro-Account` chứa ID đã xác nhận để phát hiện tab cũ. Máy chủ luôn lấy quyền từ phiên. ID khác với phiên hiện tại trả `401 ACCOUNT_CHANGED`. Không tự phát lại thao tác ghi dưới tài khoản khác.
+4. Client HTTP độc lập có thể dùng `Authorization: Bearer <token>` trên các API tài khoản sau khi xác thực. Đăng nhập và đăng ký theo luồng bootstrap ở trên. Khi gửi cả cookie, yêu cầu ghi vẫn cần CSRF.
+
+| Thao tác | Dữ liệu gửi | Kết quả |
+|---|---|---|
+| `PATCH /auth/me` | `{"display_name":"Mai Anh"}` | Thông tin người dùng và `expires_at` như `GET /auth/me` |
+| `POST /auth/password` | `current_password`, `new_password` | `{"logged_out":true}`. Tăng phiên bản đăng nhập của tài khoản để kết thúc mọi phiên cũ |
+| `GET /projects/{id}/versions` | — | Danh sách `revision`, `name`, `created` theo thứ tự mới nhất trước |
+| `GET /projects/{id}/versions/{n}` | — | Bản ghi có cấu hình `project` tại phiên bản `n` |
+| `POST /projects/{id}/versions/{n}/restore` | `{"revision":4}` nếu bản hiện tại là 4 | Tạo phiên bản 5 từ bản `n`. Trả 409 nếu bản hiện tại đã thay đổi |
+| `POST /projects/{id}/clone` | Có thể gửi `{"name":"Bản thử"}` | Dự án mới thuộc phiên hiện tại, bắt đầu từ phiên bản 1 |
+| `GET /account/export` | — | ZIP gồm cấu hình mới nhất của các dự án đang dùng và tiến độ học của người gọi |
+| `POST /account/import` | Multipart với trường `file` chứa ZIP đã xuất | `created` là số dự án mới, `reconnect` là số dự án cần chọn lại dữ liệu. Chỉ ghi khi toàn bộ tệp hợp lệ |
+
+Các tuyến tài khoản chỉ được cài khi bật `accounts`. Chế độ `--local` giữ cookie phiên trình duyệt và kiểm tra CSRF, dùng các bản ghi `owner_id IS NULL`. Cả hai chế độ đều có API dự án và phiên bản.
+
+### Kết quả cần xử lý trên giao diện
+
+| HTTP | Mã | Phản hồi phía client |
+|---|---|---|
+| 401 | `SESSION_REQUIRED` | Khởi tạo lại phiên trình duyệt sau khi máy chủ khởi động lại |
+| 401 | `AUTH_REQUIRED`, `TOKEN_EXPIRED`, `TOKEN_INVALID` | Dỡ workspace cũ và yêu cầu đăng nhập |
+| 401 | `INVALID_CREDENTIALS` | Báo lỗi đăng nhập chung |
+| 403 | `CSRF_REJECTED`, `ORIGIN_REJECTED`, `HOST_REJECTED` | Kiểm tra phiên và URL của ứng dụng |
+| 403 | `FORBIDDEN_RESOURCE`, `LOCAL_ONLY` | Tài nguyên thuộc người khác hoặc thao tác dành cho người vận hành máy |
+| 404 | `NOT_FOUND` | Không tìm thấy bản ghi hoặc phiên bản đã chọn |
+| 409 | `REVISION_CONFLICT` | Tải lại bản mới hoặc lưu bản nháp thành bản sao |
+| 409 | `USER_ALREADY_EXISTS` | Hiển thị lỗi ở trường `username` hoặc `email` nếu phản hồi có `field` |
+| 422 | `VALIDATION_ERROR`, `INCORRECT_PASSWORD`, `PASSWORD_UNCHANGED` | Yêu cầu sửa dữ liệu nhập, ưu tiên trường được chỉ định |
+
+Máy chủ lọc dự án và lượt chạy trong SQLite trước khi xếp thứ tự và giới hạn. `GET /runs` trả tối đa 200 lượt gần nhất của người gọi. Bản ghi chi tiết, sự kiện SSE, CSV, tệp tải xuống, thao tác hủy, tiếp tục, đánh giá và xuất đều yêu cầu quyền của chủ lượt chạy. Dữ liệu học dùng khóa theo tài khoản và bài học.

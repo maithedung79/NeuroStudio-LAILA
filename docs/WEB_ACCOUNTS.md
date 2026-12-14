@@ -1,0 +1,76 @@
+# Chạy Neuro Studio với tài khoản
+
+Phiên bản mã nguồn này mở trang đăng nhập tiếng Việt theo mặc định. Bạn có thể chuyển sang tiếng Anh, chọn giao diện sáng, tối hoặc tương phản cao. Dữ liệu nằm trong thư mục làm việc của máy chủ. Khi chạy trên máy cá nhân, chính máy đó là máy chủ.
+
+## Bắt đầu trên máy cá nhân
+
+Dùng Python 3.12, uv và Node.js 22 trở lên. Trong thư mục gốc của repository, chạy các lệnh sau để có sẵn scikit-learn và bộ dữ liệu Iris.
+
+```bash
+uv sync --extra engine --extra dev --locked
+npm ci --prefix apps/web --no-audit --no-fund
+npm run build --prefix apps/web
+uv run --no-sync neurostudio --data-dir ./.tmp-workspace
+```
+
+Mở địa chỉ mà launcher in ra, thường là [http://127.0.0.1:8765](http://127.0.0.1:8765). Nên dùng cùng một tên máy trong suốt phiên. Trình duyệt lưu cookie của `localhost` và `127.0.0.1` riêng biệt.
+
+1. Chọn **Đăng ký**. Nhập tên đăng nhập, email và mật khẩu 8–128 ký tự. Tên hiển thị có thể bỏ trống. Sau khi đăng ký thành công, ứng dụng xác nhận phiên rồi mở trang dự án.
+2. Mở **Iris · Logistic regression**. Xem cách chia mẫu ở **Dữ liệu**, chọn mô hình rồi vào **Huấn luyện**. Khi lần chạy hoàn tất, vào **Đánh giá**. Dùng kết quả kiểm định để chọn cấu hình trước khi đánh giá tập kiểm tra.
+3. Mở **Xuất dự án** để lấy mã nguồn Python và mô hình từ một lần chạy hoàn tất. Xem **Quản lý tác vụ** nếu công việc đang chờ.
+4. Nhấn vào ảnh đại diện để đổi tên hiển thị, đổi mật khẩu hoặc đăng xuất. Đổi mật khẩu yêu cầu mật khẩu hiện tại và kết thúc các phiên cũ trên mọi thiết bị. Đăng xuất chỉ kết thúc phiên hiện tại.
+
+Nếu dùng mã nguồn đã kèm thư mục `src/neurostudio/static/`, có thể dùng `bash start.sh` trên Linux hoặc `"Start Neuro Studio.cmd"` trong Command Prompt của Windows. Các launcher này chuẩn bị môi trường lõi. Nếu mục **Môi trường** báo thiếu công cụ huấn luyện, hãy dừng máy chủ, chạy lại với `--local` và cùng `--data-dir`, vào **Máy & cài đặt** rồi chọn bộ ML nhẹ cho Iris/CSV hoặc PyTorch cho mạng nơ-ron. Đợi cài xong, dừng launcher và mở lại ở chế độ tài khoản. Người dùng máy chủ chung cần liên hệ người vận hành.
+
+Khi phát triển, có thể chạy API cổng 8765 cùng Vite bằng [hai terminal](SETUP.md). Truy cập URL của Vite và để proxy giữ nguyên Host. Hãy dùng một thư mục dữ liệu thử nghiệm riêng. Các bản ZIP beta cũ không chứa giao diện mới.
+
+## Làm việc giữa nhiều tab
+
+- Trình duyệt tự lưu khi bạn ngừng chỉnh sửa khoảng 0,8 giây. Chờ dòng **Đã lưu** trước khi chuyển tài khoản hoặc đóng tab. Dữ liệu chưa lưu trong tab khác có thể bị bỏ khi phiên bị thay thế.
+- Tìm dự án theo tên, có thể gõ không dấu. **Nhân bản** tạo một dự án độc lập ở phiên bản đầu tiên. **Thùng rác** cho phép khôi phục dự án đã xóa cùng lịch sử. Các tác vụ của dự án cần kết thúc trước khi xóa.
+- Trong **Lịch sử phiên bản**, chọn một bản cũ để xem cấu hình, tải JSON hoặc khôi phục. Khôi phục tạo một phiên bản tiếp theo và giữ toàn bộ lịch sử. Nếu tab khác đã lưu trước, hãy tải lại lịch sử. Với bản nháp bị xung đột, chọn **Lưu thành bản sao** để giữ cả hai phương án.
+- Tên hiển thị, đăng nhập và đăng xuất được đồng bộ giữa các tab cùng nguồn. Khi hết phiên, đăng nhập lại để tiếp tục. Công việc đã gửi vẫn chạy khi đóng tab nếu máy chủ vẫn hoạt động.
+
+## Chọn loại tệp cần tải
+
+| Bạn muốn giữ | Nơi tải | Cách dùng lại |
+|---|---|---|
+| Một cấu hình tại một thời điểm | Dự án → Lịch sử phiên bản → JSON | Dự án của tôi → Nhập JSON |
+| Cấu hình mới nhất của từng dự án đang dùng và tiến độ học | Tài khoản của tôi → Tải tệp ZIP | Tài khoản của tôi → Nhập tệp ZIP → Xác nhận nhập |
+| Mô hình từ một lượt chạy cụ thể và mã Python | Xuất dự án → Tải Python project | Làm theo README bên trong gói Python |
+| Bản sao dữ liệu toàn máy | Người vận hành sao lưu thư mục khi máy chủ đã dừng | Xem hướng dẫn chuyển đổi bên dưới |
+
+ZIP tài khoản gồm `README.txt`, `manifest.json`, `progress.json` và `projects/<id>.json`. Dữ liệu tải lên, mô hình, các lượt chạy, phiên bản cũ, thùng rác và thông tin đăng nhập đều nằm ngoài phạm vi tệp. Khi nhập, mỗi cấu hình trở thành một dự án mới. Tiến độ được bổ sung và các bài đã hoàn thành vẫn được giữ. Với bộ dữ liệu riêng còn thiếu, hãy tải lại tệp nguồn và chọn lại trong **Dữ liệu**.
+
+Mỗi lần nhập ZIP hỗ trợ tối đa 1.000 cấu hình và 64 MiB sau giải nén. Nếu tệp lớn hơn, có thể giải nén trên máy và chọn từng JSON cần nhập. Chỉ dùng các tệp do bạn tạo hoặc có nguồn tin cậy. Cấu hình có thể chứa tên cột hoặc thông tin mô tả riêng tư.
+
+## Nâng cấp từ thư mục cũ
+
+Thư mục dùng chung được chọn theo `--data-dir`, tiếp đến là `NEUROSTUDIO_DATA`. Nếu không đặt, Linux dùng `$XDG_DATA_HOME/NeuroStudio` hoặc `~/.local/share/NeuroStudio`. Windows dùng `%LOCALAPPDATA%\NeuroStudio`. Launcher in đường dẫn khi khởi động.
+
+1. Đợi các tác vụ kết thúc và dừng launcher bằng Ctrl+C. Sao chép **toàn bộ** thư mục dữ liệu tới một vị trí riêng. Giữ cả tệp ẩn, `studio.db`, các tệp SQLite đi kèm, dữ liệu, lượt chạy và bản xuất. Bảo vệ bản sao như dữ liệu gốc vì nó có thể chứa dữ liệu của nhiều tài khoản và khóa ký. Giữ cả mã nguồn cũ để quay lui.
+2. Thử bản mới trên một bản sao khác bằng `uv run --no-sync neurostudio --local --data-dir /path/to/workspace-copy`. Kiểm tra số dự án, tên, phiên bản, thùng rác và tiến độ. Khi kiểm tra bản sao chỉ xem thông tin và xuất JSON. Một số đường dẫn dữ liệu cũ là đường dẫn tuyệt đối.
+3. Khi mở lần đầu, SQLite nâng `meta.schema` từ `1` lên `2` trong giao dịch. Dự án cũ, thùng rác, bộ dữ liệu, lượt chạy và tiến độ giữ `owner_id = NULL`. Dữ liệu này chỉ hiện trong `--local`. Tài khoản đầu tiên cũng bắt đầu với không gian trống.
+4. Dừng bản thử, mở thư mục gốc bằng phiên bản mới. Nếu muốn chuyển một dự án, dùng `--local` để tải JSON trong **Lịch sử phiên bản**, dừng ứng dụng rồi mở lại cùng thư mục ở chế độ tài khoản. Đăng nhập, nhập JSON vào đúng tài khoản và chọn lại dữ liệu riêng. Lịch sử chạy và tiến độ của phiên cục bộ vẫn nằm tại chỗ.
+5. Nếu cần quay lui, dừng ứng dụng, giữ riêng thư mục đã nâng cấp rồi phục hồi bản sao trước nâng cấp về đường dẫn ban đầu. Chạy mã nguồn cũ với dữ liệu tương ứng. Tránh dùng bản cũ để ghi vào cơ sở dữ liệu đã nâng cấp.
+
+Chế độ `--local` chỉ dùng trên máy cá nhân với loopback. Các tác vụ cài đặt, chẩn đoán, sao lưu và khôi phục toàn máy có thể chạm tới dữ liệu của mọi tài khoản. Chỉ người vận hành được dùng chế độ này. Không chuyển tiếp cổng của nó qua proxy.
+
+## Dùng thử trong nhóm tin cậy
+
+Đây là cấu hình máy chủ thử nghiệm riêng. Đặt dịch vụ sau lớp kiểm soát truy cập của nhóm và proxy HTTPS. Chỉ những người được phép vào URL thử nghiệm mới nên tiếp cận trang đăng ký. Tất cả người dùng chia sẻ CPU, GPU, đĩa và một hàng đợi worker chạy tuần tự. Phiên bản này chưa có cách ly tiến trình bằng container hoặc hạn mức từng người. Không đưa dịch vụ ra Internet công cộng.
+
+Ví dụ cho proxy và ứng dụng cùng máy, thay tên miền mẫu bằng tên thực tế.
+
+```bash
+uv run --no-sync neurostudio --no-browser --port 8765 --data-dir /srv/neurostudio/data --trusted-origin https://studio.example.org
+```
+
+- Chuyển tiếp cả `/` và `/api/` đến `http://127.0.0.1:8765`. Giữ nguyên Host bên ngoài và Origin do trình duyệt gửi. Với Nginx, dùng `proxy_set_header Host $http_host` và tắt bộ đệm cho luồng sự kiện. Cho phép tải tệp với dung lượng phù hợp.
+- Nguồn tin cậy phải là một địa chỉ HTTPS chính xác. Ghi cả cổng nếu dùng cổng khác 443. Không thêm đường dẫn, ký tự đại diện, truy vấn hay thông tin đăng nhập. Có thể cấu hình bằng `NEUROSTUDIO_TRUSTED_ORIGIN`. Cookie được đặt cờ `Secure`.
+- Chỉ dùng `--host 0.0.0.0` nếu proxy chạy trên máy khác hoặc trong mạng container riêng. Cờ này yêu cầu nguồn tin cậy. Giới hạn truy cập đến cổng ứng dụng ở tầng mạng cho proxy. Chế độ `--local` từ chối cả hai tùy chọn, kể cả nguồn qua biến môi trường.
+- Khi không cấu hình `NEUROSTUDIO_AUTH_SECRET`, máy chủ tự tạo khóa 32 byte tại `.auth-key` trong thư mục dữ liệu và dùng lại sau khởi động. Nếu cấp khóa qua môi trường, dùng giá trị ngẫu nhiên mạnh và ổn định cho từng máy chủ. Không đưa khóa vào Git, log hoặc ảnh chụp. Đổi khóa sẽ kết thúc các phiên cũ.
+- `NEUROSTUDIO_AUTH_TTL_SECONDS` đặt thời hạn phiên theo giây, mặc định 86.400. Máy chủ kiểm tra thời hạn và danh sách thu hồi khi xử lý yêu cầu. Cookie phiên trình duyệt có thể bị xóa sớm khi đóng trình duyệt.
+- Tài khoản không thể chạy mã Python tùy chỉnh cho loss/metric, trỏ đến tệp trọng số tùy ý trên máy chủ hay chạy tác vụ bảo trì toàn máy. Cần môi trường chạy mã riêng nếu mở rộng sang người dùng không tin cậy.
+
+Xem [hợp đồng HTTP](API.md), [kiến trúc](ARCHITECTURE.md) và [kết quả kiểm thử web](WEB_TEST_REPORT.md).
