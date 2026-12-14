@@ -25,7 +25,7 @@ class FakeOwners:
 def test_guard_matrix_for_both_kinds(tmp_path):
     app = create_app(tmp_path, accounts=True, start_worker=False)
     # Supply a test route ahead of the frontend mount.
-    examples = APIRouter()
+    examples = APIRouter(dependency_overrides_provider=app)
     for kind in ("project", "run"):
 
         @examples.get(
