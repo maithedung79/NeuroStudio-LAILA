@@ -25,7 +25,7 @@ from .core.schema import Project
 from .core.templates import template
 from .core.registry import REGISTRY
 from .core.validation import validate, resolve, GraphError
-from .storage import Store,Conflict
+from .storage import Store,Conflict,QueueFull
 from .supervisor import Supervisor,TERMINAL
 from .util import atomic_json,read_json,data_home,file_hash,safe_child
 from .compiler import compile_project,export_run
@@ -122,6 +122,12 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
         response.headers['X-Content-Type-Options']='nosniff';response.headers['Referrer-Policy']='no-referrer';response.headers['X-Frame-Options']='DENY'
         response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'"
         return response
+    @app.exception_handler(QueueFull)
+    async def queue_full(request, e):
+        return JSONResponse({
+            'code': 'JOB_LIMIT_REACHED',
+            'detail': 'Tài khoản đã hết chỗ chạy tác vụ. Hãy chờ hoặc hủy một tác vụ trong Task Manager rồi thử lại.',
+        }, status_code=429)
     @app.exception_handler(Conflict)
     async def conflict(request,e):return JSONResponse({'detail':str(e),'code':'REVISION_CONFLICT'},status_code=409)
     @app.exception_handler(KeyError)
@@ -176,7 +182,7 @@ def create_app(root=None, engine_python=None, start_worker=True, *, accounts=Fal
             try:torch_version=metadata.version('torch')
             except metadata.PackageNotFoundError:pass
         return dict(version=__version__,progress=progress,torch_version=torch_version,engine_profile=read_json(store.root/'engine.json',{}).get('profile'),engine_ready=engine_ready,engine_torch=engine_torch,engine_nlp=installed('transformers') and installed('peft'),data_directory=None if accounts else str(store.root),engine_python=None if accounts else supervisor.engine_python,
-                    active_job=active,disk_free_gb=round(shutil.disk_usage(store.root).free/1024**3,2),setup={'state':'IDLE'} if accounts else read_json(store.root/'setup.json',{'state':'IDLE'}))
+                    queue=store.queue_usage(),active_job=active,disk_free_gb=round(shutil.disk_usage(store.root).free/1024**3,2),setup={'state':'IDLE'} if accounts else read_json(store.root/'setup.json',{'state':'IDLE'}))
     @maintenance.post('/api/v1/system/offline-bundle')
     def offline_bundle(store: CurrentWorkspace, body:dict):
         profile=body.get('profile','tabular')

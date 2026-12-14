@@ -313,3 +313,7 @@ Các tuyến tài khoản chỉ được cài khi bật `accounts`. Chế độ 
 | 422 | `VALIDATION_ERROR`, `INCORRECT_PASSWORD`, `PASSWORD_UNCHANGED` | Yêu cầu sửa dữ liệu nhập, ưu tiên trường được chỉ định |
 
 Máy chủ lọc dự án và lượt chạy trong SQLite trước khi xếp thứ tự và giới hạn. `GET /runs` trả tối đa 200 lượt gần nhất của người gọi. Bản ghi chi tiết, sự kiện SSE, CSV, tệp tải xuống, thao tác hủy, tiếp tục, đánh giá và xuất đều yêu cầu quyền của chủ lượt chạy. Dữ liệu học dùng khóa theo tài khoản và bài học.
+
+### Hạn mức tác vụ
+
+`GET /api/v1/system/status` trả thêm `queue` với dạng `{"active": 1, "limit": 3}` cho tài khoản hiện tại hoặc `null` khi chạy cục bộ. Số tác vụ tính cả yêu cầu hủy và dừng chưa kết thúc. Khi hết chỗ, yêu cầu tạo tác vụ trả HTTP 429 với `code=JOB_LIMIT_REACHED` và `detail`. Gửi lại cùng yêu cầu với cùng khóa idempotency hợp lệ vẫn trả về lượt chạy cũ. Chờ tác vụ kết thúc hoặc hủy trước khi gửi yêu cầu mới.

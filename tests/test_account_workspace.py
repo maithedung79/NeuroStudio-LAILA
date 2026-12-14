@@ -294,3 +294,66 @@ def test_real_worker_import_train_evaluate_and_download(tmp_path):
             assert any(name.endswith("train.py") for name in archive.namelist())
         assert b.get(API + "/runs").json() == []
         b.close()
+
+
+def test_account_queue_limit_replay_and_release(accounts):
+    a, b = accounts
+    run = {"project_id": create(a)["id"], "revision": 1, "idempotency_key": "first"}
+    first = a.post(API + "/runs", json=run).json()
+    for _ in range(2):
+        assert a.post(API + "/explain").status_code == 200
+    assert a.get(API + "/system/status").json()["queue"] == {"active": 3, "limit": 3}
+    assert b.get(API + "/system/status").json()["queue"]["active"] == 0
+    assert b.post(API + "/explain").status_code == 200
+    assert a.post(API + "/runs", json=run).json()["id"] == first["id"]
+    denied = a.post(API + "/explain")
+    assert denied.status_code == 429
+    assert denied.json()["code"] == "JOB_LIMIT_REACHED"
+    assert len(a.get(API + "/runs").json()) == 3
+    assert a.post(API + "/runs/" + first["id"] + "/cancel").status_code == 200
+    assert a.post(API + "/explain").status_code == 200
+
+
+def test_atomic_queue_limit(accounts, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from neurostudio.storage import QueueFull
+
+    store = Store(tmp_path)
+    workspace = store.for_owner(accounts[0].headers["X-Neuro-Account"])
+
+    def submit(_):
+        try:
+            return workspace.enqueue("explain", {})["id"]
+        except QueueFull:
+            return None
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        accepted = list(filter(None, pool.map(submit, range(16))))
+    assert len(accepted) == 3
+    workspace.state(accepted[0], "CANCEL_REQUESTED")
+    assert submit(None) is None
+    workspace.state(accepted[0], "INTERRUPTED")
+    assert submit(None)
+    for _ in range(5):
+        store.enqueue("explain", {})
+    assert store.queue_usage() is None
+
+
+def test_round_robin_keeps_fifo_and_skips_unready(accounts, tmp_path):
+    from neurostudio.supervisor import Supervisor
+
+    store = Store(tmp_path)
+    supervisor = Supervisor(store)
+    a, b = [store.for_owner(c.headers["X-Neuro-Account"]) for c in accounts]
+
+    def submit(owner):
+        return supervisor.submit(owner, "explain", {})["id"]
+
+    a1, a2, a3, b1, b2 = map(submit, [a, a, a, b, b])
+    for job in (a1, a2, a3, b1, b2):
+        if job != a1:
+            supervisor.ready(job)
+    assert supervisor.claim_next()["id"] == b1
+    supervisor.ready(a1)
+    assert [supervisor.claim_next()["id"] for _ in range(4)] == [a1, b2, a2, a3]
+    assert supervisor.claim_next() is None

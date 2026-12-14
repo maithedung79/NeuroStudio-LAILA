@@ -2,6 +2,10 @@
 
 **Tiếp tục ở nhánh [`feat/38-codex-account-workspace`](https://github.com/maithedung79/NeuroStudio-LAILA/tree/feat/38-codex-account-workspace).** Nhánh tích hợp dựa trên `d3691a6` của [PR #40](https://github.com/maithedung79/NeuroStudio-LAILA/pull/40), có cùng lịch sử với `main` tại `a4f4b05`. Mã của PR #40 đã có trong lịch sử nhánh. Không cần chép lại hoặc sửa nhánh của người khác.
 
+## Cập nhật sau 9bb16f2
+
+Đã thêm 3 chỗ cho mỗi tài khoản, kiểm tra nguyên tử trong SQLite, luân phiên lượt giữa tài khoản và hiển thị số chỗ trong Quản lý tác vụ. Xem [hướng dẫn](WEB_ACCOUNTS.md#quản-lý-tác-vụ) và `tests/test_account_workspace.py`. Không thay đổi dữ liệu cũ. Tác vụ vượt hạn mức từ phiên trước vẫn chạy đến hết. Đây là giới hạn hàng đợi, chưa phải giới hạn thời gian CPU hay dung lượng ổ đĩa.
+
 ## Nhận việc trong phiên mới
 
 Với thư mục mới, chạy các lệnh sau.

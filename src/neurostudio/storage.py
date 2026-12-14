@@ -16,6 +16,13 @@ from .auth.project_writes import clone_project, create_project, project_row
 from .util import canonical
 
 
+ACCOUNT_JOB_LIMIT = 3
+
+
+class QueueFull(Exception):
+    pass
+
+
 class Conflict(Exception):
     pass
 
@@ -198,6 +205,18 @@ class Workspace:
                 )
             ]
 
+    def _active_count(self, db):
+        return db.execute(
+            f"SELECT count(*) FROM jobs WHERE owner_id IS ? AND state NOT IN {_TERMINAL_SQL}",
+            (self.owner_id,),
+        ).fetchone()[0]
+
+    def queue_usage(self):
+        if self.owner_id is None:
+            return None
+        with self.connect() as db:
+            return {"active": self._active_count(db), "limit": ACCOUNT_JOB_LIMIT}
+
     def enqueue(self, kind, spec, project_id=None, parent=None, key=None):
         id, now = uuid.uuid4().hex, time.time()
         if key is not None and (not isinstance(key, str) or not 1 <= len(key) <= 256):
@@ -233,6 +252,9 @@ class Workspace:
                 != spec.get("project_revision", project["revision"])
             ):
                 raise Conflict("Dự án đã thay đổi ở tab khác. Tải lại trước khi chạy.")
+            # In the same BEGIN IMMEDIATE as the insert, after idempotent replays.
+            if self.owner_id is not None and self._active_count(db) >= ACCOUNT_JOB_LIMIT:
+                raise QueueFull
             db.execute(
                 "INSERT INTO jobs(id,kind,state,spec,project_id,parent_id,created,updated,idempotency,owner_id) "
                 "VALUES(?,?,'QUEUED',?,?,?,?,?,?,?)",
@@ -357,6 +379,14 @@ class Store(Workspace):
             CREATE TABLE IF NOT EXISTS progress(id TEXT PRIMARY KEY,body TEXT);
             """)
         migrate_ownership(self.root / "studio.db")
+        with self.connect() as db:
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_jobs_active ON jobs(owner_id, created) "
+                f"WHERE state NOT IN {_TERMINAL_SQL}"
+            )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_jobs_queued ON jobs(created, id) WHERE state='QUEUED'"
+            )
 
     def for_owner(self, owner_id):
         return Workspace(self.root, owner_id)
@@ -371,6 +401,16 @@ class Store(Workspace):
                     (state,) if state else (),
                 )
             ]
+
+    def queue_heads(self):
+        # Poll lightweight identifiers only. Read the full spec once after claim.
+        heads = {}
+        with self.connect() as db:
+            for row in db.execute(
+                "SELECT owner_id,id FROM jobs WHERE state='QUEUED' ORDER BY created,id"
+            ):
+                heads.setdefault(row["owner_id"], row["id"])
+        return heads
 
     def claim(self, id):
         with self.connect() as db:

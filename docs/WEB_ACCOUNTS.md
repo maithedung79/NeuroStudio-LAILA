@@ -56,9 +56,15 @@ Thư mục dùng chung được chọn theo `--data-dir`, tiếp đến là `NEU
 
 Chế độ `--local` chỉ dùng trên máy cá nhân với loopback. Các tác vụ cài đặt, chẩn đoán, sao lưu và khôi phục toàn máy có thể chạm tới dữ liệu của mọi tài khoản. Chỉ người vận hành được dùng chế độ này. Không chuyển tiếp cổng của nó qua proxy.
 
+## Quản lý tác vụ
+
+Mở **Quản lý tác vụ** để xem số chỗ còn trống. Mỗi tài khoản có 3 chỗ dùng chung cho nhập dữ liệu, huấn luyện, đánh giá, xuất tệp và các tác vụ nền khác. Khi đầy, chờ một tác vụ kết thúc hoặc hủy tác vụ trong danh sách rồi thử lại. Yêu cầu dừng đang chờ xử lý vẫn chiếm chỗ.
+
+Máy chủ chạy lần lượt từng tác vụ. Các tài khoản có tác vụ sẵn sàng được luân phiên theo lượt, mỗi tài khoản chạy tác vụ cũ nhất trước. Một lượt huấn luyện dài vẫn có thể khiến tài khoản khác phải chờ. Khởi động lại sẽ giữ các tác vụ đã lưu và xếp lại lượt theo thời điểm gửi. Chế độ cá nhân `--local` không giới hạn số chỗ.
+
 ## Dùng thử trong nhóm tin cậy
 
-Đây là cấu hình máy chủ thử nghiệm riêng. Đặt dịch vụ sau lớp kiểm soát truy cập của nhóm và proxy HTTPS. Chỉ những người được phép vào URL thử nghiệm mới nên tiếp cận trang đăng ký. Tất cả người dùng chia sẻ CPU, GPU, đĩa và một hàng đợi worker chạy tuần tự. Phiên bản này chưa có cách ly tiến trình bằng container hoặc hạn mức từng người. Không đưa dịch vụ ra Internet công cộng.
+Đây là cấu hình máy chủ thử nghiệm riêng. Đặt dịch vụ sau lớp kiểm soát truy cập của nhóm và proxy HTTPS. Chỉ những người được phép vào URL thử nghiệm mới nên tiếp cận trang đăng ký. Tất cả người dùng chia sẻ CPU, GPU, đĩa và một hàng đợi worker chạy tuần tự. Mỗi tài khoản có tối đa 3 tác vụ chưa kết thúc. Chưa có cách ly bằng container hay hạn mức CPU, bộ nhớ và đĩa theo tài khoản. Không đưa dịch vụ ra Internet công cộng.
 
 Ví dụ cho proxy và ứng dụng cùng máy, thay tên miền mẫu bằng tên thực tế.
 

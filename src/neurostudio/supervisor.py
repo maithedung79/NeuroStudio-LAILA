@@ -32,6 +32,8 @@ class Supervisor:
     def __init__(self,store,engine_python=None):
         self.store=store;self.root=store.root;self.engine_python=engine_python or os.environ.get('NEUROSTUDIO_ENGINE_PYTHON',sys.executable)
         self.operation_lock=threading.RLock()
+        self._turns = {}
+        self._last_owner = object()
         self.halt=threading.Event();self.process=None;self.active=None;self.thread=None
     def start(self):
         # Workspace lock in launcher prevents multiple owners. A previous supervisor owns no surviving processes:
@@ -74,15 +76,28 @@ class Supervisor:
         flag='stop' if stop else 'cancel';(self.directory(id)/flag).touch()
         workspace.state(id,'STOP_REQUESTED' if stop else 'CANCEL_REQUESTED')
         return workspace.job(id)
+    def claim_next(self):
+        # Retain waiting owners' order. New arrivals join before the previous
+        # winner, so a burst from one account never monopolizes the worker.
+        heads = self.store.queue_heads()
+        self._turns = dict.fromkeys(owner for owner in self._turns if owner in heads)
+        self._turns.update(dict.fromkeys(heads))
+        if self._last_owner in heads:
+            del self._turns[self._last_owner]
+            self._turns[self._last_owner] = None
+        for owner in self._turns:
+            identifier = heads[owner]
+            if (self.directory(identifier)/'ready').exists() and self.store.claim(identifier):
+                self._last_owner = owner
+                return self.store.for_owner(owner).job(identifier)
+        return None
+
     def loop(self):
         while not self.halt.wait(0.2):
-            jobs=self.store.pending_jobs(state='QUEUED')
-            if not jobs:continue
-            job=jobs[0];out=self.directory(job['id'])
+            job = self.claim_next()
+            if not job:continue
+            out=self.directory(job['id'])
             workspace=self.store.for_owner(job['owner_id'])
-            # Submit stages all files before exposing a runnable marker.
-            if not (out/'ready').exists():continue
-            if not self.store.claim(job['id']):continue
             self.active=job['id']
             env=os.environ.copy()
             env.pop('NEUROSTUDIO_AUTH_SECRET',None)
