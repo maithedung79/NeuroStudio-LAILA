@@ -6,6 +6,8 @@
 
 Đã thêm 3 chỗ cho mỗi tài khoản, kiểm tra nguyên tử trong SQLite, luân phiên lượt giữa tài khoản và hiển thị số chỗ trong Quản lý tác vụ. Xem [hướng dẫn](WEB_ACCOUNTS.md#quản-lý-tác-vụ) và `tests/test_account_workspace.py`. Không thay đổi dữ liệu cũ. Tác vụ vượt hạn mức từ phiên trước vẫn chạy đến hết. Đây là giới hạn hàng đợi, chưa phải giới hạn thời gian CPU hay dung lượng ổ đĩa.
 
+Đã giới hạn đăng ký, đăng nhập, đổi mật khẩu và thêm phản hồi 429 song ngữ. Kiểm tra IP proxy theo WEB_ACCOUNTS.md. Chạy `uv run --no-sync pytest -q tests/test_auth_throttle.py` để kiểm tra.
+
 ## Nhận việc trong phiên mới
 
 Với thư mục mới, chạy các lệnh sau.

@@ -33,6 +33,7 @@ const vi = {
     confirmPassword: 'Mật khẩu xác nhận không khớp.',
   },
   errors: {
+    AUTH_RATE_LIMITED: 'Quá nhiều yêu cầu. Vui lòng thử lại sau một phút.',
     INVALID_CREDENTIALS: 'Email, tên đăng nhập hoặc mật khẩu không đúng.',
     USER_ALREADY_EXISTS: 'Tên đăng nhập hoặc email đã được sử dụng.',
     VALIDATION_ERROR: 'Kiểm tra lại thông tin đã nhập.',
@@ -91,6 +92,7 @@ const en: typeof vi = {
     confirmPassword: 'Passwords do not match.',
   },
   errors: {
+    AUTH_RATE_LIMITED: 'Too many requests. Please try again in a minute.',
     INVALID_CREDENTIALS: 'The email, username or password is incorrect.',
     USER_ALREADY_EXISTS: 'This username or email is already in use.',
     VALIDATION_ERROR: 'Please check the information you entered.',

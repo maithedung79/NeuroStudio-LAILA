@@ -80,3 +80,7 @@ uv run --no-sync neurostudio --no-browser --port 8765 --data-dir /srv/neurostudi
 - Tài khoản không thể chạy mã Python tùy chỉnh cho loss/metric, trỏ đến tệp trọng số tùy ý trên máy chủ hay chạy tác vụ bảo trì toàn máy. Cần môi trường chạy mã riêng nếu mở rộng sang người dùng không tin cậy.
 
 Xem [hợp đồng HTTP](API.md), [kiến trúc](ARCHITECTURE.md) và [kết quả kiểm thử web](WEB_TEST_REPORT.md).
+
+### Khi gặp thông báo quá nhiều yêu cầu
+
+Chờ một phút trước khi đăng nhập, đăng ký hoặc đổi mật khẩu lại. Xem [hạn mức xác thực](API.md#giới-hạn-xác-thực). Với một reverse proxy trên loopback, đặt `proxy_set_header X-Forwarded-For $remote_addr` để ghi đè giá trị từ máy khách. Nếu dùng proxy riêng, chỉ cấu hình `FORWARDED_ALLOW_IPS` cho IP của proxy tin cậy và chặn truy cập trực tiếp đến ứng dụng. Nếu không nhận diện được IP thật thì những người dùng cùng proxy chia sẻ hạn mức. Khi triển khai nhiều tiến trình cần giới hạn chung tại proxy.

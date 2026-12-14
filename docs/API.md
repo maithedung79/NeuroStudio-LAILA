@@ -317,3 +317,7 @@ Máy chủ lọc dự án và lượt chạy trong SQLite trước khi xếp th�
 ### Hạn mức tác vụ
 
 `GET /api/v1/system/status` trả thêm `queue` với dạng `{"active": 1, "limit": 3}` cho tài khoản hiện tại hoặc `null` khi chạy cục bộ. Số tác vụ tính cả yêu cầu hủy và dừng chưa kết thúc. Khi hết chỗ, yêu cầu tạo tác vụ trả HTTP 429 với `code=JOB_LIMIT_REACHED` và `detail`. Gửi lại cùng yêu cầu với cùng khóa idempotency hợp lệ vẫn trả về lượt chạy cũ. Chờ tác vụ kết thúc hoặc hủy trước khi gửi yêu cầu mới.
+
+### Giới hạn xác thực
+
+Chế độ tài khoản giới hạn trong cửa sổ trượt 60 giây theo địa chỉ máy khách mà ASGI nhận được. Mỗi địa chỉ có 5 lần đăng ký, 10 lần đăng nhập và 5 lần đổi mật khẩu. Tổng cộng tối đa 120 yêu cầu thuộc ba nhóm này cho mỗi tiến trình trong 60 giây. Tính cả yêu cầu hợp lệ và lỗi kiểm tra biểu mẫu. Khi bị giới hạn, máy chủ trả HTTP 429, `code=AUTH_RATE_LIMITED` và `Retry-After` theo giây. Trạng thái ở bộ nhớ, đặt lại khi khởi động.

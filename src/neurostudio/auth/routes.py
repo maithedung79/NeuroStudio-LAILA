@@ -21,8 +21,20 @@ class AccountRoute(APIRoute):
 
     def get_route_handler(self):
         handler = super().get_route_handler()
+        action = self.path.rsplit("/", 1)[-1]
 
         async def handle(request: Request) -> Response:
+            throttle = getattr(request.app.state, "auth_throttle", None)
+            if throttle and action in throttle.LIMITS:
+                # Use the ASGI peer, never parse arbitrary forwarding headers here.
+                peer = request.client.host if request.client else "unknown"
+                delay = throttle.retry_after(action, peer)
+                if delay:
+                    return JSONResponse(
+                        {"code": "AUTH_RATE_LIMITED", "detail": "Quá nhiều yêu cầu. Vui lòng thử lại sau một phút."},
+                        status_code=429,
+                        headers={"Retry-After": str(delay), "Cache-Control": "no-store"},
+                    )
             try:
                 response = await handler(request)
             except AuthError as error:

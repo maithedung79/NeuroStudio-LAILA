@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI
 
+from .throttle import AuthThrottle
 from .account import create_account_router
 from .ownership_repo import SQLiteOwnershipRepository
 from .repository import SQLiteUserRepository
@@ -75,5 +76,6 @@ def configure_accounts(
         secret=signing_key(root), session_store=sessions, lookup_user=users.get_by_id
     )
     state.auth_service = service
+    state.auth_throttle = AuthThrottle()
     app.include_router(create_auth_router(users, service))
     app.include_router(create_account_router(users, service))

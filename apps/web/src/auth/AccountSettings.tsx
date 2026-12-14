@@ -88,7 +88,9 @@ export function AccountSettings({ user, api, save, logout, updateProfile, passwo
       await task();
     } catch (error) {
       const archiveError = error instanceof WorkspaceError && error.message.startsWith('ACCOUNT_ARCHIVE');
-      const message = archiveError
+      const message = error instanceof WorkspaceError && error.code === 'AUTH_RATE_LIMITED'
+        ? en ? 'Too many requests. Please try again in a minute.' : error.message
+        : archiveError
         ? en
           ? 'Choose a valid account ZIP exported by Neuro Studio.'
           : 'Chọn đúng tệp ZIP đã tải từ mục Tài khoản của Neuro Studio.'
