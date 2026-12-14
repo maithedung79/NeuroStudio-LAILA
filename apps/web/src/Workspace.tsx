@@ -19,7 +19,8 @@ import {ExplorationStudio} from './ExplorationStudio';
 import {LearningStudio} from './LearningStudio';
 import {TaskStudio} from './TaskStudio';
 import {ProjectSwitcher} from './ProjectSwitcher';
-import {AboutUs,UserGuide,TaskManager} from './ProductPages';
+import {AboutUs,UserGuide} from './ProductPages';
+import {TaskManager} from './TaskManager';
 import {SplitImport} from './SplitImport';
 import {MaintenancePanel} from './MaintenancePanel';
 import {HardwarePanel} from './HardwarePanel';
@@ -27,9 +28,7 @@ import '@xyflow/react/dist/style.css';
 import {AreaChart,Area,LineChart,Line,CartesianGrid,XAxis,YAxis,Tooltip,ResponsiveContainer,BarChart,Bar} from 'recharts';
 import {History,Activity,ArrowRight,ArrowLeft,BookOpen,Box,Check,ChevronDown,ChevronRight,Copy,Database,Download,FileCode2,FlaskConical,FolderOpen,GitBranch,HelpCircle,Layers3,Leaf,LoaderCircle,Play,Plus,RotateCcw,RotateCw,Save,Search,Settings2,ShieldCheck,Square,Upload,X,ZoomIn,AlertCircle,Cpu,Trash2} from 'lucide-react';
 type Any=any;
-const taskNames:Any={benchmark_download:'Tải dữ liệu mẫu',task_import:'Nhập dữ liệu chuyên sâu',task_study:'Tìm learning rate phù hợp',task_train:'Huấn luyện mô hình',task_evaluate:'Đánh giá test',task_predict:'Dự đoán mẫu mới',task_export:'Xuất Python',study:'Kiểm tra chéo / hyperparameters',train:'Huấn luyện',profile:'Khám phá dữ liệu',import:'Nhập dữ liệu',download:'Tải dữ liệu',doctor:'Kiểm tra thiết bị',evaluate:'Đánh giá test',inference:'Dự đoán',export:'Xuất Python',preview:'Xem tiền xử lý',explain:'Minh họa phép tính',exploration:'Khám phá dữ liệu',exploration_export:'Xuất Python',feature_maps:'Xem feature maps',backup:'Sao lưu',restore:'Khôi phục',clean:'Làm sạch dữ liệu'};
-const terminal=['COMPLETED','FAILED','CANCELLED','INTERRUPTED'];
-const statusNames:Any={QUEUED:'Đang chờ',PREPARING:'Chuẩn bị',RUNNING:'Đang chạy',EVALUATING:'Đánh giá',COMPLETED:'Hoàn tất',FAILED:'Có lỗi',CANCELLED:'Đã hủy',INTERRUPTED:'Đã dừng',CANCEL_REQUESTED:'Đang hủy',STOP_REQUESTED:'Chờ checkpoint'};
+import {taskNames, terminal, statusNames} from './jobLabels';
 const labs=[{name:'Dữ liệu',en:'Data Lab',icon:Database},{name:'Mô hình',en:'Model Lab',icon:GitBranch},{name:'Huấn luyện',en:'Training Lab',icon:Activity},{name:'Đánh giá',en:'Evaluation Lab',icon:FlaskConical},{name:'Xuất dự án',en:'Export Lab',icon:FileCode2}];
 const clone=(x:Any)=>structuredClone(x);
 export default function Workspace(props: WorkspaceSession & Preferences){
@@ -267,7 +266,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
     if(unavailable)setNotice(txt('Chọn lại bộ dữ liệu của dự án vừa nhập.','Reconnect the dataset for the imported project.'))
    });e.target.value=''}}/>
   </main>
-  {jobs.some(j=>!terminal.includes(j.state))&&<div className="job-toast"><LoaderCircle className="spin" size={17}/><span>{system?.progress?`${t('Đang tải CIFAR-10')} - ${system.progress.percent}%`:t(`${jobs.filter(j=>!terminal.includes(j.state)).length} tác vụ đang chờ / chạy`)}</span><button className="text-btn" onClick={()=>setPage('monitor')}>{t('Xem')}</button></div>}
+  {page!=='monitor'&&jobs.some(j=>!terminal.includes(j.state))&&<div className="job-toast"><LoaderCircle className="spin" size={17}/><span>{system?.progress?`${t('Đang tải CIFAR-10')} - ${system.progress.percent}%`:t(`${jobs.filter(j=>!terminal.includes(j.state)).length} tác vụ đang chờ / chạy`)}</span><button className="text-btn" onClick={()=>setPage('monitor')}>{t('Xem')}</button></div>}
  </div></AccountMode.Provider>
 }
 function Stat({label,value}:{label:string,value:Any}){return <div className="stat"><span>{label}</span><strong>{value}</strong></div>}

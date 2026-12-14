@@ -1,0 +1,121 @@
+import { useEffect, useState } from 'react';
+import { Activity, Square } from 'lucide-react';
+import type { StudioApi } from './auth/bootstrap/session';
+import { getLanguage, t } from './i18n';
+import { statusNames, taskNames, terminal } from './jobLabels';
+
+type Job = { id: string; name?: string; kind: string; state: string; created: number; error?: string };
+type Resources = {
+  cpu_percent: number;
+  ram?: { used_gb: number; total_gb: number };
+  gpus?: { index: number; name: string; utilization_percent: number; memory_used_mb: number; memory_total_mb: number }[];
+  gpu_error?: string;
+};
+type Props = {
+  api: StudioApi;
+  jobs: Job[];
+  queue?: { active: number; limit: number } | null;
+  onError: (error: unknown) => void;
+};
+
+export function TaskManager({ api, jobs, onError, queue }: Props) {
+  const en = getLanguage() === 'en';
+  const [usage, setUsage] = useState<Resources | null>(null);
+  const [filter, setFilter] = useState('active');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true, pending = false;
+    async function poll() {
+      if (pending) return;
+      pending = true;
+      try {
+        const result = await api('/system/resources');
+        if (live) setUsage(result);
+      } catch (error) {
+        if (live) onError(error);
+      } finally {
+        pending = false;
+      }
+    }
+    void poll();
+    const timer = setInterval(poll, 3000);
+    return () => { live = false; clearInterval(timer); };
+  }, [api]);
+
+  const active = jobs.filter(job => !terminal.includes(job.state));
+  const visible = filter === 'active' ? active : filter === 'failed' ? jobs.filter(job => job.state === 'FAILED') : jobs;
+  const free = queue ? Math.max(0, queue.limit - queue.active) : 0;
+  async function cancel(id: string) {
+    setBusy(true);
+    try {
+      await api('/runs/' + id + '/cancel', {});
+    } catch (error) {
+      onError(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className="content task-manager">
+    <div className="page-heading">
+      <div>
+        <h1>{en ? 'Task manager' : 'Quản lý tác vụ'}</h1>
+        <p>{queue
+          ? en ? 'Your jobs take turns with other accounts. Hardware usage covers the whole server.'
+            : 'Tác vụ của bạn chạy luân phiên với các tài khoản khác. Thống kê phần cứng tính trên toàn máy chủ.'
+          : en ? 'Local jobs and machine usage. Hardware statistics include all processes on this server.'
+            : 'Tác vụ cục bộ và tài nguyên máy. Thống kê phần cứng bao gồm mọi tiến trình trên máy chủ.'}</p>
+      </div>
+      <Activity size={30}/>
+    </div>
+    <div className="stats three">
+      <div className="stat"><span>CPU</span><strong>{usage?.cpu_percent ?? '-'}%</strong></div>
+      <div className="stat"><span>RAM</span><strong>{usage?.ram?.used_gb ?? '-'} / {usage?.ram?.total_gb ?? '-'} GB</strong></div>
+      <div className="stat queue-summary">
+        <span>{en ? 'Queued / running' : 'Đang chờ / chạy'}</span>
+        <strong>{queue ? queue.active + ' / ' + queue.limit : active.length}</strong>
+        {queue && <small role="status">{free
+          ? (en ? 'Available slots: ' : 'Còn trống: ') + free
+          : en ? 'Queue full. Wait for a job to finish or cancel one.' : 'Đã đầy. Hãy chờ hoặc hủy một tác vụ.'}</small>}
+      </div>
+    </div>
+    <section className="card">
+      <div className="section-head">
+        <h2>{en ? 'Jobs' : 'Tác vụ'}</h2>
+        <select aria-label={en ? 'Job filter' : 'Lọc tác vụ'} value={filter} onChange={e => setFilter(e.target.value)}>
+          <option value="active">{en ? 'Active' : 'Đang hoạt động'}</option>
+          <option value="all">{en ? 'All jobs' : 'Tất cả'}</option>
+          <option value="failed">{en ? 'Failed' : 'Có lỗi'}</option>
+        </select>
+      </div>
+      {visible.length ? <div className="table-scroll"><table>
+        <thead><tr>
+          <th>{en ? 'Job' : 'Tác vụ'}</th><th>{en ? 'State' : 'Trạng thái'}</th>
+          <th>{en ? 'Created' : 'Thời điểm tạo'}</th><th>{en ? 'Actions' : 'Thao tác'}</th>
+        </tr></thead>
+        <tbody>{visible.map(job => <tr key={job.id}>
+          <td><strong>{job.name || t(taskNames[job.kind] || job.kind)}</strong> <small>{job.id.slice(0, 8)}</small>
+            {job.error && <p className="error-text">{t(job.error)}</p>}</td>
+          <td>{t(statusNames[job.state] || job.state)}</td>
+          <td>{new Date(job.created * 1000).toLocaleString(en ? 'en-US' : 'vi-VN')}</td>
+          <td>{!terminal.includes(job.state) && <button className="secondary"
+            disabled={busy || job.state === 'CANCEL_REQUESTED'} onClick={() => void cancel(job.id)}>
+            <Square size={14}/>{en ? 'Cancel' : 'Hủy'}
+          </button>}</td>
+        </tr>)}</tbody>
+      </table></div> : <p className="fine">{filter === 'active'
+        ? en ? 'No queued or running jobs.' : 'Không có tác vụ đang chờ hoặc đang chạy.'
+        : filter === 'failed' ? en ? 'No failed jobs.' : 'Không có tác vụ bị lỗi.'
+        : en ? 'No jobs yet.' : 'Chưa có tác vụ.'}</p>}
+    </section>
+    <section className="card">
+      <h2>GPU</h2>
+      {usage?.gpus?.length ? usage.gpus.map(g => <div className="column-stat" key={g.index}>
+        <strong>GPU {g.index} - {g.name}</strong>
+        <span>{g.utilization_percent}% - {g.memory_used_mb} / {g.memory_total_mb} MB</span>
+      </div>) : <p>{en ? 'No NVIDIA GPU statistics available. CPU training remains available.'
+        : 'Không đọc được thống kê NVIDIA GPU. Có thể huấn luyện bằng CPU.'}</p>}
+      {usage?.gpu_error && <details><summary>{en ? 'Device details' : 'Chi tiết thiết bị'}</summary><pre>{usage.gpu_error}</pre></details>}
+    </section>
+  </div>;
+}
