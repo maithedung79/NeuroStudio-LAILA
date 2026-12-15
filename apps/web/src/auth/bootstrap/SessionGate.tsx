@@ -33,6 +33,7 @@ export function SessionGate({ children }: { children: (props: WorkspaceSession &
   const [language, changeLanguage] = useState(getLanguage);
   const [theme, changeTheme] = useState(document.documentElement.dataset.theme || 'light');
   const generation = useRef(0);
+  const [visit, setVisit] = useState(0);
   const [link, setLink] = useState(() => emailLink(location.hash));
   const [forgot, setForgot] = useState(false);
   useEffect(() => {
@@ -85,7 +86,7 @@ export function SessionGate({ children }: { children: (props: WorkspaceSession &
       void sync(!event.newValue?.startsWith('profile-'));
     }
     function onReturn(event: PageTransitionEvent) {
-      if (event.persisted) void sync();
+      if (event.persisted) { setVisit(v => v + 1); void sync(); }
     }
     window.addEventListener('storage', onChange);
     window.addEventListener('pageshow', onReturn);
@@ -150,7 +151,7 @@ export function SessionGate({ children }: { children: (props: WorkspaceSession &
   const identity = browser.current ? browser.current.user.id + ':' + browser.current.expires_at : 'local';
   return (
     <BoundWorkspace
-      key={identity}
+      key={`${identity}:${visit}`}
       session={browser}
       sync={sync}
       onProfile={(current) => {
@@ -183,7 +184,14 @@ function BoundWorkspace({
 }) {
   // A new account gets an entirely new workspace, including editor state, polls and event streams.
   const [controller] = useState(() => new AbortController());
-  useEffect(() => () => controller.abort(), [controller]);
+  useEffect(() => {
+    const stop = () => controller.abort();
+    window.addEventListener('pagehide', stop);
+    return () => {
+      window.removeEventListener('pagehide', stop);
+      controller.abort();
+    };
+  }, [controller]);
   const api = useMemo<WorkspaceSession['api']>(() => {
     const request = workspaceApi(session, fetch, controller.signal, () => void sync());
     return async (path: string, body?: unknown, method?: string) => {
