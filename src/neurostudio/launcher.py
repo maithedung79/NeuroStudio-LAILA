@@ -70,7 +70,8 @@ def main():
         if args.production:
             parser.error(str(exc))
         print(
-            "Neuro Studio đang chạy với thư mục này. Mở cửa sổ đang có hoặc chọn --data-dir khác."
+            f"Neuro Studio đang chạy với thư mục này ({root}). Mở cửa sổ đang có hoặc chọn --data-dir khác. "
+            "(Workspace is already open; reuse the running window or pass a different --data-dir.)"
         )
 
 

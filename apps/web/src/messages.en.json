@@ -763,5 +763,16 @@
   "error.SPLIT_TARGET": "Every split CSV must contain the target column with no missing values.",
   "error.SPLIT_COLUMNS": "All split CSV files must share the exact same columns in order.",
   "error.SPLIT_LABELS": "Every validation and test class must also appear in the training split.",
-  "error.CLASS_COUNT": "Class count does not match the dataset target labels."
+  "error.CLASS_COUNT": "Class count does not match the dataset target labels.",
+  "error.OFFLINE_PROFILE": "Choose tabular, analysis or cpu as the offline bundle profile.",
+  "error.OFFLINE_PLATFORM": "This offline bundle does not match your operating system or CPU architecture.",
+  "error.OFFLINE_PERMISSION": "Cannot write to the offline bundle folder. Move to a user-writable folder and try again.",
+  "error.OFFLINE_UV": "The uv tool executable is unavailable on this machine.",
+  "error.OFFLINE_CHECKSUM": "Extracted offline bundle file failed its SHA-256 checksum.",
+  "error.OFFLINE_MISSING_FILE": "A file is missing from the extracted offline bundle. Re-extract the full ZIP.",
+  "error.BACKUP_ARCHIVE_MISSING": "Backup ZIP archive was not found.",
+  "error.WORKSPACE_NOT_FOUND": "The selected --data-dir does not contain studio.db.",
+  "error.WORKSPACE_BUSY": "This workspace is already open in another LAILA process. Stop the launcher first.",
+  "error.BACKUP_ARCHIVE_CORRUPT": "The backup archive is corrupt or not a valid ZIP file.",
+  "Đã khôi phục vào thư mục mới. Khởi động lại với --data-dir trỏ tới thư mục này (chế độ tài khoản cần đăng nhập lại).": "Restored into a new folder. Restart with --data-dir pointing to this folder (account mode requires signing in again)."
 }

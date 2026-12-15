@@ -125,7 +125,14 @@ def main():
             folder = args.bundle.resolve(strict=True)
         else:
             stage(folder)
+        bundle_mb = (
+            f"{args.bundle.stat().st_size / (1024 * 1024):.1f} MB"
+            if args.bundle and args.bundle.is_file()
+            else "source/dir"
+        )
+        t0 = time.monotonic()
         with launch(folder, data, offline=bool(args.bundle), repeat=False) as client:
+            boot_seconds = time.monotonic() - t0
             demo = client.get("templates").raise_for_status().json()["iris"]
             project = client.post("projects", json=demo).raise_for_status().json()
             spec = {"project_id": project["id"], "revision": project["revision"]}
@@ -142,13 +149,77 @@ def main():
             else:
                 raise TimeoutError("Iris did not finish")
             assert detail["evaluation"]["split"] == "validation"
-            print("PASS personal launcher, clean CPU install and real Iris training")
+
+            # Also verify a synthetic CSV with Vietnamese labels & non-last target inside the clean/offline install.
+            csv_body = "dài_cm,nhãn_loài,rộng_cm\n" + "".join(
+                f"{1 + i * 0.1:.2f},{'nhóm_a' if i % 2 == 0 else 'nhóm_b'},{(i % 5) + 0.5:.1f}\n"
+                for i in range(60)
+            )
+            imp = (
+                client.post(
+                    "datasets/import",
+                    files={"file": ("du_lieu.csv", csv_body.encode("utf-8-sig"), "text/csv")},
+                )
+                .raise_for_status()
+                .json()
+            )
+            deadline = time.monotonic() + 90
+            while time.monotonic() < deadline:
+                imp_detail = client.get("runs/" + imp["id"]).raise_for_status().json()
+                if imp_detail["state"] == "COMPLETED":
+                    break
+                assert imp_detail["state"] not in {"FAILED", "CANCELLED", "INTERRUPTED"}, (
+                    imp_detail.get("error")
+                )
+                time.sleep(0.2)
+            else:
+                raise TimeoutError("CSV import did not finish")
+            csv_ds = imp_detail["result"]["dataset"]["id"]
+            csv_cfg = client.get("templates").raise_for_status().json()["iris"]
+            csv_cfg["name"] = "CSV offline test"
+            csv_cfg["data"]["dataset_id"] = csv_ds
+            csv_cfg["data"]["target"] = "nhãn_loài"
+            csv_cfg["data"]["features"] = []
+            csv_cfg["classes"] = 2
+            csv_project = client.post("projects", json=csv_cfg).raise_for_status().json()
+            csv_job = (
+                client.post(
+                    "runs",
+                    json={"project_id": csv_project["id"], "revision": csv_project["revision"]},
+                )
+                .raise_for_status()
+                .json()
+            )
+            deadline = time.monotonic() + 90
+            while time.monotonic() < deadline:
+                csv_detail = client.get("runs/" + csv_job["id"]).raise_for_status().json()
+                if csv_detail["state"] == "COMPLETED":
+                    break
+                assert csv_detail["state"] not in {"FAILED", "CANCELLED", "INTERRUPTED"}, (
+                    csv_detail.get("error")
+                )
+                time.sleep(0.3)
+            else:
+                raise TimeoutError("CSV training did not finish")
+            assert csv_detail["evaluation"]["split"] == "validation"
+            sys_info = client.get("system/status").raise_for_status().json()
+            print(
+                f"PASS personal launcher, clean CPU install (version={sys_info['version']}, "
+                f"bundle={bundle_mb}, startup={boot_seconds:.1f}s) and real Iris + CSV training"
+            )
         with launch(folder, data, offline=bool(args.bundle), repeat=True) as client:
-            assert client.get("projects").raise_for_status().json() == [project]
-            saved = client.get("runs/" + job["id"]).raise_for_status().json()
-            assert saved["state"] == "COMPLETED"
-            assert saved["evaluation"] == detail["evaluation"]
-            print("PASS offline restart, saved project and training history")
+            projects_by_id = {
+                p["id"]: p for p in client.get("projects").raise_for_status().json()
+            }
+            assert projects_by_id == {
+                project["id"]: project,
+                csv_project["id"]: csv_project,
+            }
+            for run_id, expected in ((job["id"], detail), (csv_job["id"], csv_detail)):
+                saved = client.get("runs/" + run_id).raise_for_status().json()
+                assert saved["state"] == "COMPLETED"
+                assert saved["evaluation"] == expected["evaluation"]
+            print("PASS offline restart, saved Iris + CSV projects and training history")
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 import hashlib
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -15,6 +16,18 @@ uv = os.environ.get("NEUROSTUDIO_UV", "uv")
 venv = root / ".venv"
 python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 if not python.exists():
+    probe = root / ".laila-write-probe"
+    try:
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+    except OSError as exc:
+        raise SystemExit(
+            f"WRITE_PERMISSION_DENIED: Không có quyền ghi vào '{root}'. Hãy giải nén LAILA sang thư mục người dùng có quyền ghi rồi thử lại. ({exc})"
+        )
+    if shutil.disk_usage(root).free < 512 * 1024**2:
+        raise SystemExit(
+            "DISK_FULL: Cần tối thiểu 512 MB trống để tạo môi trường cài đặt LAILA. Giải phóng dung lượng đĩa rồi thử lại."
+        )
     subprocess.run([uv, "venv", str(venv), "--python", sys.executable], check=True)
 marker = venv / "neurostudio-installed"
 lock = root / "packaging/core.lock"

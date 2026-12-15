@@ -10,6 +10,7 @@ import shutil
 import sqlite3
 import stat
 import tempfile
+import time
 import zipfile
 
 from .util import atomic_json, file_hash, safe_child
@@ -17,6 +18,41 @@ from .workspace_lock import WorkspaceBusy, workspace_lock
 
 FOLDERS = ("datasets", "runs", "exports", "uploads")
 FORMAT = "neurostudio-workspace-v1"
+
+
+def _rmtree_retry(path: Path) -> None:
+    """Clean temporary directories reliably on Windows where handles linger briefly."""
+    for attempt in range(8):
+        try:
+            shutil.rmtree(path)
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            if attempt == 7:
+                shutil.rmtree(path, ignore_errors=True)
+                return
+            time.sleep(0.05 * (attempt + 1))
+
+
+def _publish_exclusive(pending: Path, destination: Path) -> None:
+    """Publish a finished archive without ever overwriting destination, even on FAT32/exFAT."""
+    try:
+        os.link(pending, destination)
+        return
+    except FileExistsError:
+        raise
+    except OSError:
+        pass
+    try:
+        with pending.open("rb") as src, destination.open("xb") as out:
+            shutil.copyfileobj(src, out, length=1024**2)
+            out.flush()
+            os.fsync(out.fileno())
+        destination.chmod(0o600)
+    except BaseException:
+        destination.unlink(missing_ok=True)
+        raise
 
 
 def check_database(db):
@@ -77,8 +113,9 @@ def backup_workspace(root, destination, control=lambda: None):
     if destination.exists() or destination.is_symlink():
         raise ValueError("BACKUP_DESTINATION_EXISTS")
     destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
-        database = Path(tmp) / "studio.db"
+    tmp = Path(tempfile.mkdtemp(dir=destination.parent))
+    try:
+        database = tmp / "studio.db"
         source_uri = (root / "studio.db").as_uri() + "?mode=ro"
         with (
             closing(sqlite3.connect(source_uri, uri=True)) as source,
@@ -87,7 +124,7 @@ def backup_workspace(root, destination, control=lambda: None):
             source.backup(dest)
             check_database(dest)
         hashes = {}
-        pending = Path(tmp) / "snapshot.zip"
+        pending = tmp / "snapshot.zip"
         with zipfile.ZipFile(pending, "x", zipfile.ZIP_DEFLATED) as archive:
             for path, name in snapshot_files(root, database):
                 control()
@@ -104,8 +141,10 @@ def backup_workspace(root, destination, control=lambda: None):
             )
         pending.chmod(0o600)
         digest = file_hash(pending)
-        # Publish only a complete archive. link fails if another operator won the race.
-        os.link(pending, destination)
+        # Publish only a complete archive. link/open("xb") fails if another operator won the race.
+        _publish_exclusive(pending, destination)
+    finally:
+        _rmtree_retry(tmp)
     return dict(path=str(destination), bytes=destination.stat().st_size, sha256=digest)
 
 
@@ -151,8 +190,8 @@ def invalidate_sessions(db):
         db.execute("DELETE FROM email_actions")
 
 
-def remap_snapshot(destination, old):
-    new = str(destination.resolve())
+def remap_snapshot(destination, old, target_root=None):
+    new = str(Path(target_root or destination).resolve())
 
     def remap(value):
         if isinstance(value, dict):
@@ -192,23 +231,38 @@ def remap_snapshot(destination, old):
 
 def restore_workspace(archive, destination, expected_hash, control=lambda: None):
     archive, destination = Path(archive), Path(destination)
+    if not archive.is_file():
+        raise ValueError("BACKUP_ARCHIVE_MISSING: Không tìm thấy tệp ZIP sao lưu.")
     if file_hash(archive) != expected_hash:
         raise ValueError("BACKUP_CHECKSUM_MISMATCH")
     if destination.exists() or destination.is_symlink():
         raise ValueError("RESTORE_DESTINATION_EXISTS: Không ghi đè workspace đang có.")
-    destination.mkdir(mode=0o700, parents=True)
+    destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    stage = Path(
+        tempfile.mkdtemp(dir=destination.parent, prefix=".restore-staging-")
+    )
+    created_destination = False
     try:
+        old = extract_snapshot(archive, stage, control)
+        remap_snapshot(stage, old, target_root=destination.resolve())
+        destination.mkdir(mode=0o700)
+        created_destination = True
         with workspace_lock(destination):
-            old = extract_snapshot(archive, destination, control)
-            remap_snapshot(destination, old)
+            # Publish assets/runs first and studio.db last so a crash cannot leave
+            # destination with studio.db before its supporting directories exist.
+            for entry in sorted(stage.iterdir(), key=lambda p: p.name == "studio.db"):
+                os.replace(entry, destination / entry.name)
         return dict(
             directory=str(destination.resolve()),
-            message="Đã khôi phục vào thư mục mới. Khởi động với --data-dir trỏ tới thư mục này và đăng nhập lại.",
+            message="Đã khôi phục vào thư mục mới. Khởi động lại với --data-dir trỏ tới thư mục này (chế độ tài khoản cần đăng nhập lại).",
         )
     except WorkspaceBusy:
         # Another launcher acquired the new directory before we could lock it.
         raise
     except BaseException:
         # Only remove the new directory successfully created above.
-        shutil.rmtree(destination, ignore_errors=True)
+        if created_destination:
+            _rmtree_retry(destination)
         raise
+    finally:
+        _rmtree_retry(stage)

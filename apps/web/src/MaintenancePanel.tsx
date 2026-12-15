@@ -10,7 +10,7 @@ const profiles: Record<string, string> = {
 
 type Props = {
   api: (path: string, body?: any) => Promise<any>;
-  jobs: {id: string; kind: string; state: string; profile?: string; error?: string}[];
+  jobs: {id: string; kind: string; state: string; profile?: string; error?: string; sha256?: string; bytes?: number; platform?: string; architecture?: string}[];
   onError: (error: any) => void;
 };
 
@@ -49,12 +49,17 @@ export function MaintenancePanel({api, jobs, onError}: Props) {
     </button>
     {bundles.map(job => {
       const label = (job.profile && profiles[job.profile]) || (en ? 'Offline bundle' : 'Bộ cài offline');
+      const mb = typeof job.bytes === 'number' ? ` · ${(job.bytes / (1024 * 1024)).toFixed(1)} MB` : '';
+      const target = [job.platform, job.architecture].filter(Boolean).join(' ');
       return <div className="column-stat" key={job.id}>
-        <span>{label} · {t(statusNames[job.state] || job.state)}</span>
+        <div>
+          <span>{label} · {t(statusNames[job.state] || job.state)}{mb}{target ? ` · ${target}` : ''}</span>
+          {job.sha256 && <div className="fine">SHA-256: <code>{job.sha256}</code></div>}
+          {job.error && <p className="error-text" role="alert">{job.error}</p>}
+        </div>
         {job.state === 'COMPLETED' &&
           <a className="secondary" href={'/api/v1/runs/' + job.id + '/download'}
              aria-label={t('Tải ZIP') + ' ' + label}>{t('Tải ZIP')}</a>}
-        {job.error && <p>{job.error}</p>}
       </div>;
     })}
     <details>

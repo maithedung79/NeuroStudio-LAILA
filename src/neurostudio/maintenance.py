@@ -13,11 +13,18 @@ from .workspace_lock import WorkspaceBusy, workspace_lock
 def snapshot(root: Path, output: Path):
     root, output = root.resolve(), output.absolute()
     if not (root / "studio.db").is_file():
-        raise ValueError("WORKSPACE_NOT_FOUND")
+        raise ValueError(
+            "WORKSPACE_NOT_FOUND: Thư mục --data-dir không chứa studio.db. Chọn đúng thư mục dữ liệu LAILA."
+        )
     if output.resolve().is_relative_to(root):
         raise ValueError("BACKUP_OUTSIDE_WORKSPACE_REQUIRED")
-    with workspace_lock(root):
-        return backup_workspace(root, output)
+    try:
+        with workspace_lock(root):
+            return backup_workspace(root, output)
+    except WorkspaceBusy as exc:
+        raise WorkspaceBusy(
+            "WORKSPACE_BUSY: Kho dữ liệu đang được mở bởi một phiên LAILA khác. Dừng launcher trước khi sao lưu."
+        ) from exc
 
 
 def main():
@@ -43,9 +50,12 @@ def main():
     args = parser.parse_args()
     try:
         result = args.operation(args)
+    except BadZipFile as error:
+        parser.error(
+            f"BACKUP_ARCHIVE_CORRUPT: Tệp ZIP sao lưu bị hỏng hoặc không phải định dạng ZIP hợp lệ. ({error})"
+        )
     except (
         WorkspaceBusy,
-        BadZipFile,
         ValueError,
         OSError,
         sqlite3.Error,
