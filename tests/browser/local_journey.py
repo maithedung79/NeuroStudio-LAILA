@@ -15,6 +15,7 @@ from web_journey import (
     fits,
     free_port,
     launch_browser,
+    nav,
     rename,
     studio,
     verify_assets,
@@ -25,19 +26,20 @@ def projects(page):
     return page.evaluate("async () => (await fetch('/api/v1/projects')).json()")
 
 
-def lose_write(page, name):
-    def offline(route):
-        if route.request.method == "PUT":
-            route.abort()
-        else:
-            route.continue_()
+def reject_save(route):
+    if route.request.method == "PUT":
+        route.abort()
+    else:
+        route.continue_()
 
-    page.route("**/api/v1/projects/*", offline)
+
+def lose_write(page, name):
+    page.route("**/api/v1/projects/*", reject_save)
     page.get_by_role("button", name="Đổi tên dự án").click()
     page.locator("#project-name").fill(name)
     page.locator("#project-name").press("Enter")
     expect(page.locator(".local-draft")).to_be_visible()
-    page.unroute("**/api/v1/projects/*", offline)
+    page.unroute("**/api/v1/projects/*", reject_save)
 
 
 def drafts(page, url):
@@ -88,6 +90,47 @@ def drafts(page, url):
     print("PASS draft download, retry, refresh, competing tabs and copy at 320px")
 
 
+def duplicate_after_failed_save(page):
+    before = projects(page)
+    name = "Cấu hình mới chưa đồng bộ"
+    lose_write(page, name)
+    nav(page, "Xuất dự án")
+    duplicate = page.get_by_role("button", name="Nhân bản dự án", exact=True)
+
+    # A second failed save must leave the draft open and create no stale clone.
+    page.route("**/api/v1/projects/*", reject_save)
+    with page.expect_request(
+        lambda req: API + "projects/" in req.url and req.method in {"PUT", "POST"}
+    ) as first:
+        duplicate.click()
+    assert first.value.method == "PUT", "Must save edits before cloning"
+    expect(duplicate).to_be_enabled()
+    expect(page.locator(".local-draft")).to_be_visible()
+    assert projects(page) == before
+    page.unroute("**/api/v1/projects/*", reject_save)
+
+    with page.expect_response(lambda r: r.url.endswith("/clone")) as cloned:
+        duplicate.click()
+    assert cloned.value.status == 200
+    copy_id = cloned.value.json()["id"]
+    expect(page.locator(".local-draft")).to_have_count(0)
+    expect(page.locator(".saved")).to_have_text("Đã lưu")
+    page.reload()
+    expect(page.locator(".open-project")).to_have_count(len(before) + 1)
+    expect(page.get_by_role("dialog", name="Khôi phục bản nháp")).to_have_count(0)
+    saved = {p["id"]: p for p in projects(page)}
+    source_id = first.value.url.rsplit("/", 1)[-1]
+    source = saved[source_id]
+    original = next(p for p in before if p["id"] == source_id)
+    assert source["revision"] == original["revision"] + 1
+    assert source["project"]["name"] == name
+    assert saved[copy_id]["project"] == {
+        **source["project"],
+        "name": name + " (bản sao)",
+    }
+    print("PASS export waits for save and duplicates the latest project")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python", type=Path, required=True)
@@ -121,6 +164,7 @@ def main():
             verify_assets(url)
             page.goto(url)
             drafts(page, url)
+            duplicate_after_failed_save(page)
             page.goto("about:blank")
         assert not errors, errors
         context.close()
