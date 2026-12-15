@@ -18,7 +18,22 @@ from web_journey import DESKTOP, browser_options, free_port, launch_browser, stu
 
 def test_exploration_studio(page, python: str, root: Path, tmp_dir: Path) -> None:
     with studio(python, root, free_port(), local=True) as url:
+        external = []
+
+        def loopback_only(route):
+            if route.request.url.startswith(url + "/"):
+                route.continue_()
+            else:
+                external.append(route.request.url)
+                route.abort()
+
+        page.route("**/*", loopback_only)
         page.goto(url)
+        page.get_by_role("button", name="Học cùng LAILA", exact=True).click()
+        page.get_by_role("button", name="Kiểm tra trước khi ngắt mạng").first.click()
+        offline = page.locator(".offline-readiness")
+        expect(offline.locator("tr").filter(has_text="KMeans / PCA")).to_contain_text("Sẵn sàng", timeout=30000)
+        expect(offline.locator("tr").filter(has_text="UMAP")).to_contain_text("Thiếu thành phần")
         page.get_by_role("button", name="Khám phá dữ liệu", exact=True).click()
         expect(page.get_by_role("heading", name="Khám phá dữ liệu")).to_be_visible()
 
@@ -32,6 +47,9 @@ def test_exploration_studio(page, python: str, root: Path, tmp_dir: Path) -> Non
         pills = page.locator("[aria-label='Số điểm theo cụm'] .pill").all_inner_texts()
         total_points = sum(int(text.rsplit(":", 1)[1].strip()) for text in pills)
         assert total_points == 150, pills
+        assert not external, external
+        page.unroute("**/*", loopback_only)
+        print("PASS #88 local-only preflight and real KMeans/PCA")
 
         # 2. Try UMAP (missing umap-learn in tabular venv) -> quick switch back to PCA
         page.get_by_label("Phép chiếu").select_option("umap")

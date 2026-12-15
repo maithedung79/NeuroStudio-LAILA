@@ -284,6 +284,11 @@ def create_app(
             return dict(gpus=[],recommended_profile="cpu",error=None)
         from .hardware import hardware_inventory
         return hardware_inventory()
+    @maintenance.get('/api/v1/system/offline-readiness')
+    def offline_readiness():
+        from .offline_readiness import readiness
+        return readiness(store, supervisor.engine_python)
+
     @maintenance.post('/api/v1/system/doctor')
     def doctor(store: CurrentWorkspace):return enqueue(store, 'doctor',{})
     @workspace.get('/api/v1/templates')

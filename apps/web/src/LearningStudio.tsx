@@ -8,6 +8,7 @@ type Props = {
   path: string;
   setPath: (next: string) => void;
   onProgress: (id: string, value: any) => void;
+  onCheck?: (action:string)=>void;
   onOpen: (action: string) => void;
 };
 
@@ -17,7 +18,7 @@ export function LearningStudio({
   path,
   setPath,
   onProgress,
-  onOpen,
+  onOpen, onCheck,
 }: Props) {
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const en = getLanguage() === 'en';
@@ -160,6 +161,9 @@ export function LearningStudio({
                     {t('Mở bài thực hành')}
                   </button>
 
+                  {onCheck&&<button className="secondary" onClick={()=>onCheck(l.template)}>
+                    {txt('Kiểm tra trước khi ngắt mạng','Check before going offline')}
+                  </button>}
                   <h3>{text(l, 'question')}</h3>
                   {text(l, 'choices').map((choice: string, i: number) => (
                     <button
