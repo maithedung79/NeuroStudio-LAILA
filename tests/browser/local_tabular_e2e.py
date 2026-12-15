@@ -88,6 +88,18 @@ def test_51_onboarding_search_history_trash_and_restart(page, python: str, work:
     print("PASS #51 onboarding, search, config clone, history/trash restore, and full restart")
 
 
+def _start_and_wait_run(page) -> None:
+    with page.expect_response(
+        lambda r: r.url.endswith("/api/v1/runs") and r.request.method == "POST",
+        timeout=20000,
+    ) as resp_info:
+        page.get_by_role("button", name="Bắt đầu huấn luyện").click()
+    assert resp_info.value.ok, resp_info.value.text()
+    run_id = resp_info.value.json()["id"]
+    expect(page.locator(".run-status")).to_contain_text(f"Run {run_id[:8]}", timeout=15000)
+    expect(page.locator(".run-status .pill")).to_have_text("Hoàn tất", timeout=60000)
+
+
 def test_52_to_55_data_graph_compare_predict_and_export_parity(page, python: str, work: Path):
     ws = work / "local52_55"
     vn_csv = work / "vn_flowers.csv"
@@ -127,24 +139,21 @@ def test_52_to_55_data_graph_compare_predict_and_export_parity(page, python: str
         page.locator("input[aria-label='C']").fill("1")
         expect(page.locator(".model-summary")).to_contain_text("Graph hợp lệ", timeout=15000)
         nav(page, "Huấn luyện")
-        page.get_by_role("button", name="Bắt đầu huấn luyện").click()
-        expect(page.locator(".run-status .pill")).to_have_text("Hoàn tất", timeout=60000)
+        _start_and_wait_run(page)
 
         # #54: Train Run 2 (different C = 0.2, same split) -> compare on validation!
         nav(page, "Mô hình")
         page.locator("input[aria-label='C']").fill("0.2")
         expect(page.locator(".saved")).to_have_text("Đã lưu", timeout=15000)
         nav(page, "Huấn luyện")
-        page.get_by_role("button", name="Bắt đầu huấn luyện").click()
-        expect(page.locator(".run-status .pill")).to_have_text("Hoàn tất", timeout=60000)
+        _start_and_wait_run(page)
 
         # Change seed & train Run 3 -> verify mismatch warning in Compare table!
         nav(page, "Dữ liệu")
         page.locator(".split-card input[type='number']").last.fill("99")
         expect(page.locator(".saved")).to_have_text("Đã lưu", timeout=15000)
         nav(page, "Huấn luyện")
-        page.get_by_role("button", name="Bắt đầu huấn luyện").click()
-        expect(page.locator(".run-status .pill")).to_have_text("Hoàn tất", timeout=60000)
+        _start_and_wait_run(page)
 
         nav(page, "Đánh giá")
         cmp_select = page.locator("select[aria-label='Chọn run để so sánh']")
@@ -206,7 +215,7 @@ def main():
     parser.add_argument("--python", type=Path, required=True)
     browser_options(parser)
     args = parser.parse_args()
-    with TemporaryDirectory(prefix="laila-local2-") as temp, sync_playwright() as pw:
+    with TemporaryDirectory(prefix="laila-local2-", ignore_cleanup_errors=True) as temp, sync_playwright() as pw:
         browser = launch_browser(pw, args)
         context = browser.new_context(viewport=DESKTOP, accept_downloads=True, locale="vi-VN")
         page = context.new_page()
