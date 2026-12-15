@@ -76,7 +76,7 @@ export function BatchPredict({api,run,offline}:{api:StudioApi;run:any;offline:bo
           return {};
         });
         if(valid.length){
-          const job=await api('/runs/'+run.id+'/inference',{sample:valid});
+          const job=await api('/runs/'+run.id+'/inference',{sample:valid,row_errors:true});
           if(work.current!==token){void api('/runs/'+job.id+'/cancel',{}).catch(()=>{});return}
           active.current=job.id;
           let status=job;
@@ -87,10 +87,16 @@ export function BatchPredict({api,run,offline}:{api:StudioApi;run:any;offline:bo
             if(work.current!==token)return;
           }
           active.current=null;
-          if(status.state!=='COMPLETED'||status.parent_id!==run.id||status.result?.length!==valid.length)
+          if(status.state!=='COMPLETED'||status.id!==job.id||status.parent_id!==run.id||!Array.isArray(status.result)||status.result.length!==valid.length)
             throw Error(status.error||tr('Kết quả lô không khớp.','Batch result mismatch.'));
           let index=0;
-          for(const item of chunk)if(!item.error)Object.assign(item,status.result[index++]);
+          for(const item of chunk){
+            if(item.error)continue;
+            const prediction=status.result[index++];
+            if(prediction.error==='INFERENCE_UNKNOWN_CATEGORY'){
+              item.error=tr('Giá trị chưa có trong dữ liệu huấn luyện','Unknown category')+' · '+prediction.column;
+            }else Object.assign(item,prediction);
+          }
         }
         done.push(...chunk);show([...done]);
       }

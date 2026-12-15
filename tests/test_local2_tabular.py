@@ -419,3 +419,133 @@ def test_82_legacy_sklearn_export_recovers_categorical_dtypes_from_pipeline(tmp_
     pred = json.loads(out.decode("utf-8"))
     assert pred[0]["label"] in {"hoa_đỏ", "hoa_xanh"}
     assert sum(pred[0]["scores"]) == pytest.approx(1)
+
+
+@pytest.fixture
+def strict_run(tmp_path):
+    path = _write_vietnamese_csv(tmp_path / "strict.csv", include_dup=False)
+    desc = dict(
+        id="strict", kind="csv", name=path.name, path=str(path), hash=file_hash(path)
+    )
+    project = template("iris")
+    project.classes = 2
+    project.data.dataset_id = desc["id"]
+    project.data.target = "nhãn_loài"
+    encoder = next(
+        n for g in project.graphs for n in g.nodes if n.type == "OneHotEncoder"
+    )
+    encoder.params["handle_unknown"] = "error"
+    run = tmp_path / "strict"
+    train(compile_project(project, run / "compiled-project"), desc, run)
+    return run
+
+
+def test_82_strict_demo_uses_fitted_categories_only_in_memory(tmp_path, strict_run):
+    sample = [{"độ_dài": 0.125, "độ_rộng": 0.125, "nhóm": "example"}]
+    assert json.loads((strict_run / "sample.json").read_bytes()) == sample
+    expected = inference(strict_run, [{**sample[0], "nhóm": "A"}])
+    assert inference(strict_run) == expected
+    # Explicit inputs must still obey the fitted encoder.
+    with pytest.raises(ValueError, match="unknown categories"):
+        inference(strict_run, sample)
+
+    # Re-export a legacy run without trusting its original sample or demo script.
+    (strict_run / "sample.json").write_text(
+        '[{"private":"sentinel"}]', encoding="utf-8"
+    )
+    (strict_run / "compiled-project" / "tabular_inference.py").unlink()
+    (strict_run / "compiled-project" / "inference.py").write_text(
+        "raise AssertionError('legacy CLI')", encoding="utf-8"
+    )
+    manifest = strict_run / "manifest.json"
+    data = json.loads(manifest.read_bytes())
+    data.pop("feature_dtypes")
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    cli = tmp_path / "cli"
+    with ZipFile(export_run(strict_run, tmp_path / "export")) as archive:
+        assert json.loads(archive.read("artifacts/sample.json")) == sample
+        archive.extractall(cli)
+    result = subprocess.check_output(
+        [sys.executable, "-E", "inference.py"], cwd=cli, timeout=60
+    )
+    assert json.loads(result) == expected
+    assert json.loads((cli / "artifacts" / "sample.json").read_bytes()) == sample
+
+
+def test_87_bad_category_keeps_other_predictions_in_order(strict_run):
+    rows = [{"độ_dài": 2.5, "độ_rộng": 3, "nhóm": value} for value in ("A", "Z", "B")]
+    with pytest.raises(ValueError, match="unknown categories"):
+        inference(strict_run, rows)
+    results = inference(strict_run, rows, row_errors=True)
+    assert [results[0], results[2]] == inference(strict_run, [rows[0], rows[2]])
+    assert results[1] == {"error": "INFERENCE_UNKNOWN_CATEGORY", "column": "nhóm"}
+    assert inference(strict_run, [rows[1]] * 3, row_errors=True) == [results[1]] * 3
+    # A model error must fail the job rather than look like a bad input.
+    (strict_run / "pipeline.joblib").unlink()
+    with pytest.raises(FileNotFoundError):
+        inference(strict_run, rows, row_errors=True)
+
+
+def test_87_csv_mode_is_opt_in_and_bounded(tmp_path):
+    app = create_app(tmp_path / "local", start_worker=False)
+    store = app.state.store
+    project = template("iris").model_dump()
+    job = store.enqueue("train", {"project": project}, store.create(project)["id"])
+    store.state(job["id"], "COMPLETED")
+    directory = app.state.supervisor.directory(job["id"])
+    directory.mkdir(parents=True)
+    manifest = {"features": ["x"], "feature_dtypes": {"x": "numeric"}}
+    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    path = f"/api/v1/runs/{job['id']}/inference"
+    with TestClient(app, base_url="http://localhost") as client:
+        client.headers["X-NeuroStudio"] = client.get("/api/v1/session").json()["token"]
+        for sample in [None, [], {}, [None], [{"x": 1}] * 129]:
+            assert (
+                client.post(
+                    path, json={"sample": sample, "row_errors": True}
+                ).status_code
+                == 422
+            )
+        rows = [{"x": 1}, {"x": "invalid"}]
+        assert client.post(path, json={"sample": rows}).status_code == 422
+        assert not store.pending_jobs()
+        result = client.post(path, json={"sample": rows, "row_errors": True}).json()
+        task = json.loads(
+            (app.state.supervisor.directory(result["id"]) / "task.json").read_bytes()
+        )
+        assert task["row_errors"] is True and task["sample"] == rows
+        assert task["parent_run"] == job["id"]
+
+
+@pytest.mark.parametrize("mode", ["error", "ignore"])
+def test_87_regression_preserves_encoder_policy_and_multiple_columns(tmp_path, mode):
+    path = tmp_path / "reg.csv"
+    path.write_text(
+        "x,nhóm,buổi,target\n"
+        + "".join(
+            f"{i},{'ABC'[i % 3]},{'sáng' if i % 2 else 'chiều'},{2 * i}\n"
+            for i in range(90)
+        ),
+        encoding="utf-8",
+    )
+    project = template("regression")
+    project.data.dataset_id = "reg"
+    encoder = next(
+        n for g in project.graphs for n in g.nodes if n.type == "OneHotEncoder"
+    )
+    encoder.params["handle_unknown"] = mode
+    desc = dict(id="reg", kind="csv", path=str(path), hash=file_hash(path))
+    run = tmp_path / "run"
+    train(compile_project(project, run / "compiled-project"), desc, run)
+    assert np.isfinite(inference(run)[0]["value"])
+    row = {"x": 5, "nhóm": "A", "buổi": "chiều"}
+    unknown = {**row, "buổi": "tối"}
+    results = inference(
+        run, [row, unknown, {**row, "x": "invalid"}, row], row_errors=True
+    )
+    assert results[0]["value"] == pytest.approx(inference(run, row)[0]["value"])
+    assert results[0] == results[3] and "INFERENCE_INVALID_TYPE" in results[2]["error"]
+    if mode == "error":
+        assert results[1] == {"error": "INFERENCE_UNKNOWN_CATEGORY", "column": "buổi"}
+    else:
+        assert results[1]["value"] == pytest.approx(inference(run, unknown)[0]["value"])

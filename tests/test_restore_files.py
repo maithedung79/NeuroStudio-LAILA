@@ -96,3 +96,66 @@ def test_file_restore_local_only(tmp_path):
             PATH, json={"folder": "C", "sha256": "0" * 64, "size": 10}
         ).status_code in (401, 403)
     assert not (tmp_path / ".restore-input").exists()
+
+
+def test_restart_removes_only_stale_unclaimed_uploads(tmp_path):
+    import os
+    import time
+
+    root = tmp_path / "B"
+    inbox = root / ".restore-input"
+    Store(tmp_path / "A")
+    archive = tmp_path / "original.zip"
+    snapshot(tmp_path / "A", archive)
+    data = archive.read_bytes()
+    body = dict(size=len(data), sha256=hashlib.sha256(data).hexdigest(), folder="C")
+    app = create_app(root, start_worker=False)
+    with TestClient(app, base_url="http://localhost") as client:
+        client.get("/api/v1/session")
+        client.headers.update({"X-NeuroStudio": app.state.token})
+
+        def upload():
+            token = client.post(PATH, json=body).json()["token"]
+            url = PATH + "/" + token
+            result = client.post(
+                url + "/chunk?offset=0", files={"file": ("b.zip", data)}
+            )
+            assert result.is_success and result.json()["destination"]
+            return url, inbox / (token + ".zip")
+
+        old_url, abandoned = upload()
+        _, fresh = upload()
+        queued_url, queued = upload()
+        job = client.post(queued_url + "/confirm").json()
+        active_url, running = upload()
+        active = client.post(active_url + "/confirm").json()
+        app.state.store.state(active["id"], "RUNNING")
+
+    old = time.time() - 86400
+    unrelated = inbox / "my-archive.zip"
+    unrelated.write_bytes(data)
+    for path in (abandoned, queued, running, unrelated):
+        os.utime(path, (old, old))
+
+    app = create_app(root, start_worker=False)
+    with TestClient(app, base_url="http://localhost") as client:
+        client.get("/api/v1/session")
+        client.headers.update({"X-NeuroStudio": app.state.token})
+        assert not abandoned.exists()
+        assert client.delete(old_url).json() == {"discarded": False}
+        for path in (queued, running, fresh, unrelated):
+            assert path.read_bytes() == data
+        # Also reap previously fresh files once they age out during this session.
+        os.utime(fresh, (old, old))
+        live = client.post(PATH, json=body).json()["token"]
+        assert not fresh.exists()
+        current = inbox / (live + ".zip")
+        os.utime(current, (old, old))
+        assert client.post(PATH, json=body).is_success
+        assert current.exists()
+        assert client.delete(PATH + "/" + live).json() == {"discarded": True}
+        assert client.delete(queued_url).json() == {"discarded": False}
+        assert queued.read_bytes() == data and running.read_bytes() == data
+        assert client.post("/api/v1/runs/" + job["id"] + "/cancel").is_success
+        assert not queued.exists()
+    assert archive.read_bytes() == data and unrelated.read_bytes() == data

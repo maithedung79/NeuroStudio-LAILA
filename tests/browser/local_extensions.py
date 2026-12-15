@@ -247,6 +247,77 @@ def batch_csv(page, api, run, python, directory):
     print("PASS #87 BOM, mapping, cancellation, limits and CLI parity on 99 valid rows")
 
 
+def strict_batch_csv(page, python, root):
+    """Keep CSV line numbers across client errors, encoder errors and chunk boundaries."""
+    import csv
+
+    with studio(python, root, free_port(), local=True) as url:
+        api = LocalApi(page, url)
+        source = "x,nhóm,target\n" + "".join(
+            f"{i},{'ABC'[i % 3]},{i % 2}\n" for i in range(120)
+        )
+        uploaded = api.job(
+            "datasets/import",
+            multipart={
+                "file": {
+                    "name": "train.csv",
+                    "mimeType": "text/csv",
+                    "buffer": source.encode(),
+                }
+            },
+        )
+        config = api.get("templates").json()["iris"]
+        config["classes"] = 2
+        config["data"]["dataset_id"] = uploaded["result"]["dataset"]["id"]
+        encoder = next(
+            node
+            for graph in config["graphs"]
+            for node in graph["nodes"]
+            if node["type"] == "OneHotEncoder"
+        )
+        encoder["params"]["handle_unknown"] = "error"
+        run = api.train(api.write("projects", data=config))
+        path = f"runs/{run['id']}/inference"
+        assert api.job(path, data={})["result"][0]["label"] in run["manifest"]["labels"]
+        samples = [{"x": i, "nhóm": "ABC"[i % 3]} for i in range(130)]
+        samples[1]["nhóm"] = "Z"
+        samples[2]["x"] = "lỗi"
+        samples[127]["nhóm"] = "Z"
+        valid = [row for i, row in enumerate(samples) if i not in {1, 2, 127}]
+        expected = api.job(path, data={"sample": valid})["result"]
+        page.goto(url)
+        page.locator(".open-project").click()
+        nav(page, "Đánh giá")
+        panel = page.locator(".batch-predict")
+        panel.locator("summary").click()
+        content = "nhóm,x\n" + "".join(f"{r['nhóm']},{r['x']}\n" for r in samples)
+        panel.locator("input[type=file]").set_input_files(
+            {"name": "strict.csv", "mimeType": "text/csv", "buffer": content.encode()}
+        )
+        panel.get_by_role("button", name="Dự đoán theo lô").click()
+        expect(panel).to_contain_text("Hoàn tất · 130/130", timeout=45000)
+        with page.expect_download() as download:
+            panel.get_by_role("button", name="Tải kết quả CSV").click()
+        with download.value.path().open(encoding="utf-8-sig", newline="") as f:
+            rows = list(csv.DictReader(f))
+        assert [int(r["line"]) for r in rows] == list(range(2, 132))
+        assert [r["line"] for r in rows if r["status"] == "error"] == ["3", "4", "129"]
+        assert "nhóm" in rows[1]["error"] and "nhóm" in rows[127]["error"]
+        assert "x" in rows[2]["error"]
+        for row, prediction in zip(
+            (r for r in rows if r["status"] == "ok"), expected, strict=True
+        ):
+            assert row["label"] == prediction["label"]
+            for label, score in zip(
+                run["manifest"]["labels"], prediction["scores"], strict=True
+            ):
+                assert abs(float(row["probability_" + label]) - score) < 1e-5
+        page.goto("about:blank")
+    print(
+        "PASS #87 strict encoder, mixed errors and second batch preserve all 130 lines"
+    )
+
+
 def notebook(page, python, root):
     from local_csv import train_pair, compare
 
@@ -580,6 +651,7 @@ def main():
         page.on("pageerror", lambda error: errors.append(str(error)))
         dataset_library(page, python, Path(folder) / "Kho dữ liệu")
         run_selection(page, python, Path(folder) / "run selection")
+        strict_batch_csv(page, python, Path(folder) / "strict")
         notebook(page, python, Path(folder) / "notebook")
         offline_reports(page, python, Path(folder) / "reports")
         file_restore(page, python, Path(folder) / "A")

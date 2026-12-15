@@ -128,7 +128,8 @@ def main(directory=None, *, on_event=None):
             atomic_json(out/'result.json',evaluate_holdout(task['project'],task['dataset'],task['run_directory'],save=not isolated))
         elif kind=='inference':
             from neurostudio.engine.portable import inference
-            atomic_json(out/'result.json',inference(task['run_directory'],task.get('sample')))
+            result = inference(task['run_directory'], task.get('sample'), row_errors=task.get('row_errors', False))
+            atomic_json(out / 'result.json', result)
         elif kind=='export':
             from neurostudio.compiler import export_run
             archive=export_run(task['run_directory'],task['output_directory'])

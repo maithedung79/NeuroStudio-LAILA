@@ -1,0 +1,159 @@
+"""Scikit-learn inference shared by the worker and standalone Python exports."""
+
+import json
+import math
+from pathlib import Path
+
+
+def example_rows(features, dtypes):
+    """Build a standalone example from the schema alone, including for legacy exports."""
+    return [
+        {
+            name: "example" if dtypes.get(name) == "categorical" else 0.125
+            for name in features
+        }
+    ]
+
+
+def infer_feature_dtypes(model):
+    """Recover numeric/categorical dtypes from a fitted preprocessing pipeline."""
+    dtypes = {}
+    if "preprocess" in getattr(model, "named_steps", {}):
+        for name, _, cols in getattr(
+            model.named_steps["preprocess"], "transformers_", []
+        ):
+            for c in cols:
+                dtypes[c] = "numeric" if name == "numeric" else "categorical"
+    return dtypes
+
+
+def validate_row(row, expected, dtypes, index=None):
+    # The CSV reader tracks physical line numbers, including multiline cells.
+    location = f" ở mẫu #{index}" if index is not None else ""
+    missing = [col for col in expected if col not in row]
+    if missing:
+        raise ValueError(
+            f"INFERENCE_MISSING_COLUMN: Thiếu cột bắt buộc ({', '.join(missing)}){location}. Hãy bổ sung đủ cột và thử lại."
+        )
+    item = {}
+    for col in expected:
+        val = row[col]
+        if isinstance(val, (dict, list)):
+            raise ValueError(
+                f"INFERENCE_INVALID_TYPE: Cột '{col}'{location} cần giá trị đơn."
+            )
+        if dtypes.get(col) != "numeric":
+            item[col] = val
+        elif val is None or val == "":
+            item[col] = float("nan")
+        elif isinstance(val, bool):
+            raise ValueError(
+                f"INFERENCE_INVALID_TYPE: Cột số '{col}'{location} không nhận giá trị boolean."
+            )
+        else:
+            try:
+                num = float(val)
+            except (TypeError, ValueError, OverflowError) as e:
+                raise ValueError(
+                    f"INFERENCE_INVALID_TYPE: Cột '{col}'{location} cần giá trị số hợp lệ. Hãy sửa trường '{col}' và thử lại."
+                ) from e
+            if not math.isfinite(num):
+                raise ValueError(
+                    f"INFERENCE_INVALID_TYPE: Cột '{col}'{location} phải là số hữu hạn."
+                )
+            item[col] = num
+    return item
+
+
+def validate_rows(rows, expected, dtypes):
+    if isinstance(rows, dict):
+        rows = [rows]
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("INFERENCE_INPUT: Cần một đối tượng hoặc mảng mẫu không rỗng.")
+    for index, row in enumerate(rows, 1):
+        if not isinstance(row, dict):
+            raise ValueError(f"INFERENCE_INPUT: Mẫu #{index} phải là đối tượng JSON.")
+    return [validate_row(row, expected, dtypes, i) for i, row in enumerate(rows, 1)]
+
+
+def strict_categories(model):
+    """Return the fitted vocabularies only where unknown values are rejected."""
+    preprocessor = model.named_steps["preprocess"]
+    for name, pipeline, columns in preprocessor.transformers_:
+        if name != "categorical":
+            continue
+        encoder = pipeline.named_steps["encode"]
+        if encoder.handle_unknown != "error":
+            continue
+        if "impute" in pipeline.named_steps:
+            # SimpleImputer can drop a column that was empty throughout training.
+            columns = pipeline.named_steps["impute"].get_feature_names_out(columns)
+        yield from zip(columns, encoder.categories_, strict=True)
+
+
+def predict(model, frame, labels, regression):
+    if regression:
+        return [{"value": float(value)} for value in model.predict(frame)]
+    return [
+        {"label": labels[int(row.argmax())], "scores": [float(x) for x in row]}
+        for row in model.predict_proba(frame)
+    ]
+
+
+def predict_batch(model, rows, expected, dtypes, labels, regression):
+    """Validate rows separately and predict all accepted rows in one call."""
+    import pandas as pd
+
+    known = {name: set(values) for name, values in strict_categories(model)}
+    results = []
+    valid = []
+    for row in rows:
+        try:
+            item = validate_row(row, expected, dtypes)
+        except ValueError as exc:
+            results.append({"error": str(exc)})
+            continue
+        unknown = next(
+            (name for name, values in known.items() if item[name] not in values), None
+        )
+        if unknown is not None:
+            results.append({"error": "INFERENCE_UNKNOWN_CATEGORY", "column": unknown})
+        else:
+            valid.append(item)
+            results.append(None)
+    if not valid:
+        return results
+    # A model or infrastructure error must still fail the job.
+    predictions = predict(
+        model, pd.DataFrame(valid, columns=expected), labels, regression
+    )
+    positions = (i for i, result in enumerate(results) if result is None)
+    for i, prediction in zip(positions, predictions, strict=True):
+        results[i] = prediction
+    return results
+
+
+def inference(out, sample=None, *, row_errors=False):
+    import joblib
+    import pandas as pd
+
+    out = Path(out)
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    model = joblib.load(out / "pipeline.joblib")
+    expected = manifest["features"]
+    dtypes = manifest.get("feature_dtypes") or infer_feature_dtypes(model)
+    labels = manifest["labels"]
+    task = manifest.get("task")
+    if task is None:
+        task = json.loads((out / "config.json").read_text(encoding="utf-8")).get("task")
+    regression = task == "regression"
+    if row_errors:
+        return predict_batch(model, sample, expected, dtypes, labels, regression)
+    if sample is None:
+        # Resolve the demo in memory. Never write learned categories to sample.json
+        # or silently replace an unknown category supplied by a user.
+        sample = example_rows(expected, dtypes)
+        for name, values in strict_categories(model):
+            sample[0][name] = values[0]
+    cleaned = validate_rows(sample, expected, dtypes)
+    return predict(model, pd.DataFrame(cleaned, columns=expected), labels, regression)

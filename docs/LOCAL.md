@@ -55,7 +55,10 @@ Bạn có thể chạy nhiều workspace độc lập bằng cách trỏ `--data
    - Nhập CSV (hỗ trợ UTF-8 BOM từ Excel, tiếng Việt có dấu, cột nhãn ở bất kỳ vị trí nào) hoặc nhập 3 tệp `train / validation / test` tách biệt.
    - Kiểm tra cảnh báo thiếu dữ liệu, dòng trùng lặp và rò rỉ dữ liệu giữa các tập.
    - Chỉnh đồ thị DataGraph / ModelGraph (lỗi được đánh dấu trực tiếp tới từng block).
-   - Huấn luyện, so sánh nhiều lượt chạy trên validation (kèm cảnh báo khi dataset/split/metric khác nhau), đánh giá một lần trên test độc lập, dự đoán mẫu mới trực tiếp trên UI và xuất gói Python độc lập (`inference.py`, `evaluate.py`, `train.py` — **không kèm dữ liệu gốc**).
+   - Huấn luyện, so sánh nhiều lượt chạy trên validation (kèm cảnh báo khi dataset/split/metric khác nhau), đánh giá một lần trên test độc lập, dự đoán mẫu mới trực tiếp trên UI và xuất gói Python độc lập (`inference.py`, `evaluate.py`, `train.py`).
+   - Trong **Dự đoán từ CSV**, mỗi dòng có kết quả hoặc lý do lỗi. Nếu `OneHotEncoder` đặt `handle_unknown="error"`, dòng có giá trị phân loại lạ sẽ báo tên cột. Các dòng hợp lệ vẫn được dự đoán và giữ nguyên thứ tự trong tệp tải xuống.
+   - Gói Python dùng dữ liệu giả trong `artifacts/sample.json`. Chạy `python inference.py` để thử mô hình. Với bộ mã hóa từ chối giá trị lạ, chương trình chọn giá trị hợp lệ ngay trong bộ nhớ. Khi dùng `--input`, hãy điền giá trị mà mô hình đã học. Có thể xuất lại lượt cũ để cập nhật chương trình dự đoán.
+   - Gói xuất không kèm tệp CSV gốc. Mô hình có thể lưu mẫu huấn luyện, danh mục và thống kê. Hãy kiểm tra cả nhãn, dự đoán và chỉ số dòng trong báo cáo trước khi chia sẻ ZIP.
 2. **Khám phá dữ liệu (Exploration Studio):**
    - Phân cụm KMeans / DBSCAN / Agglomerative kết hợp giảm chiều PCA / t-SNE / UMAP (UMAP cần cài gói `analysis`; nếu chưa có, giao diện gợi ý chuyển nhanh sang PCA).
    - Xuất kết quả cụm và script Python độc lập (`clusters.csv`, `inference.py`).
@@ -70,6 +73,7 @@ Bạn có thể chạy nhiều workspace độc lập bằng cách trỏ `--data
 ## 4. Sao lưu, khôi phục & nâng cấp an toàn / Backup, Restore & Upgrade
 
 - **Sao lưu:** Vào **Máy & cài đặt** → tạo bản sao lưu workspace ZIP (hoặc dùng CLI `python -m neurostudio.maintenance backup --data-dir <dir> --output <backup.zip>`). Luôn ghi lại mã **SHA-256** hiển thị trên giao diện.
+- Trong **Khôi phục từ tệp**, bản ZIP tải lên chỉ là bản tạm. Khi mở lại ứng dụng hoặc bắt đầu lượt tải mới, ứng dụng dọn các bản tạm bị bỏ dở từ 30 phút trước. ZIP gốc và tệp của tác vụ đang chờ hoặc đang chạy được giữ lại.
 - **Khôi phục:** Khôi phục luôn giải nén và kiểm tra tính toàn vẹn trong thư mục staging trước, rồi xuất bản sang **một thư mục đích mới hoàn toàn** (không bao giờ ghi đè workspace hiện có):
   ```powershell
   python -m neurostudio.maintenance restore --archive backup.zip --destination "D:\KhoiPhuc_Moi" --sha256 <SHA256>

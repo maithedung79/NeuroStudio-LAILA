@@ -3,10 +3,12 @@
 from dataclasses import dataclass, field
 import hashlib
 import json
+import logging
 from pathlib import Path, PureWindowsPath
 import re
 import secrets
 import shutil
+import stat
 import threading
 import time
 import zipfile
@@ -18,6 +20,9 @@ from .backup import FORMAT, FOLDERS
 
 CHUNK = 8 * 1024**2
 RESERVE = 32 * 1024**2
+UPLOAD_TTL = 30 * 60
+TOKEN = re.compile(r"[0-9a-f]{32}")
+logger = logging.getLogger(__name__)
 
 
 class Begin(BaseModel):
@@ -93,15 +98,59 @@ def inspect_backup(archive):
         raise ValueError("RESTORE_FORMAT") from exc
 
 
+def cleanup_stale_uploads(store, pending=()):
+    """Reap expired uploads left by an earlier process, never inputs owned by jobs."""
+    inbox = store.root / ".restore-input"
+    if inbox.is_symlink() or inbox.is_junction() or not inbox.is_dir():
+        return
+    cutoff = time.time() - UPLOAD_TTL
+    try:
+        paths = list(inbox.iterdir())
+    except OSError:
+        logger.warning("Could not inspect the restore inbox", exc_info=True)
+        return
+    protected = None
+    for path in paths:
+        if (
+            path.suffix != ".zip"
+            or not TOKEN.fullmatch(path.stem)
+            or path.stem in pending
+        ):
+            continue
+        try:
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_mtime > cutoff:
+                continue
+            if protected is None:
+                # pending_jobs covers the whole queue, including running restores.
+                protected = {
+                    job["spec"].get("upload_token")
+                    for job in store.pending_jobs()
+                    if job["kind"] == "restore"
+                }
+            if path.stem not in protected:
+                path.unlink(missing_ok=True)
+        except FileNotFoundError:
+            continue  # A worker just finished and removed its input.
+        except OSError:
+            logger.warning("Could not remove an expired restore upload", exc_info=True)
+
+
 def discard_upload(root, job):
     if job["kind"] != "restore":
         return
     token = job["spec"].get("upload_token")
-    if token and re.fullmatch("[0-9a-f]{32}", token):
+    inbox = Path(root) / ".restore-input"
+    if (
+        token
+        and TOKEN.fullmatch(token)
+        and not inbox.is_symlink()
+        and not inbox.is_junction()
+    ):
         try:
-            (Path(root) / ".restore-input" / (token + ".zip")).unlink(missing_ok=True)
+            (inbox / (token + ".zip")).unlink(missing_ok=True)
         except OSError:
-            pass
+            logger.warning("Could not remove the restore input", exc_info=True)
 
 
 def routes(store, enqueue):
@@ -113,6 +162,7 @@ def routes(store, enqueue):
         upload = pending.pop(token, None)
         if upload:
             upload.archive.unlink(missing_ok=True)
+        return upload is not None
 
     @router.post("")
     def begin(body: Begin):
@@ -126,15 +176,16 @@ def routes(store, enqueue):
         ):
             raise ValueError("RESTORE_FOLDER")
         dest = store.root.resolve().parent / name
-        check_destination(dest, body.size)
         inbox = store.root / ".restore-input"
-        if inbox.is_symlink():
+        if inbox.is_symlink() or inbox.is_junction():
             raise ValueError("RESTORE_FOLDER")
         inbox.mkdir(exist_ok=True, mode=0o700)
         with lock:
             for key, item in list(pending.items()):
-                if time.monotonic() - item.updated > 1800:
+                if time.monotonic() - item.updated > UPLOAD_TTL:
                     forget(key)
+            cleanup_stale_uploads(store, pending)
+            check_destination(dest, body.size)
             token = secrets.token_hex(16)
             path = inbox / (token + ".zip")
             path.touch(mode=0o600, exist_ok=False)
@@ -179,8 +230,7 @@ def routes(store, enqueue):
     @router.delete("/{token}")
     def cancel(token: str):
         with lock:
-            forget(token)
-        return {"discarded": True}
+            return {"discarded": forget(token)}
 
     @router.post("/{token}/confirm")
     def confirm(token: str):

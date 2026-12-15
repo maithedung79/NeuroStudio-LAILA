@@ -23,19 +23,16 @@ except ImportError:
     from layers import make_layer,LAYER_SPECS
 
 
-def example_rows(features, dtypes):
-    """Build a standalone example from the schema alone, including for legacy exports."""
-    return [{name: "example" if dtypes.get(name) == "categorical" else 0.125 for name in features}]
+if __package__:
+    from . import tabular_inference
+else:  # Generated projects place the module beside runtime.py.
+    import tabular_inference
 
 
-def infer_feature_dtypes(model):
-    """Recover numeric/categorical dtypes from a fitted preprocessing pipeline."""
-    dtypes = {}
-    if "preprocess" in getattr(model, "named_steps", {}):
-        for name, _, cols in getattr(model.named_steps["preprocess"], "transformers_", []):
-            for c in cols:
-                dtypes[c] = "numeric" if name == "numeric" else "categorical"
-    return dtypes
+# Keep the original helpers importable by callers of the portable runtime.
+example_rows = tabular_inference.example_rows
+infer_feature_dtypes = tabular_inference.infer_feature_dtypes
+validate_rows = tabular_inference.validate_rows
 
 
 def dump(path, value):
@@ -636,64 +633,19 @@ def evaluate_holdout(spec,descriptor,out,*,save=True):
     return result
 
 
-def validate_rows(rows, expected, dtypes):
-    if isinstance(rows, dict):
-        rows = [rows]
-    if not isinstance(rows, list) or not rows:
-        raise ValueError("INFERENCE_INPUT: Cần một đối tượng hoặc mảng mẫu không rỗng.")
-    for index, row in enumerate(rows, 1):
-        if not isinstance(row, dict):
-            raise ValueError(f"INFERENCE_INPUT: Mẫu #{index} phải là đối tượng JSON.")
-    cleaned=[]
-    for row_index,row in enumerate(rows):
-        missing=[col for col in expected if col not in row]
-        if missing:
-            raise ValueError(f"INFERENCE_MISSING_COLUMN: Thiếu cột bắt buộc ({', '.join(missing)}) ở mẫu #{row_index+1}. Hãy bổ sung đủ cột và thử lại.")
-        item={}
-        for col in expected:
-            val=row[col]
-            if isinstance(val, (dict, list)):
-                raise ValueError(f"INFERENCE_INVALID_TYPE: Cột '{col}' ở mẫu #{row_index+1} cần giá trị đơn.")
-            if dtypes.get(col)=="numeric":
-                if val is None or val=="":
-                    item[col]=float("nan")
-                elif isinstance(val,bool):
-                    raise ValueError(f"INFERENCE_INVALID_TYPE: Cột số '{col}' ở mẫu #{row_index+1} không nhận giá trị boolean.")
-                else:
-                    try:num=float(val)
-                    except (TypeError,ValueError) as e:
-                        raise ValueError(f"INFERENCE_INVALID_TYPE: Cột '{col}' ở mẫu #{row_index+1} cần giá trị số hợp lệ (nhận: {val!r}). Hãy sửa trường '{col}' và thử lại.") from e
-                    if not math.isfinite(num):
-                        raise ValueError(f"INFERENCE_INVALID_TYPE: Cột '{col}' ở mẫu #{row_index+1} phải là số hữu hạn.")
-                    item[col]=num
-            else:
-                item[col]=val
-        cleaned.append(item)
-    return cleaned
-
-
-def inference(out, sample=None):
-    out=Path(out);spec=json.loads((out/"config.json").read_text(encoding='utf-8'));manifest=json.loads((out/"manifest.json").read_text(encoding='utf-8'))
-    labels=manifest["labels"]
+def inference(out, sample=None, *, row_errors=False):
+    out=Path(out);spec=json.loads((out/"config.json").read_text(encoding='utf-8'))
     if spec["backend"]=="sklearn":
-        import joblib
-        import pandas as pd
-        rows=json.loads((out/"sample.json").read_text(encoding='utf-8')) if sample is None else sample
-        expected=manifest["features"]
-        model=joblib.load(out/"pipeline.joblib")
-        dtypes=manifest.get("feature_dtypes") or infer_feature_dtypes(model)
-        cleaned = validate_rows(rows, expected, dtypes)
-        frame=pd.DataFrame(cleaned)[expected]
-        if spec.get('task')=='regression':return [dict(value=float(value)) for value in model.predict(frame)]
-        scores=model.predict_proba(frame)
-    else:
-        import numpy as np
-        import torch
-        from safetensors.torch import load_file
-        x=np.load(out/"sample.npy",allow_pickle=False) if sample is None else np.asarray(sample,dtype=np.float32)
-        if x.ndim==3:x=x[None]
-        model=build_model(spec);model.load_state_dict(load_file(str(out/"model.safetensors")));model.eval()
-        with torch.inference_mode():scores=model(torch.from_numpy(x).float()).softmax(1).numpy()
+        return tabular_inference.inference(out, sample, row_errors=row_errors)
+    manifest=json.loads((out/"manifest.json").read_text(encoding='utf-8'))
+    labels=manifest["labels"]
+    import numpy as np
+    import torch
+    from safetensors.torch import load_file
+    x=np.load(out/"sample.npy",allow_pickle=False) if sample is None else np.asarray(sample,dtype=np.float32)
+    if x.ndim==3:x=x[None]
+    model=build_model(spec);model.load_state_dict(load_file(str(out/"model.safetensors")));model.eval()
+    with torch.inference_mode():scores=model(torch.from_numpy(x).float()).softmax(1).numpy()
     return [dict(label=labels[int(row.argmax())],scores=[float(x) for x in row]) for row in scores]
 
 

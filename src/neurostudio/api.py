@@ -17,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, ValidationError
 from . import experiments, account_data, operations, personal_data, project_routes, quota
 from .body_limit import BodyLimit
+from .restore_files import cleanup_stale_uploads, routes as restore_file_routes
 from .auth.bootstrap import configure_accounts
 from .auth.contracts import AuthError
 from .auth.dependencies import auth_error_response
@@ -112,6 +113,7 @@ def create_app(
             setup_state.update(state='FAILED',message='Cài đặt bị gián đoạn khi ứng dụng dừng. Có thể thử lại; môi trường cũ vẫn được giữ.')
             atomic_json(store.root/'setup.json',setup_state)
         if start_worker:supervisor.start()
+        if not accounts:cleanup_stale_uploads(store)
         yield
         from .setup import stop_setup
         stop_setup(store.root)
@@ -743,12 +745,21 @@ def create_app(
         body = await request.json()
         if not isinstance(body, dict) or ('sample' in body and body['sample'] is None):
             raise ValueError('INFERENCE_INPUT: Mẫu JSON không được là null.')
-        # An omitted sample explicitly requests the bundled demo for legacy clients.
-        if 'sample' in body and j['spec']['project']['backend'] == 'sklearn':
-            from .engine.portable import validate_rows
+        sample = body.get('sample')
+        tabular = j['spec']['project']['backend'] == 'sklearn'
+        spec = dict(run_directory=str(supervisor.directory(id)), sample=sample)
+        # Only the local CSV importer opts into per-row errors. Ordinary JSON
+        # requests keep their all-or-nothing validation and omitted-sample demo.
+        if body.get('row_errors') is True:
+            if (accounts or not tabular or not isinstance(sample, list)
+                    or not 1 <= len(sample) <= 128 or not all(isinstance(row, dict) for row in sample)):
+                raise ValueError('INFERENCE_INPUT: Cần từ 1 đến 128 mẫu bảng trong chế độ cá nhân.')
+            spec['row_errors'] = True
+        elif sample is not None and tabular:
+            from .engine.tabular_inference import validate_rows
             manifest = read_json(supervisor.directory(id) / 'manifest.json')
-            validate_rows(body['sample'], manifest['features'], manifest.get('feature_dtypes', {}))
-        return enqueue(store, 'inference', dict(run_directory=str(supervisor.directory(id)), sample=body.get('sample')), j['project_id'], id)
+            validate_rows(sample, manifest['features'], manifest.get('feature_dtypes', {}))
+        return enqueue(store, 'inference', spec, j['project_id'], id)
     @workspace.post('/api/v1/runs/{id}/feature-maps')
     async def feature_maps(store: CurrentWorkspace, id:str,request:Request):
         j=store.job(id)
@@ -861,7 +872,6 @@ def create_app(
         payload=dict(version=__version__,jobs=[dict(id=j['id'],kind=j['kind'],state=j['state'],created=j['created']) for j in store.jobs()],setup=read_json(store.root/'setup.json',{}),redacted=True)
         return sanitize_diagnostics(payload,store.root)
     app.include_router(workspace)
-    from .restore_files import routes as restore_file_routes
     maintenance.include_router(restore_file_routes(store, enqueue))
     maintenance.include_router(experiments.router)
     app.include_router(maintenance)
