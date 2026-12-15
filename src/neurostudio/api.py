@@ -555,7 +555,16 @@ def create_app(
                 raise ValueError('STAGING_FAILED: Không thể ghi file thực thi. Kiểm tra dung lượng và quyền ghi workspace.') from e
         return job
     @workspace.get('/api/v1/runs')
-    def runs(store: CurrentWorkspace):return [{**{k:v for k,v in j.items() if k!='spec'},**({'name':j['spec']['config']['name']} if j['kind']=='task_train' else {})} for j in store.jobs()]
+    def runs(store: CurrentWorkspace):
+        summaries = []
+        for job in store.jobs():
+            summary = {key: value for key, value in job.items() if key != "spec"}
+            if job["kind"] == "task_train":
+                summary["name"] = job["spec"]["config"]["name"]
+            elif job["kind"] == "offline_bundle":
+                summary["profile"] = job["spec"].get("profile")
+            summaries.append(summary)
+        return summaries
     @workspace.get('/api/v1/runs/{id}')
     def run(store: CurrentWorkspace, id:str):
         job=store.job(id);out=supervisor.directory(id)
