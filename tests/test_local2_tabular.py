@@ -322,3 +322,26 @@ def test_54_and_55_inference_validation_and_standalone_export_parity(tmp_path: P
     incomplete.mkdir(parents=True)
     with pytest.raises(ValueError, match="RUN_NOT_COMPLETE"):
         export_run(incomplete, tmp_path / "exports" / "fail")
+
+
+def test_67_novice_fixture_supports_two_comparable_runs(tmp_path):
+    path = Path(__file__).resolve().parents[1] / "docs/fixtures/diem_thi_mau.csv"
+    desc = dict(id="pilot", kind="csv", path=str(path), hash=file_hash(path))
+    preview = profile(desc, "kết_quả")
+    assert preview["rows"] == 60 and preview["classes"] == 2
+    assert preview["columns"][2]["missing"] == 2 and not preview["target_missing"]
+    config = template("iris")
+    config.data.dataset_id = "pilot"
+    config.data.target = "kết_quả"
+    config.classes = 2
+    splits = set()
+    for c in [1.0, 0.25]:
+        model = next(g for g in config.graphs if g.kind == "model")
+        model.nodes[0].params["C"] = c
+        out = tmp_path / str(c)
+        train(compile_project(config, out / "compiled-project"), desc, out)
+        splits.add(json.loads((out / "manifest.json").read_text(encoding="utf-8"))["split_hash"])
+        result = inference(out, {"phút_ôn": 45, "bài_tập": 7, "buổi": "Sáng"})
+        assert result[0]["label"] in {"Đạt", "Cần ôn"}
+        assert sum(result[0]["scores"]) == pytest.approx(1)
+    assert len(splits) == 1
