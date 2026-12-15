@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -31,15 +32,34 @@ def atomic_json(path, value):
             f.write(canonical(value))
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, path)
+        for attempt in range(15):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if os.name != "nt" or attempt == 14:
+                    raise
+                time.sleep(0.02 * (attempt + 1))
     finally:
         if os.path.exists(tmp):
-            os.unlink(tmp)
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
 
 
 def read_json(path, default=None):
     p = Path(path)
-    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else default
+    for attempt in range(10):
+        if not p.exists():
+            return default
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except PermissionError:
+            if os.name != "nt" or attempt == 9:
+                raise
+            time.sleep(0.02 * (attempt + 1))
+    return default
 
 
 def data_home():

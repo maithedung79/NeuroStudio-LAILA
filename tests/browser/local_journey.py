@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from playwright.sync_api import expect, sync_playwright
 
 from local_csv import csv_roundtrip
+from local_import import csv_import_checks
 from local_offline import offline_bundle
 from web_journey import (
     API,
@@ -260,6 +261,7 @@ def main():
             if args.offline_zip:
                 offline_bundle(page, url, args.offline_zip)
             page.goto("about:blank")
+        csv_import_checks(page, python, Path(temp).resolve())
         csv_roundtrip(page, python, Path(temp).resolve())
         assert not errors, errors
         context.close()

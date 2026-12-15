@@ -30,9 +30,20 @@ def dump(path, value):
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(value, f, ensure_ascii=False, allow_nan=False, default=str)
             f.flush(); os.fsync(f.fileno())
-        os.replace(tmp, path)
+        for attempt in range(15):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if os.name != "nt" or attempt == 14:
+                    raise
+                time.sleep(0.02 * (attempt + 1))
     finally:
-        if os.path.exists(tmp): os.unlink(tmp)
+        if os.path.exists(tmp):
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
 
 
 def digest(value):

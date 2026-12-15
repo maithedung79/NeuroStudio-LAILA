@@ -6,7 +6,7 @@ import {RegressionEvaluation} from './RegressionEvaluation';
 import {StudyPanel} from './StudyPanel';
 import {TrainingSettings} from './TrainingSettings';
 import {ModelSettings} from './ParameterFields';
-import {t} from './i18n';
+import {t, getLanguage} from './i18n';
 import {WorkspaceNav, WorkspaceHeader, Environment} from './WorkspaceNav';
 import {AccountSettings} from './auth/AccountSettings';
 import {AccountMode} from './auth/AccountMode';
@@ -29,6 +29,9 @@ import '@xyflow/react/dist/style.css';
 import {AreaChart,Area,LineChart,Line,CartesianGrid,XAxis,YAxis,Tooltip,ResponsiveContainer,BarChart,Bar} from 'recharts';
 import {History,Activity,ArrowRight,ArrowLeft,BookOpen,Box,Check,ChevronDown,ChevronRight,Copy,Database,Download,FileCode2,FlaskConical,FolderOpen,GitBranch,HelpCircle,Layers3,Leaf,LoaderCircle,Play,Plus,RotateCcw,RotateCw,Save,Search,Settings2,ShieldCheck,Square,Upload,X,ZoomIn,AlertCircle,Cpu,Trash2} from 'lucide-react';
 type Any=any;
+type PendingImport =
+ | {mode:'create';image:boolean;task:'classification'|'regression';target?:string;activeProjectIdAtStart:string|null}
+ | {mode:'attach';projectId:string;image:boolean};
 import {taskNames, terminal, statusNames} from './jobLabels';
 const labs=[{name:'Dữ liệu',en:'Data Lab',icon:Database},{name:'Mô hình',en:'Model Lab',icon:GitBranch},{name:'Huấn luyện',en:'Training Lab',icon:Activity},{name:'Đánh giá',en:'Evaluation Lab',icon:FlaskConical},{name:'Xuất dự án',en:'Export Lab',icon:FileCode2}];
 const clone=(x:Any)=>structuredClone(x);
@@ -39,11 +42,18 @@ export default function Workspace(props: WorkspaceSession & Preferences){
  const [retry,setRetry]=useState(0);
  const [deleteTarget,setDeleteTarget]=useState<Any>(null),[trashed,setTrashed]=useState<Any[]>([]);
  const [hardware,setHardware]=useState<Any>(null);
- const pendingImports=useRef<Record<string,string>>({});
+ const pendingImports=useRef<Record<string,PendingImport>>({});
+ const activeHomeImport=useRef<string|null>(null);
+ const importSubmitting=useRef(false);
+ const [importing,setImporting]=useState(false);
  const [ready,setReady]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [taskPreset,setTaskPreset]=useState('segmentation');
  const [projects,setProjects]=useState<Any[]>([]),[templates,setTemplates]=useState<Any>({}),[registry,setRegistry]=useState<Any[]>([]),[datasets,setDatasets]=useState<Any[]>([]);
  const [record,setRecord]=useState<Any>(null),[draft,setDraft]=useState<Any>(null),[lab,setLab]=useState(0),[page,setPage]=useState('home');
+ const pageRef=useRef(page);
+ pageRef.current=page;
+ const templatesRef=useRef<Any>({});
+ templatesRef.current=templates;
  const [advanced,setAdvanced]=useState(false),[learning,setLearning]=useState(false);
  const [validationGeneration,setValidationGeneration]=useState(0);
  const [validation,setValidation]=useState<Any>(null),[profile,setProfile]=useState<Any>(null),[system,setSystem]=useState<Any>(null),[doctor,setDoctor]=useState<Any>(null);
@@ -56,13 +66,16 @@ export default function Workspace(props: WorkspaceSession & Preferences){
  const [saveFailed,setSaveFailed] = useState(false);
  const [renaming,setRenaming]=useState(false);
  function confirmDelete(project:SavedProject){setError('');setDeleteTarget(project)}
- const storageError=()=>txt('Đã hết dung lượng hoặc số tệp cho phép. Mở Tài khoản để dọn dữ liệu.','Storage limit reached. Open My account to free up space.');
- const workerError=()=>txt('Dịch vụ CPU đang tạm dừng. Hãy thử lại khi kết nối được khôi phục.','The CPU service is offline. Try again when the connection returns.');
- const alertError=(e:Any)=>setError(e?.code==='WORKER_UNAVAILABLE'?workerError():e?.code==='STORAGE_LIMIT'?storageError():e?.code==='JOB_LIMIT_REACHED'?txt(e.message,'Your queue is full. Wait for a job to finish or cancel one in Task Manager, then try again.'):/Failed to fetch|NetworkError|Load failed/.test(e.message||'')?t('Mất kết nối với ứng dụng. Kiểm tra launcher còn chạy rồi tải lại trang.'):e.message||String(e));
+ const langTxt=(vi:string,en:string)=>getLanguage()==='en'?en:vi;
+ const storageError=()=>langTxt('Đã hết dung lượng hoặc số tệp cho phép. Mở Tài khoản để dọn dữ liệu.','Storage limit reached. Open My account to free up space.');
+ const workerError=()=>langTxt('Dịch vụ CPU đang tạm dừng. Hãy thử lại khi kết nối được khôi phục.','The CPU service is offline. Try again when the connection returns.');
+ const formatError=(e:Any)=>e?.code==='WORKER_UNAVAILABLE'?workerError():e?.code==='STORAGE_LIMIT'?storageError():e?.code==='JOB_LIMIT_REACHED'?langTxt(e.message,'Your queue is full. Wait for a job to finish or cancel one in Task Manager, then try again.'):/Failed to fetch|NetworkError|Load failed/.test(e?.message||'')?t('Mất kết nối với ứng dụng. Kiểm tra launcher còn chạy rồi tải lại trang.'):typeof e==='string'?t(e):e?.message||String(e);
+ const importErrorMessage=(e:Any)=>{const base=formatError(e);const hint=langTxt('Không có thay đổi dự án nào được lưu. Kiểm tra hoặc sửa tệp rồi thử nhập lại.','No project changes were saved. Check or fix the file and try importing again.');return base.includes(hint)?base:`${base} ${hint}`};
+ const alertError=(e:Any)=>setError(formatError(e));
  const act=async(fn:()=>Promise<Any>)=>{setError('');setBusy(true);try{return await fn()}catch(e){alertError(e)}finally{setBusy(false)}};
- useEffect(()=>{setError('');(async()=>{try{const [p,t,r,d,s,c,pr,j]=await Promise.all([api('/projects'),api('/templates'),api('/catalog/blocks'),api('/datasets'),api('/system/status'),api('/curriculum'),api('/learning'),api('/runs')]);setProjects(p);setTemplates(t);setRegistry(r);setDatasets(d);setSystem(s);api('/project-trash').then(setTrashed).catch(()=>{});api('/system/hardware').then(setHardware).catch(()=>{});setCurriculum(c);setProgress(pr);setJobs(j);setBackupJobs(j.filter((x:Any)=>x.kind==='backup'));seen.current=new Set(j.filter((x:Any)=>terminal.includes(x.state)).map((x:Any)=>x.id));setReady(true);if(p.length){open(p[0]);setPage('home');const recent=j.find((x:Any)=>x.kind==='train'&&x.project_id===p[0].id);if(recent){selectedRun.current=recent.id;const detail=await api('/runs/'+recent.id);if(selectedRun.current===recent.id)setRun(detail)}}}catch(e){alertError(e)}})()},[retry]);
+ useEffect(()=>{setError('');(async()=>{try{const [p,t,r,d,s,c,pr,j]=await Promise.all([api('/projects'),api('/templates'),api('/catalog/blocks'),api('/datasets'),api('/system/status'),api('/curriculum'),api('/learning'),api('/runs')]);setProjects(p);setTemplates(t);setRegistry(r);setDatasets(d);setSystem(s);api('/project-trash').then(setTrashed).catch(()=>{});api('/system/hardware').then(setHardware).catch(()=>{});setCurriculum(c);setProgress(pr);setJobs(j);setBackupJobs(j.filter((x:Any)=>x.kind==='backup'));seen.current=new Set(j.filter((x:Any)=>terminal.includes(x.state)).map((x:Any)=>x.id));setReady(true);if(p.length){open(p[0]);pageRef.current='home';setPage('home');const recent=j.find((x:Any)=>x.kind==='train'&&x.project_id===p[0].id);if(recent){selectedRun.current=recent.id;const detail=await api('/runs/'+recent.id);if(selectedRun.current===recent.id)setRun(detail)}}}catch(e){alertError(e)}})()},[retry]);
  useEffect(()=>{window.scrollTo(0,0)},[page,lab]);
- function open(r:Any){setConflict(false);setSaveFailed(false);setNotice('');setCompare(null);setCell(null);setFilter('');recordRef.current=r;draftRef.current=clone(r.project);setRecord(r);setDraft(clone(r.project));setDirty(false);undo.current=[];redo.current=[];setProfile(null);setRun(null);selectedRun.current=null;setEvents([]);setLab(0);setPage('studio');setValidation(null);setValidationGeneration(g=>g+1);setTransformPreview(null);setFeatureMaps(null);setExplanation(null)}
+ function open(r:Any){setConflict(false);setSaveFailed(false);setNotice('');setCompare(null);setCell(null);setFilter('');recordRef.current=r;draftRef.current=clone(r.project);setRecord(r);setDraft(clone(r.project));setDirty(false);undo.current=[];redo.current=[];setProfile(null);setRun(null);selectedRun.current=null;setEvents([]);setLab(0);pageRef.current='studio';setPage('studio');setValidation(null);setValidationGeneration(g=>g+1);setTransformPreview(null);setFeatureMaps(null);setExplanation(null)}
  const edit=useCallback((fn:(p:Any)=>void)=>{if(!draftRef.current)return;const p=clone(draftRef.current);fn(p);undo.current.push(clone(draftRef.current));if(undo.current.length>80)undo.current.shift();redo.current=[];draftRef.current=p;setDraft(p);setDirty(true);setTransformPreview(null)},[]);
  function history(back:boolean){const source=back?undo.current:redo.current,target=back?redo.current:undo.current;if(!source.length)return;target.push(clone(draftRef.current));const p=source.pop();draftRef.current=p;setDraft(p);setDirty(true);setTransformPreview(null)}
  async function save():Promise<Any>{
@@ -82,7 +95,30 @@ export default function Workspace(props: WorkspaceSession & Preferences){
  useEffect(()=>{if(!draft)return;let alive=true;const id=setTimeout(()=>{api('/graphs/validate',draft).then(x=>{if(alive)setValidation(x)}).catch(alertError)},350);return()=>{alive=false;clearTimeout(id)}},[validationKey,validationGeneration]);
  useEffect(()=>{const before=(e:BeforeUnloadEvent)=>{if(dirty){e.preventDefault();e.returnValue=''}};window.addEventListener('beforeunload',before);return()=>window.removeEventListener('beforeunload',before)},[dirty]);
  useEffect(()=>{if(!ready)return;let polling=false;const timer=setInterval(async()=>{if(polling)return;polling=true;try{const [j,s]=await Promise.all([api('/runs'),api('/system/status')]);setJobs(j);setBackupJobs(j.filter((x:Any)=>x.kind==='backup'));setSystem(s);
-   for(const job of j){if(job.state==='FAILED'&&!seen.current.has(job.id)){seen.current.add(job.id);setError(job.error?.startsWith('WORKER_UNAVAILABLE')?txt('Tác vụ bị gián đoạn. Hãy kiểm tra trạng thái dịch vụ CPU trước khi chạy lại.','Job interrupted. Check the CPU service before retrying.'):job.error?.startsWith('STORAGE_LIMIT')?storageError():job.error||t('Tác vụ thất bại. Xem Máy & cài đặt.'))}if(job.state!=='COMPLETED'||seen.current.has(job.id))continue;seen.current.add(job.id);const detail=await api('/runs/'+job.id);
+   for(const job of j){
+    if((job.state==='FAILED'||job.state==='CANCELLED'||job.state==='INTERRUPTED')&&!seen.current.has(job.id)){
+     seen.current.add(job.id);
+     const intent=pendingImports.current[job.id];
+     if(intent){
+      delete pendingImports.current[job.id];
+      if(activeHomeImport.current===job.id){activeHomeImport.current=null;setImporting(false)}
+      setNotice('');
+      if(job.state==='CANCELLED'){
+       setError('');
+       setNotice(intent.mode==='create'
+        ?langTxt('Đã hủy nhập dữ liệu. Không có dự án mới nào được tạo; bạn có thể chọn tệp và thử lại.','Data import cancelled. No new project was created; choose a file and try again.')
+        :langTxt('Đã hủy nhập dữ liệu. Dự án hiện tại được giữ nguyên; bạn có thể thử lại.','Data import cancelled. Your current project is unchanged; you can try again.'));
+      }else{
+       const raw=job.error?.startsWith('WORKER_UNAVAILABLE')?langTxt('Tác vụ bị gián đoạn. Hãy kiểm tra trạng thái dịch vụ CPU trước khi chạy lại.','Job interrupted. Check the CPU service before retrying.'):job.error?.startsWith('STORAGE_LIMIT')?storageError():job.error||t('Tác vụ thất bại. Xem Máy & cài đặt.');
+       setError(importErrorMessage(raw));
+      }
+     }else if(job.state==='FAILED'){
+      if(job.kind==='import'||job.kind==='download'||job.kind==='clean')setNotice('');
+      setError(job.error?.startsWith('WORKER_UNAVAILABLE')?langTxt('Tác vụ bị gián đoạn. Hãy kiểm tra trạng thái dịch vụ CPU trước khi chạy lại.','Job interrupted. Check the CPU service before retrying.'):job.error?.startsWith('STORAGE_LIMIT')?storageError():job.error||t('Tác vụ thất bại. Xem Máy & cài đặt.'))
+     }
+     continue;
+    }
+    if(job.state!=='COMPLETED'||seen.current.has(job.id))continue;seen.current.add(job.id);const detail=await api('/runs/'+job.id);
     if(job.kind==='doctor')setDoctor(detail.result);
     if(job.kind==='preview')setTransformPreview(detail.result);
     if(job.kind==='explain')setExplanation(detail.result);
@@ -91,16 +127,34 @@ export default function Workspace(props: WorkspaceSession & Preferences){
     if(job.kind==='profile'&&detail.spec.dataset.id===draftRef.current?.data.dataset_id&&detail.spec.target===draftRef.current?.data.target){setProfile(detail.result);if(draftRef.current.task!=='regression'&&detail.result.classes>1&&draftRef.current.classes!==detail.result.classes)edit(p=>{p.classes=detail.result.classes})}
     if(job.kind==='import'||job.kind==='download'||job.kind==='clean'){
      setDatasets(await api('/datasets'));
-     if(pendingImports.current[job.id]===recordRef.current?.id){
-      const data=detail.result.dataset,preview=detail.result.profile;
+     const intent=pendingImports.current[job.id];
+     delete pendingImports.current[job.id];
+     if(activeHomeImport.current===job.id){activeHomeImport.current=null;setImporting(false)}
+     const data=detail.result?.dataset,preview=detail.result?.profile;
+     if(intent?.mode==='create'&&data){
+      const stillOnHome=pageRef.current==='home'&&(recordRef.current?.id??null)===intent.activeProjectIdAtStart;
+      if(stillOnHome){
+       if(recordRef.current)await save();
+       const project=buildImportedProject(intent.image,intent.task,data,preview,intent.target);
+       const saved=await api('/projects',project);
+       addAndOpen(saved);
+       setProfile(preview||null);setLab(0);pageRef.current='studio';setPage('studio');
+       setNotice(t('Đã chọn dữ liệu vừa nhập. Kiểm tra nhãn, số lớp và chia tập trước khi huấn luyện.'));
+       if(preview?.kind==='tabular'&&!preview.classes&&saved.project.task!=='regression')await api('/datasets/'+data.id+'/profile',{target:saved.project.data.target});
+      }else{
+       setNotice(langTxt(`Dữ liệu "${data.name}" đã nhập xong và có sẵn trong danh sách dataset để chọn khi cần.`,`Dataset "${data.name}" finished importing and is ready in the dataset list.`));
+      }
+     }else if(intent?.mode==='attach'&&data&&intent.projectId===recordRef.current?.id&&pageRef.current==='studio'){
       edit(p=>{p.data.dataset_id=data.id;p.data.features=[];
        if(preview?.kind==='tabular'&&!preview.columns.some((c:Any)=>c.name===p.data.target))p.data.target=preview.columns.at(-1).name;
        if(p.task!=='regression'&&preview?.classes>1){p.classes=preview.classes;if(p.backend==='torch'){const model=p.graphs.find((g:Any)=>g.kind==='model');const head=[...model.nodes].reverse().find((n:Any)=>n.type==='Linear');if(head)head.params.out_features=p.classes}}
       });
-      setProfile(preview||null);setLab(0);setPage('studio');setNotice(t('Đã chọn dữ liệu vừa nhập. Kiểm tra nhãn, số lớp và chia tập trước khi huấn luyện.'));
-      if(preview?.kind==='tabular'&&!preview.classes)await api('/datasets/'+data.id+'/profile',{target:draftRef.current?.data.target});
-      delete pendingImports.current[job.id];
-     }else{if(detail.result?.profile&&detail.result.dataset.id===draftRef.current?.data.dataset_id)setProfile(detail.result.profile);setNotice(t('Dữ liệu đã sẵn sàng trong danh sách dataset.'));}
+      setProfile(preview||null);setLab(0);pageRef.current='studio';setPage('studio');setNotice(t('Đã chọn dữ liệu vừa nhập. Kiểm tra nhãn, số lớp và chia tập trước khi huấn luyện.'));
+      if(preview?.kind==='tabular'&&!preview.classes&&draftRef.current?.task!=='regression')await api('/datasets/'+data.id+'/profile',{target:draftRef.current?.data.target});
+     }else{
+      if(detail.result?.profile&&data?.id===draftRef.current?.data.dataset_id)setProfile(detail.result.profile);
+      setNotice(data?langTxt(`Dữ liệu "${data.name}" đã sẵn sàng trong danh sách dataset.`,`Dataset "${data.name}" is ready in the dataset list.`):t('Dữ liệu đã sẵn sàng trong danh sách dataset.'));
+     }
     }
    }
    if(selectedRun.current){const detail=await api('/runs/'+selectedRun.current);if(detail.id===selectedRun.current)setRun(detail)}
@@ -152,14 +206,73 @@ export default function Workspace(props: WorkspaceSession & Preferences){
  async function select(id:string){if(busy)return;await act(async()=>{if(record)await save();open(await api('/projects/'+id));const recent=jobs.find(j=>j.kind==='train'&&j.project_id===id);if(recent){selectedRun.current=recent.id;setRun(await api('/runs/'+recent.id))}})}
  async function train(resume?:string){const invalid=document.querySelector<HTMLInputElement>('main input:invalid');if(invalid){invalid.reportValidity();setError(t('Kiểm tra giá trị tham số đang nhập trước khi chạy.'));return}await act(async()=>{const saved=await save();const j=await api('/runs',{project_id:saved.id,revision:saved.revision,idempotency_key:crypto.randomUUID(),...(resume?{resume_from:resume}:{})});selectedRun.current=j.id;setRun(j);setLab(2)})}
  async function inspectDataset(){await act(async()=>{setProfile(null);await api('/datasets/'+draft.data.dataset_id+'/profile',{target:draft.data.target})})}
- async function importProject(image:boolean){
-  if(page!=='home'&&draftRef.current){if((draftRef.current.backend==='torch')!==image)throw Error(t('Chọn CSV cho dự án bảng, ZIP/thư mục ảnh cho dự án PyTorch.'));return recordRef.current.id}
-  if(recordRef.current)await save();
-  const project=clone(templates[image?'cifar10':'iris']);project.name=image?t('Phân loại ảnh của tôi'):t('Phân loại dữ liệu của tôi');
-  const saved=await api('/projects',project);setProjects(p=>[saved,...p]);open(saved);return saved.id;
+ function buildImportedProject(image:boolean,task:'classification'|'regression',data:Any,preview:Any,preferredTarget?:string){
+  const sourceTemplates=templatesRef.current;
+  const project=clone(sourceTemplates[image?'cifar10':task==='regression'?'regression':'iris']);
+  project.name=image?t('Phân loại ảnh của tôi'):task==='regression'?langTxt('Hồi quy dữ liệu của tôi','My regression project'):t('Phân loại dữ liệu của tôi');
+  project.data.dataset_id=data.id;
+  project.data.features=[];
+  if(preferredTarget&&(!preview?.columns||preview.columns.some((c:Any)=>c.name===preferredTarget))){
+   project.data.target=preferredTarget;
+  }else if(preview?.kind==='tabular'&&preview.columns?.length&&!preview.columns.some((c:Any)=>c.name===project.data.target)){
+   project.data.target=preview.columns.at(-1).name;
+  }
+  if(project.task!=='regression'&&preview?.classes>1){
+   project.classes=preview.classes;
+   if(project.backend==='torch'){
+    const model=project.graphs.find((g:Any)=>g.kind==='model');
+    const head=[...model.nodes].reverse().find((n:Any)=>n.type==='Linear');
+    if(head)head.params.out_features=project.classes;
+   }
+  }
+  return project;
  }
- async function upload(file?:File){if(!file)return;await act(async()=>{const id=await importProject(file.name.toLowerCase().endsWith('.zip'));const form=new FormData();form.append('file',file);const j=await api('/datasets/import',form);pendingImports.current[j.id]=id;setNotice(t('Đang nhập và kiểm tra dữ liệu…'));setJobs(p=>[j,...p])})}
- async function uploadFolder(files:File[]){if(!files.length)return;await act(async()=>{const id=await importProject(true);const data=new FormData();for(const f of files)data.append('files',f,f.webkitRelativePath||f.name);const j=await api('/datasets/folder',data);pendingImports.current[j.id]=id;setNotice(t('Đang nhập và kiểm tra thư mục ảnh…'))})}
+ function prepareImportIntent(image:boolean,task:'classification'|'regression'='classification',target?:string):PendingImport{
+  if(pageRef.current!=='home'&&draftRef.current&&recordRef.current){
+   if((draftRef.current.backend==='torch')!==image)throw Error(t('Chọn CSV cho dự án bảng, ZIP/thư mục ảnh cho dự án PyTorch.'));
+   return {mode:'attach',projectId:recordRef.current.id,image};
+  }
+  return {mode:'create',image,task,target,activeProjectIdAtStart:recordRef.current?.id??null};
+ }
+ async function runImportSubmission(intent:PendingImport,submit:()=>Promise<Any>,noticeText:string){
+  if(importSubmitting.current)return;
+  importSubmitting.current=true;setError('');setNotice('');setBusy(true);
+  try{
+   const j=await submit();
+   pendingImports.current[j.id]=intent;
+   if(intent.mode==='create'){activeHomeImport.current=j.id;setImporting(true)}
+   setNotice(noticeText);
+   setJobs(p=>[j,...p.filter((x:Any)=>x.id!==j.id)]);
+  }catch(e){
+   setNotice('');
+   setError(importErrorMessage(e));
+  }finally{
+   importSubmitting.current=false;setBusy(false);
+  }
+ }
+ async function upload(file?:File){
+  if(!file)return;
+  try{
+   const intent=prepareImportIntent(file.name.toLowerCase().endsWith('.zip'));
+   const form=new FormData();form.append('file',file);
+   await runImportSubmission(intent,()=>api('/datasets/import',form),t('Đang nhập và kiểm tra dữ liệu…'));
+  }catch(e){setNotice('');setError(importErrorMessage(e))}
+ }
+ async function uploadFolder(files:File[]){
+  if(!files.length)return;
+  try{
+   const intent=prepareImportIntent(true);
+   const data=new FormData();for(const f of files)data.append('files',f,f.webkitRelativePath||f.name);
+   await runImportSubmission(intent,()=>api('/datasets/folder',data),t('Đang nhập và kiểm tra thư mục ảnh…'));
+  }catch(e){setNotice('');setError(importErrorMessage(e))}
+ }
+ async function uploadSplits(data:FormData,image:boolean,task:string){
+  try{
+   const normalizedTask=task==='regression'?'regression':'classification';
+   const intent=prepareImportIntent(image,normalizedTask,String(data.get('target')||'target'));
+   await runImportSubmission(intent,()=>api('/datasets/import-splits',data),t('Đang nhập và kiểm tra dữ liệu…'));
+  }catch(e){setNotice('');setError(importErrorMessage(e))}
+ }
  function chooseDataset(id:string){edit(p=>{p.data.dataset_id=id;p.data.features=[]});setProfile(null);setError('')}
 
  async function deleteProject(){if(!deleteTarget)return;await act(async()=>{
@@ -190,7 +303,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
   <button className="text-btn" onClick={()=>downloadJson('LAILA-draft.json',draft)}>
    <Download size={16}/>{txt('Tải JSON','Download JSON')}
   </button>;
- function navigate(next:string){setNotice('');setError('');setPage(next)}
+ function navigate(next:string){setNotice('');setError('');pageRef.current=next;setPage(next)}
  const nav={user,labs,page,lab,navigate,setLab,count:projects.length,disabled:!draft||busy};
  const tabularOnly=system?.worker_mode==='docker-cpu';
  const workerOffline=tabularOnly&&!system.engine_ready;
@@ -252,8 +365,8 @@ export default function Workspace(props: WorkspaceSession & Preferences){
       remove={confirmDelete} restore={restoreProject} duplicate={duplicate} history={showHistory}
       importProject={()=>projectImport.current?.click()} />
     <DemoGallery tabularOnly={tabularOnly} onCreate={create} busy={busy}/>
-    <section className="card custom-import"><div><h2>{t("Dùng dữ liệu của bạn")}</h2><p>{tabularOnly?txt('Tải tệp CSV lên không gian làm việc của bạn.','Upload a CSV file to your workspace.'):user?txt('Tải CSV hoặc bộ ảnh lên máy chủ vào không gian làm việc của tài khoản.','Upload a CSV or image dataset to your workspace on the server.'):t('Tạo dự án từ CSV hoặc bộ ảnh. Dữ liệu được nhập vào workspace và chỉ xử lý trên máy này.')}</p></div><div className="row"><button className="primary" disabled={busy||workerOffline} onClick={()=>{if(importRef.current){importRef.current.accept='.csv';importRef.current.click()}}}><Upload size={16}/>{t("Nhập CSV")}</button>{!tabularOnly&&<><button className="secondary" disabled={busy} onClick={()=>{if(importRef.current){importRef.current.accept='.zip';importRef.current.click()}}}>{t("Nhập ZIP ảnh")}</button><button className="secondary" disabled={busy} onClick={()=>folderRef.current?.click()}><FolderOpen size={16}/>{t("Chọn thư mục ảnh")}</button></>}</div></section></div>:null}
-   {page==='home'&&<div className="content"><SplitImport offline={workerOffline} tabularOnly={tabularOnly} onSubmit={async(data,image,task)=>{await act(async()=>{const id=await importProject(image);edit(p=>{p.data.target=String(data.get('target')||'target')});if(task==='regression')edit(p=>{p.task='regression';p.data.stratify=false;p.graphs.find((g:Any)=>g.kind==='model').nodes=[clone(templates.regression.graphs.find((g:Any)=>g.kind==='model').nodes[0])];p.training.metrics=[];p.training.primary_metric=null});const job=await api('/datasets/import-splits',data);pendingImports.current[job.id]=id;setNotice(t('Đang nhập và kiểm tra dữ liệu…'));setJobs(j=>[job,...j])})}}/></div>}
+    <section className="card custom-import"><div><h2>{t("Dùng dữ liệu của bạn")}</h2><p>{tabularOnly?txt('Tải tệp CSV lên không gian làm việc của bạn.','Upload a CSV file to your workspace.'):user?txt('Tải CSV hoặc bộ ảnh lên máy chủ vào không gian làm việc của tài khoản.','Upload a CSV or image dataset to your workspace on the server.'):t('Tạo dự án từ CSV hoặc bộ ảnh. Dữ liệu được nhập vào workspace và chỉ xử lý trên máy này.')}</p></div><div className="row"><button className="primary" disabled={busy||importing||workerOffline} onClick={()=>{if(importRef.current){importRef.current.accept='.csv';importRef.current.click()}}}><Upload size={16}/>{t("Nhập CSV")}</button>{!tabularOnly&&<><button className="secondary" disabled={busy||importing} onClick={()=>{if(importRef.current){importRef.current.accept='.zip';importRef.current.click()}}}>{t("Nhập ZIP ảnh")}</button><button className="secondary" disabled={busy||importing} onClick={()=>folderRef.current?.click()}><FolderOpen size={16}/>{t("Chọn thư mục ảnh")}</button></>}</div></section></div>:null}
+   {page==='home'&&<div className="content"><SplitImport offline={workerOffline} disabled={busy||importing} tabularOnly={tabularOnly} onSubmit={uploadSplits}/></div>}
    {page==='about'&&<AboutUs/>}{page==='guide'&&<UserGuide onNavigate={navigate}/>} {page==='monitor'&&<TaskManager queue={system?.queue} api={api} jobs={jobs} onError={alertError}/>}
    {tabularOnly&&['exploration','tasks'].includes(page)&&<section className="content">
     <h1>{txt('Máy chủ chỉ hỗ trợ dữ liệu bảng','This server runs tabular projects only')}</h1>
@@ -268,7 +381,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
     {!selectedDataset&&!modalityMismatch&&<div className="banner warning"><Database size={18}/><span>{t("Dataset chưa sẵn sàng. Tải dữ liệu mẫu hoặc nhập dữ liệu của bạn trước khi huấn luyện.")}</span><button className="secondary" onClick={()=>setLab(0)}>{t("Mở Dữ liệu")}</button></div>}
     {modalityMismatch&&<div className="banner warning" role="alert"><AlertCircle size={18}/><span>{t("Dự án")} {draft.backend==='torch'?t('ảnh PyTorch'):t('dữ liệu bảng')} {t("đang chọn dataset")} {selectedDataset.name} {t("không tương thích. Chọn lại dữ liệu; kiến trúc được giữ nguyên.")}</span><button className="secondary" onClick={()=>{chooseDataset(suggestedDataset);setLab(0)}}>{t("Chọn")} {suggestedDataset==='cifar10'?'CIFAR-10':suggestedDataset==='diabetes'?'Diabetes':'Iris'}</button></div>}
     {learning&&<div className="learn-strip"><BookOpen size={21}/><div><strong>{t("Góc học tập ·")} {labs[lab].en}</strong><p>{[t('Train là để học, validation để chọn cấu hình, test chỉ để đánh giá cuối cùng. Không fit scaler trên toàn bộ dữ liệu.'),t('B là số mẫu trong một batch. Conv2D dùng [B,C,H,W]; Linear biến đổi chiều cuối. Shape được kiểm tra bằng Python trước khi chạy.'),t('Loss đo sai lệch; optimizer cập nhật trọng số. Nếu train tốt dần nhưng validation xấu đi, có thể model đang overfit.'),t('Accuracy là tỷ lệ đúng; macro-F1 đánh giá đều các lớp, hữu ích khi lớp mất cân bằng. Confidence chưa chắc là xác suất đã hiệu chỉnh.'),t('Export giữ preprocessing đã fit và label map. Chỉ weights là chưa đủ để tái tạo một dự đoán.')][lab]}</p></div><button className="icon-btn" onClick={()=>setLearning(false)} aria-label={t("Đóng giải thích")}><X size={16}/></button></div>}
-    {lab===0&&<>{draft.backend==='sklearn'&&<section className="card"><label>{t("Loại bài toán")}<select aria-label={t("Loại bài toán")} value={draft.task} onChange={e=>edit(p=>{p.task=e.target.value;p.training.metrics=[];p.training.primary_metric=null;p.training.metric_formulas={};p.training.metric_code='';p.data.stratify=p.task==='classification';const type=p.task==='regression'?'Ridge':'LogisticRegression';const model=p.graphs.find((g:Any)=>g.kind==='model');model.nodes=[{...model.nodes[0],type,params:{}}];model.edges=[]})}><option value="classification">{t("Classification · Phân loại")}</option><option value="regression">{t("Regression · Dự đoán giá trị số")}</option></select></label><p className="fine">{t("Chọn loại bài toán theo nhãn mục tiêu. Hồi quy cần cột nhãn là số liên tục.")}</p></section>}<div className="data-top"><section className="card dataset-card"><div className="section-head"><h3><Database size={17}/>{t("Nguồn dữ liệu")}</h3><span className="pill">{draft.backend==='torch'?'IMAGE':'TABULAR'}</span></div><select aria-label="Dataset" value={draft.data.dataset_id} onChange={e=>chooseDataset(e.target.value)}>{modalityMismatch&&<option disabled value={draft.data.dataset_id}>{selectedDataset.name} {t("· không tương thích")}</option>}{datasets.filter(compatibleDataset).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}{draft.backend==='torch'&&!datasets.some(d=>d.id==='cifar10')&&draft.data.dataset_id!=='cifar10'&&<option value="cifar10">{t("CIFAR-10 · tải khi chọn")}</option>}{!datasets.some(d=>d.id===draft.data.dataset_id)&&<option value={draft.data.dataset_id}>{draft.data.dataset_id} {t("· chưa tải")}</option>}</select><div className="row"><button className="secondary" disabled={busy||!system?.engine_ready||modalityMismatch||!selectedDataset} onClick={inspectDataset}><Search size={15}/>{t("Khám phá dữ liệu")}</button><button className="secondary" disabled={busy} onClick={()=>{if(importRef.current){importRef.current.accept=draft.backend==='torch'?'.zip':'.csv';importRef.current.click()}}}><Upload size={15}/>{draft.backend==='torch'?t('Nhập ZIP ảnh'):t('Nhập CSV')}</button>{draft.backend==='torch'&&<button className="secondary" onClick={()=>folderRef.current?.click()}><FolderOpen size={15}/>{t("Thư mục ảnh")}</button>}</div>{draft.data.dataset_id==='cifar10'&&!datasets.some(d=>d.id==='cifar10')&&<div className="callout"><p>{t("CIFAR-10 cần tải một lần (~170 MB). Dữ liệu được lưu để dùng offline; giữ nguyên test chính thức.")}</p><button className="primary" onClick={()=>act(()=>api('/datasets/cifar10/download',{}))}><Download size={15}/>{t("Tải CIFAR-10")}</button></div>}<p className="fine">{t("CSV tối đa 100 MB. ZIP ảnh: mỗi lớp là một thư mục. Dữ liệu nhập được sao chép vào workspace.")}</p></section><section className="card split-card"><div className="section-head"><h3>{t("Chia tập dữ liệu")}</h3><span className="pill mint"><ShieldCheck size={12}/>{t("TÁCH TẬP ĐỘC LẬP")}</span></div><div className="split-visual"><span style={{width:visibleSplit.train*100+'%'}}>Train</span><span style={{width:visibleSplit.validation*100+'%'}}>Val</span><span style={{width:visibleSplit.test*100+'%'}}>Test</span></div><div className="split-inputs">{['train','validation','test'].map(key=><label key={key}>{key}<input type="number" min="1" max="98" disabled={!!selectedDataset?.splits} value={Math.round(visibleSplit[key]*100)} onChange={e=>edit(p=>{p.data[key]=Number(e.target.value)/100})}/><small>%</small></label>)}</div><p className="fine">{selectedDataset?.splits?t('Tập dữ liệu sử dụng ranh giới đã nhập. Nhập dataset mới để thay đổi cách chia tập.'):null}</p><NumberField label={selectedDataset?.splits?'Random seed':t("Seed chia dữ liệu")} value={draft.training.seed} min={0} onChange={v=>edit(p=>{p.training.seed=v})}/><label className="check"><input type="checkbox" disabled={draft.task==='regression'} checked={draft.task!=='regression'&&draft.data.stratify} onChange={e=>edit(p=>{p.data.stratify=e.target.checked})}/>{t("Giữ tỷ lệ các lớp (stratified)")}</label><p className="fine">{t("Split có seed cố định. Các bước fit chỉ học từ tập train.")}{draft.data.dataset_id==='cifar10'?t(' CIFAR: tỷ lệ train/val áp dụng trong 50.000 ảnh train; test luôn 10.000 ảnh.'):''}</p></section></div>
+    {lab===0&&<>{draft.backend==='sklearn'&&<section className="card"><label>{t("Loại bài toán")}<select aria-label={t("Loại bài toán")} value={draft.task} onChange={e=>edit(p=>{p.task=e.target.value;p.training.metrics=[];p.training.primary_metric=null;p.training.metric_formulas={};p.training.metric_code='';p.data.stratify=p.task==='classification';const type=p.task==='regression'?'Ridge':'LogisticRegression';const model=p.graphs.find((g:Any)=>g.kind==='model');model.nodes=[{...model.nodes[0],type,params:{}}];model.edges=[]})}><option value="classification">{t("Classification · Phân loại")}</option><option value="regression">{t("Regression · Dự đoán giá trị số")}</option></select></label><p className="fine">{t("Chọn loại bài toán theo nhãn mục tiêu. Hồi quy cần cột nhãn là số liên tục.")}</p></section>}<div className="data-top"><section className="card dataset-card"><div className="section-head"><h3><Database size={17}/>{t("Nguồn dữ liệu")}</h3><span className="pill">{draft.backend==='torch'?'IMAGE':'TABULAR'}</span></div><select aria-label="Dataset" value={draft.data.dataset_id} onChange={e=>chooseDataset(e.target.value)}>{modalityMismatch&&<option disabled value={draft.data.dataset_id}>{selectedDataset.name} {t("· không tương thích")}</option>}{datasets.filter(compatibleDataset).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}{draft.backend==='torch'&&!datasets.some(d=>d.id==='cifar10')&&draft.data.dataset_id!=='cifar10'&&<option value="cifar10">{t("CIFAR-10 · tải khi chọn")}</option>}{!datasets.some(d=>d.id===draft.data.dataset_id)&&<option value={draft.data.dataset_id}>{draft.data.dataset_id} {t("· chưa tải")}</option>}</select><div className="row"><button className="secondary" disabled={busy||!system?.engine_ready||modalityMismatch||!selectedDataset} onClick={inspectDataset}><Search size={15}/>{t("Khám phá dữ liệu")}</button><button className="secondary" disabled={busy} onClick={()=>{if(importRef.current){importRef.current.accept=draft.backend==='torch'?'.zip':'.csv';importRef.current.click()}}}><Upload size={15}/>{draft.backend==='torch'?t('Nhập ZIP ảnh'):t('Nhập CSV')}</button>{draft.backend==='torch'&&<button className="secondary" disabled={busy||importing} onClick={()=>folderRef.current?.click()}><FolderOpen size={15}/>{t("Thư mục ảnh")}</button>}</div>{draft.data.dataset_id==='cifar10'&&!datasets.some(d=>d.id==='cifar10')&&<div className="callout"><p>{t("CIFAR-10 cần tải một lần (~170 MB). Dữ liệu được lưu để dùng offline; giữ nguyên test chính thức.")}</p><button className="primary" onClick={()=>act(()=>api('/datasets/cifar10/download',{}))}><Download size={15}/>{t("Tải CIFAR-10")}</button></div>}<p className="fine">{t("CSV tối đa 100 MB. ZIP ảnh: mỗi lớp là một thư mục. Dữ liệu nhập được sao chép vào workspace.")}</p></section><section className="card split-card"><div className="section-head"><h3>{t("Chia tập dữ liệu")}</h3><span className="pill mint"><ShieldCheck size={12}/>{t("TÁCH TẬP ĐỘC LẬP")}</span></div><div className="split-visual"><span style={{width:visibleSplit.train*100+'%'}}>Train</span><span style={{width:visibleSplit.validation*100+'%'}}>Val</span><span style={{width:visibleSplit.test*100+'%'}}>Test</span></div><div className="split-inputs">{['train','validation','test'].map(key=><label key={key}>{key}<input type="number" min="1" max="98" disabled={!!selectedDataset?.splits} value={Math.round(visibleSplit[key]*100)} onChange={e=>edit(p=>{p.data[key]=Number(e.target.value)/100})}/><small>%</small></label>)}</div><p className="fine">{selectedDataset?.splits?t('Tập dữ liệu sử dụng ranh giới đã nhập. Nhập dataset mới để thay đổi cách chia tập.'):null}</p><NumberField label={selectedDataset?.splits?'Random seed':t("Seed chia dữ liệu")} value={draft.training.seed} min={0} onChange={v=>edit(p=>{p.training.seed=v})}/><label className="check"><input type="checkbox" disabled={draft.task==='regression'} checked={draft.task!=='regression'&&draft.data.stratify} onChange={e=>edit(p=>{p.data.stratify=e.target.checked})}/>{t("Giữ tỷ lệ các lớp (stratified)")}</label><p className="fine">{t("Split có seed cố định. Các bước fit chỉ học từ tập train.")}{draft.data.dataset_id==='cifar10'?t(' CIFAR: tỷ lệ train/val áp dụng trong 50.000 ảnh train; test luôn 10.000 ảnh.'):''}</p></section></div>
       {profile?<><div className="stats"><Stat label={t("SỐ MẪU")} value={profile.rows.toLocaleString()}/><Stat label={t("ĐẶC TRƯNG / LỚP")} value={profile.kind==='tabular'?`${profile.columns.length-1} features`:`${profile.classes} classes`}/><Stat label={draft.task==='regression'?t('BÀI TOÁN'):t('SỐ LỚP')} value={draft.task==='regression'?t('Hồi quy'):profile.classes||t('Chọn target')}/><Stat label={t("DỮ LIỆU THIẾU")} value={profile.columns?.reduce((a:number,c:Any)=>a+c.missing,0)??'-'}/></div>{profile.duplicates>0&&<button className="secondary spaced" disabled={workerOffline} onClick={()=>act(()=>api('/datasets/'+draft.data.dataset_id+'/deduplicate',{}))}>{t("Tạo version mới · bỏ dòng trùng")}</button>}{profile.warnings?.map((w:string)=><div className="banner warning" key={t(w)}><AlertCircle size={16}/>{t(w)}</div>)}<div className="grid-two"><section className="card"><h3>{draft.task==='regression'?t('Phân phối nhãn mục tiêu'):t('Phân phối lớp')} <span className="muted">{draft.task==='regression'?'Regression':'Class balance'}</span></h3>{draft.task==='regression'?<div><p>Target: {draft.data.target}</p><pre>{JSON.stringify(profile.summary?.[draft.data.target]||{},null,2)}</pre></div>:<Chart><BarChart data={Object.entries(profile.class_counts||{}).map(([name,count])=>({name,count}))}><CartesianGrid vertical={false} stroke="#e7eae6"/><XAxis dataKey="name" fontSize={11}/><YAxis fontSize={11}/><Tooltip/><Bar dataKey="count" fill="var(--accent)" radius={[5,5,0,0]}/></BarChart></Chart>}</section><section className="card"><h3>{profile.kind==='tabular'?t('Dữ liệu thiếu theo cột'):t('Độ phân giải ảnh')}</h3>{profile.kind==='tabular'?profile.columns.map((c:Any)=><div className="column-stat" key={c.name}><span>{c.name}<small>{c.dtype}</small></span><span className={'pill '+(c.missing?'amber':'mint')}>{c.missing} missing</span></div>):Object.entries(profile.resolutions||{'32×32':60000}).map(([name,n])=><div className="column-stat" key={name}><span>{name}</span><strong>{String(n)}</strong></div>)}</section></div>
       {profile.kind==='tabular'&&<section className="card"><div className="section-head"><h3>{t("Chọn nhãn và đặc trưng")}</h3><span className="fine">Task: {draft.task}</span></div><label>{t("Cột nhãn (target)")}<select value={draft.data.target} onChange={e=>edit(p=>{p.data.target=e.target.value})}>{profile.columns.map((c:Any)=><option key={c.name}>{c.name}</option>)}</select></label><div className="feature-checks">{profile.columns.filter((c:Any)=>c.name!==draft.data.target).map((c:Any)=><label className="check" key={c.name}><input type="checkbox" checked={!draft.data.features.length||draft.data.features.includes(c.name)} onChange={e=>edit(p=>{let chosen=p.data.features.length?p.data.features:profile.columns.filter((v:Any)=>v.name!==p.data.target).map((v:Any)=>v.name);p.data.features=e.target.checked?[...chosen,c.name]:chosen.filter((x:string)=>x!==c.name)})}/>{c.name}</label>)}</div><p className="fine">{t("Danh sách rỗng nghĩa là dùng mọi đặc trưng. Khi đổi target, nhấn Khám phá lại để cập nhật phân phối.")}</p>{draft.task!=='regression'&&<label>{t("Số lớp")}<input type="number" value={draft.classes} min={2} onChange={e=>edit(p=>{p.classes=Number(e.target.value)})}/></label>}</section>}
       {profile.kind==='tabular'&&<div className="grid-two">{Object.entries(profile.histograms||{}).slice(0,4).map(([name,h]:[string,Any])=><section className="card" key={name}><h3>{name}</h3><Chart><BarChart data={h.counts.map((count:number,i:number)=>({name:h.bins[i].toFixed(1),count}))}><XAxis dataKey="name" fontSize={10}/><YAxis fontSize={10}/><Tooltip/><Bar dataKey="count" fill="var(--accent)"/></BarChart></Chart></section>)}</div>}
