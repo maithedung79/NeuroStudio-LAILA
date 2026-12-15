@@ -380,3 +380,50 @@ def test_maintenance_cli_clear_error_guidance(tmp_path: Path, monkeypatch) -> No
     Store(empty)
     with workspace_lock(empty), pytest.raises(WorkspaceBusy, match="WORKSPACE_BUSY"):
         snapshot(empty, tmp_path / "out.zip")
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_backup_race_preserves_winner(tmp_path, monkeypatch, fallback):
+    root = tmp_path / "source"
+    Store(root)
+    winner = tmp_path / "winner.zip"
+    digest = snapshot(root, winner)["sha256"]
+    target = tmp_path / "shared.zip"
+    link = os.link
+
+    def race(pending, destination):
+        destination.write_bytes(winner.read_bytes())
+        if fallback:
+            raise OSError(errno.EOPNOTSUPP, "No hard links")
+        link(pending, destination)
+
+    monkeypatch.setattr(os, "link", race)
+    with pytest.raises(ValueError, match="BACKUP_DESTINATION_EXISTS"):
+        snapshot(root, target)
+    assert file_hash(target) == digest
+    restore_workspace(target, tmp_path / "restored", digest)
+    Store(tmp_path / "restored")
+
+
+def test_interrupted_backup_copy_removes_only_own_zip(tmp_path, monkeypatch):
+    root = tmp_path / "source"
+    Store(root)
+    target = tmp_path / "partial.zip"
+
+    def unsupported(*args):
+        raise OSError(errno.EOPNOTSUPP, "No hard links")
+
+    def partial(src, out, **kwargs):
+        out.write(src.read(10))
+        raise OSError(errno.ENOSPC, "No space")
+
+    monkeypatch.setattr(os, "link", unsupported)
+    with monkeypatch.context() as patch:
+        patch.setattr("neurostudio.backup.shutil.copyfileobj", partial)
+        with pytest.raises(OSError) as error:
+            snapshot(root, target)
+        assert error.value.errno == errno.ENOSPC
+    assert not target.exists()
+    Store(root)
+    retry = tmp_path / "retry.zip"
+    assert snapshot(root, retry)["sha256"] == file_hash(retry)

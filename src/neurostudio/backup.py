@@ -44,14 +44,17 @@ def _publish_exclusive(pending: Path, destination: Path) -> None:
         raise
     except OSError:
         pass
+    created = False
     try:
         with pending.open("rb") as src, destination.open("xb") as out:
+            created = True
             shutil.copyfileobj(src, out, length=1024**2)
             out.flush()
             os.fsync(out.fileno())
         destination.chmod(0o600)
     except BaseException:
-        destination.unlink(missing_ok=True)
+        if created:
+            destination.unlink(missing_ok=True)
         raise
 
 
@@ -142,7 +145,10 @@ def backup_workspace(root, destination, control=lambda: None):
         pending.chmod(0o600)
         digest = file_hash(pending)
         # Publish only a complete archive. link/open("xb") fails if another operator won the race.
-        _publish_exclusive(pending, destination)
+        try:
+            _publish_exclusive(pending, destination)
+        except FileExistsError as exc:
+            raise ValueError("BACKUP_DESTINATION_EXISTS") from exc
     finally:
         _rmtree_retry(tmp)
     return dict(path=str(destination), bytes=destination.stat().st_size, sha256=digest)
