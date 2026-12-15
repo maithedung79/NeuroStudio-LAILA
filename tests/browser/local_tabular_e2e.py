@@ -48,6 +48,17 @@ def test_51_onboarding_search_history_trash_and_restart(page, python: str, work:
         expect(page.locator(".run-status .pill")).to_have_text("Hoàn tất", timeout=60000)
         nav(page, "Đánh giá")
         expect(page.locator(".tabular-predict")).to_be_visible(timeout=15000)
+        card = page.locator(".tabular-predict")
+        card.get_by_role("button", name="JSON", exact=True).click()
+        sample = json.loads(card.locator("textarea").input_value())[0]
+        card.locator("textarea").fill(json.dumps([sample, dict(sample, bmi=0.25)]))
+        with page.expect_response(lambda r: r.url.endswith("/inference")) as submitted:
+            card.locator("[type=submit]").click()
+        values = card.locator(".predicted-value")
+        expect(values).to_have_count(2, timeout=30000)
+        result = page.request.get(url + "/api/v1/runs/" + submitted.value.json()["id"]).json()["result"]
+        assert values.all_text_contents() == [f"{row['value']:.6f}" for row in result]
+
 
         # Go Home: test Vietnamese diacritic-insensitive search, trash & restore, and version history restore.
         nav(page, "Dự án của tôi")

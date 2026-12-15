@@ -60,6 +60,30 @@ export function TabularPredict({
     if (mode === 'json') {
       try {
         payload = JSON.parse(rawJson);
+        const rows = Array.isArray(payload) ? payload : [payload];
+        if (!rows.length) {
+          setError(en ? 'Enter at least one sample.' : 'Cần ít nhất một mẫu.');
+          return;
+        }
+        for (const [index, row] of rows.entries()) {
+          const prefix = (en ? 'Sample #' : 'Mẫu #') + (index + 1) + ': ';
+          if (!row || typeof row !== 'object' || Array.isArray(row)) {
+            setError(prefix + (en ? 'Expected a JSON object.' : 'Cần một đối tượng JSON.'));
+            return;
+          }
+          for (const col of features) {
+            if (!Object.prototype.hasOwnProperty.call(row, col)) {
+              setError(prefix + (en ? 'Missing column ' : 'Thiếu cột ') + col);
+              return;
+            }
+            const value = row[col];
+            if (value !== null && (typeof value === 'object' ||
+                (dtypes[col] === 'numeric' && (typeof value === 'boolean' || !Number.isFinite(Number(value)))))) {
+              setError(prefix + (en ? 'Invalid value in ' : 'Giá trị không hợp lệ ở cột ') + col);
+              return;
+            }
+          }
+        }
       } catch {
         setError(
           en
@@ -152,8 +176,10 @@ export function TabularPredict({
           <button
             type="button"
             className={mode === 'form' ? 'secondary' : 'text-btn'}
+            disabled={busy}
             aria-pressed={mode === 'form'}
             onClick={() => {
+              setResult(null);
               setMode('form');
               setError('');
             }}
@@ -163,8 +189,10 @@ export function TabularPredict({
           <button
             type="button"
             className={mode === 'json' ? 'secondary' : 'text-btn'}
+            disabled={busy}
             aria-pressed={mode === 'json'}
             onClick={() => {
+              setResult(null);
               setMode('json');
               setError('');
             }}
@@ -191,6 +219,7 @@ export function TabularPredict({
                 </span>
                 <input
                   aria-label={col}
+                  disabled={busy}
                   name={col}
                   type="text"
                   inputMode={dtypes[col] === 'categorical' ? 'text' : 'decimal'}
@@ -205,6 +234,7 @@ export function TabularPredict({
             {en ? 'Sample JSON (object or array)' : 'Mẫu JSON (đối tượng hoặc mảng)'}
             <textarea
               aria-label={en ? 'Sample JSON' : 'Mẫu JSON'}
+              disabled={busy}
               rows={5}
               value={rawJson}
               onChange={(e) => setRawJson(e.target.value)}
@@ -227,18 +257,20 @@ export function TabularPredict({
       )}
       {Array.isArray(result) && result.length > 0 && (
         <div className="prediction-output spaced" role="status">
+          {result.map((item: Any, index: number) => <div key={index} className="prediction-row">
+          <strong>{en ? 'Sample' : 'Mẫu'} #{index + 1}</strong>
           {isRegression ? (
             <p>
               <strong>{en ? 'Predicted value:' : 'Giá trị dự đoán:'}</strong>{' '}
-              <code className="predicted-value">{Number(result[0].value).toFixed(6)}</code>
+              <code className="predicted-value">{Number(item.value).toFixed(6)}</code>
             </p>
           ) : (
             <>
               <p>
                 <strong>{en ? 'Predicted label:' : 'Nhãn dự đoán:'}</strong>{' '}
-                <code className="predicted-label">{result[0].label}</code>
+                <code className="predicted-label">{item.label}</code>
               </p>
-              {Array.isArray(result[0].scores) && (
+              {Array.isArray(item.scores) && (
                 <div className="table-scroll">
                   <table>
                     <thead>
@@ -248,7 +280,7 @@ export function TabularPredict({
                       </tr>
                     </thead>
                     <tbody>
-                      {result[0].scores.map((score: number, idx: number) => (
+                      {item.scores.map((score: number, idx: number) => (
                         <tr key={idx}>
                           <td>{labels[idx] ?? String(idx)}</td>
                           <td>{score.toFixed(6)}</td>
@@ -260,6 +292,7 @@ export function TabularPredict({
               )}
             </>
           )}
+          </div>)}
         </div>
       )}
     </section>

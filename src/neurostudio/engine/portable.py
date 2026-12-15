@@ -615,6 +615,42 @@ def evaluate_holdout(spec,descriptor,out,*,save=True):
     return result
 
 
+def validate_rows(rows, expected, dtypes):
+    if isinstance(rows, dict):
+        rows = [rows]
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("INFERENCE_INPUT: Cần một đối tượng hoặc mảng mẫu không rỗng.")
+    for index, row in enumerate(rows, 1):
+        if not isinstance(row, dict):
+            raise ValueError(f"INFERENCE_INPUT: Mẫu #{index} phải là đối tượng JSON.")
+    cleaned=[]
+    for row_index,row in enumerate(rows):
+        missing=[col for col in expected if col not in row]
+        if missing:
+            raise ValueError(f"INFERENCE_MISSING_COLUMN: Thiếu cột bắt buộc ({', '.join(missing)}) ở mẫu #{row_index+1}. Hãy bổ sung đủ cột và thử lại.")
+        item={}
+        for col in expected:
+            val=row[col]
+            if isinstance(val, (dict, list)):
+                raise ValueError(f"INFERENCE_INVALID_TYPE: Cột '{col}' ở mẫu #{row_index+1} cần giá trị đơn.")
+            if dtypes.get(col)=="numeric":
+                if val is None or val=="":
+                    item[col]=float("nan")
+                elif isinstance(val,bool):
+                    raise ValueError(f"INFERENCE_INVALID_TYPE: Cột số '{col}' ở mẫu #{row_index+1} không nhận giá trị boolean.")
+                else:
+                    try:num=float(val)
+                    except (TypeError,ValueError) as e:
+                        raise ValueError(f"INFERENCE_INVALID_TYPE: Cột '{col}' ở mẫu #{row_index+1} cần giá trị số hợp lệ (nhận: {val!r}). Hãy sửa trường '{col}' và thử lại.") from e
+                    if not math.isfinite(num):
+                        raise ValueError(f"INFERENCE_INVALID_TYPE: Cột '{col}' ở mẫu #{row_index+1} phải là số hữu hạn.")
+                    item[col]=num
+            else:
+                item[col]=val
+        cleaned.append(item)
+    return cleaned
+
+
 def inference(out, sample=None):
     out=Path(out);spec=json.loads((out/"config.json").read_text(encoding='utf-8'));manifest=json.loads((out/"manifest.json").read_text(encoding='utf-8'))
     labels=manifest["labels"]
@@ -622,9 +658,6 @@ def inference(out, sample=None):
         import joblib
         import pandas as pd
         rows=json.loads((out/"sample.json").read_text(encoding='utf-8')) if sample is None else sample
-        if isinstance(rows,dict):rows=[rows]
-        if not isinstance(rows,list) or not rows or any(not isinstance(r,dict) for r in rows):
-            raise ValueError("INFERENCE_INPUT: Mẫu dự đoán phải là một JSON object hoặc mảng JSON gồm các bản ghi hợp lệ.")
         expected=manifest["features"]
         model=joblib.load(out/"pipeline.joblib")
         dtypes=manifest.get("feature_dtypes")
@@ -633,29 +666,7 @@ def inference(out, sample=None):
             for name,_,cols in getattr(model.named_steps["preprocess"],"transformers_",[]):
                 for c in cols:dtypes[c]="numeric" if name=="numeric" else "categorical"
         dtypes=dtypes or {}
-        cleaned=[]
-        for row_index,row in enumerate(rows):
-            missing=[col for col in expected if col not in row]
-            if missing:
-                raise ValueError(f"INFERENCE_MISSING_COLUMN: Thiếu cột bắt buộc ({', '.join(missing)}) ở mẫu #{row_index+1}. Hãy bổ sung đủ cột và thử lại.")
-            item={}
-            for col in expected:
-                val=row[col]
-                if dtypes.get(col)=="numeric":
-                    if val is None or val=="":
-                        item[col]=float("nan")
-                    elif isinstance(val,bool):
-                        raise ValueError(f"INFERENCE_INVALID_TYPE: Cột số '{col}' ở mẫu #{row_index+1} không nhận giá trị boolean.")
-                    else:
-                        try:num=float(val)
-                        except (TypeError,ValueError) as e:
-                            raise ValueError(f"INFERENCE_INVALID_TYPE: Cột '{col}' ở mẫu #{row_index+1} cần giá trị số hợp lệ (nhận: {val!r}). Hãy sửa trường '{col}' và thử lại.") from e
-                        if not math.isfinite(num):
-                            raise ValueError(f"INFERENCE_INVALID_TYPE: Cột '{col}' ở mẫu #{row_index+1} phải là số hữu hạn.")
-                        item[col]=num
-                else:
-                    item[col]=val
-            cleaned.append(item)
+        cleaned = validate_rows(rows, expected, dtypes)
         frame=pd.DataFrame(cleaned)[expected]
         if spec.get('task')=='regression':return [dict(value=float(value)) for value in model.predict(frame)]
         scores=model.predict_proba(frame)

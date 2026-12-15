@@ -104,6 +104,46 @@ def prediction_switch(page, runs):
     print("PASS #80 delayed success and failure after switching away and back")
 
 
+def json_predictions(page, api, run):
+    card = page.locator(".tabular-predict")
+    card.get_by_role("button", name="JSON", exact=True).click()
+    editor = card.locator("textarea")
+    submit = card.locator("[type=submit]")
+    sample = {"x": 1, "y": 2}
+    before = len(api.get("runs").json())
+    path = "runs/" + run["id"] + "/inference"
+    for invalid in [None, [], "x", 3, False, [sample, None], [sample, {"x": 2}]]:
+        text = json.dumps(invalid)
+        editor.fill(text)
+        submit.click()
+        expect(card.get_by_role("alert")).to_be_visible()
+        expect(card.locator(".prediction-row")).to_have_count(0)
+        expect(editor).to_have_value(text)
+        response = api.http.post(
+            api.base + path, headers=api.headers, data={"sample": invalid}
+        )
+        assert response.status in (400, 422), response.text()
+    expect(card.get_by_role("alert")).to_contain_text("#2")
+    expect(card.get_by_role("alert")).to_contain_text("y")
+    assert len(api.get("runs").json()) == before
+    for payload, count in [(sample, 1), ([sample, {"x": 101, "y": 4}], 2)]:
+        editor.fill(json.dumps(payload))
+        with page.expect_response(lambda r: r.url.endswith(path)) as sent:
+            submit.click()
+        rows = card.locator(".prediction-row")
+        expect(rows).to_have_count(count, timeout=30000)
+        result = api.get("runs/" + sent.value.json()["id"]).json()["result"]
+        assert len(result) == count
+        for i, prediction in enumerate(result):
+            expect(rows.nth(i)).to_contain_text(f"Mẫu #{i + 1}")
+            expect(rows.nth(i).locator(".predicted-label")).to_have_text(
+                str(prediction["label"])
+            )
+            for score in prediction["scores"]:
+                expect(rows.nth(i)).to_contain_text(f"{score:.6f}")
+    print("PASS #84 invalid requests never queued and all predictions match in order")
+
+
 def check_export(api, run, python, directory):
     path = "runs/" + run["id"]
     api.job(path + "/export")
@@ -129,6 +169,7 @@ def csv_roundtrip(page, python, directory):
         page.goto(url)
         compare(page, runs)
         prediction_switch(page, runs)
+        json_predictions(page, api, runs[-1])
         check_export(api, runs[-1], python, directory / "Python export")
         backup = api.job("system/backup")
         path = "system/backups/" + backup["id"]

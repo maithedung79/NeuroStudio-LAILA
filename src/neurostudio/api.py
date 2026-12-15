@@ -722,7 +722,15 @@ def create_app(
     async def predict(store: CurrentWorkspace, id:str,request:Request):
         j=store.job(id)
         if j['kind']!='train' or j['state']!='COMPLETED':raise Conflict('Chờ training hoàn tất.')
-        body=await request.json();return enqueue(store, 'inference',dict(run_directory=str(supervisor.directory(id)),sample=body.get('sample')),j['project_id'],id)
+        body = await request.json()
+        if not isinstance(body, dict) or ('sample' in body and body['sample'] is None):
+            raise ValueError('INFERENCE_INPUT: Mẫu JSON không được là null.')
+        # An omitted sample explicitly requests the bundled demo for legacy clients.
+        if 'sample' in body and j['spec']['project']['backend'] == 'sklearn':
+            from .engine.portable import validate_rows
+            manifest = read_json(supervisor.directory(id) / 'manifest.json')
+            validate_rows(body['sample'], manifest['features'], manifest.get('feature_dtypes', {}))
+        return enqueue(store, 'inference', dict(run_directory=str(supervisor.directory(id)), sample=body.get('sample')), j['project_id'], id)
     @workspace.post('/api/v1/runs/{id}/feature-maps')
     async def feature_maps(store: CurrentWorkspace, id:str,request:Request):
         j=store.job(id)

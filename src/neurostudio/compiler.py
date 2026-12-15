@@ -68,6 +68,7 @@ if __name__ == "__main__":
         sys.stdout.reconfigure(encoding="utf-8")
     p=argparse.ArgumentParser();p.add_argument("--input",help="JSON rows for tabular or normalized CHW float tensor for image")
     args=p.parse_args();sample=json.loads(Path(args.input).read_text(encoding='utf-8')) if args.input else None
+    if args.input and sample is None: p.error("Input JSON cannot be null")
     print(json.dumps(inference(Path(__file__).resolve().parent/"artifacts",sample),ensure_ascii=False))
 ''',encoding="utf-8")
     (dest/"evaluate.py").write_text('''import json, sys
