@@ -5,53 +5,12 @@ from io import BytesIO
 import json
 from pathlib import Path
 import subprocess
-import time
 from zipfile import ZipFile
 
 from playwright.sync_api import expect
 
-from web_journey import API, DESKTOP, free_port, nav, studio
-
-
-class LocalApi:
-    def __init__(self, page, origin):
-        self.http = page.request
-        self.base = origin + API
-        session = self.http.get(self.base + "session", fail_on_status_code=True).json()
-        assert session["accounts"] is False
-        self.headers = {"X-NeuroStudio": session["token"]}
-
-    def get(self, path):
-        return self.http.get(self.base + path, fail_on_status_code=True)
-
-    def write(self, path, method="POST", **kwargs):
-        return self.http.fetch(
-            self.base + path,
-            method=method,
-            headers=self.headers,
-            fail_on_status_code=True,
-            **kwargs,
-        ).json()
-
-    def job(self, path, **kwargs):
-        job = self.write(path, **kwargs)
-        deadline = time.monotonic() + 90
-        while time.monotonic() < deadline:
-            detail = self.get("runs/" + job["id"]).json()
-            if detail["state"] == "COMPLETED":
-                return detail
-            assert detail["state"] not in {"FAILED", "INTERRUPTED", "CANCELLED"}, (
-                path,
-                detail["state"],
-                detail.get("error"),
-            )
-            time.sleep(0.3)
-        raise TimeoutError(f"{path} did not finish")
-
-    def train(self, project):
-        return self.job(
-            "runs", data={"project_id": project["id"], "revision": project["revision"]}
-        )
+from local_api import LocalApi
+from web_journey import DESKTOP, free_port, nav, studio
 
 
 def train_pair(api):

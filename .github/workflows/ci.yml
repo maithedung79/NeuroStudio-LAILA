@@ -83,14 +83,19 @@ jobs:
           uv pip install --python "$WHEEL_PYTHON" --no-deps dist/*.whl
           uv pip check --python "$WHEEL_PYTHON"
 
-      - name: Build and test a fresh offline ZIP on this OS
-        shell: bash
-        run: |
-          "$WHEEL_PYTHON" -I -c 'from neurostudio.offline import build_offline; print(build_offline("dist/laila-local"))'
-          uv run --no-sync python tests/ops/local_launch.py --bundle dist/laila-local.zip
+      - name: Install Chromium for local browser checks
+        run: uv run --no-project --python 3.12 --with playwright==1.62.0 python -m playwright install --only-shell chromium
 
-      - name: Check local drafts, CSV comparison, Python export and restore in Chromium
+      - name: Check drafts, download the offline ZIP, compare CSV runs, export and restore
         shell: bash
         run: |
-          uv run --no-project --with playwright==1.62.0 python -m playwright install --only-shell chromium
-          uv run --no-project --with playwright==1.62.0 python tests/browser/local_journey.py --python "$WHEEL_PYTHON"
+          if ! uv run --no-project --python 3.12 --with playwright==1.62.0 python -u tests/browser/local_journey.py \
+              --python "$WHEEL_PYTHON" --offline-zip dist/laila-local.zip 2>&1 | tee journey.log; then
+            # Show the failing assertion directly in the PR checks.
+            details=$(tail -n 20 journey.log | tr -d '\r' | sed 's/%/%25/g')
+            echo "::error title=Local browser checks::${details//$'\n'/%0A}"
+            exit 1
+          fi
+
+      - name: Start the downloaded ZIP with a fresh cache, train Iris and restart offline
+        run: uv run --no-sync python tests/ops/local_launch.py --bundle dist/laila-local.zip

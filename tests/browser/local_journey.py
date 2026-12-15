@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from playwright.sync_api import expect, sync_playwright
 
 from local_csv import csv_roundtrip
+from local_offline import offline_bundle
 from web_journey import (
     API,
     DESKTOP,
@@ -216,8 +217,15 @@ def storage_conflict(page, url):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python", type=Path, required=True)
+    parser.add_argument(
+        "--offline-zip",
+        type=Path,
+        help="Build and download a new tabular ZIP through the UI (requires internet)",
+    )
     browser_options(parser)
     args = parser.parse_args()
+    if args.offline_zip and args.offline_zip.exists():
+        parser.error("Choose a new path for --offline-zip")
     python = str(args.python.absolute())
     with TemporaryDirectory(prefix="laila-personal-") as temp, sync_playwright() as pw:
         root = Path(temp) / "Kho cá nhân"
@@ -249,6 +257,8 @@ def main():
             duplicate_after_failed_save(page)
             interrupted_recovery(page, url)
             storage_conflict(page, url)
+            if args.offline_zip:
+                offline_bundle(page, url, args.offline_zip)
             page.goto("about:blank")
         csv_roundtrip(page, python, Path(temp).resolve())
         assert not errors, errors
