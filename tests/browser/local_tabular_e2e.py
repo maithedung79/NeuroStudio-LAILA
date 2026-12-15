@@ -210,6 +210,63 @@ def test_52_to_55_data_graph_compare_predict_and_export_parity(page, python: str
     print("PASS #52-#55 VN middle-target CSV, graph invalid-node fix, split mismatch alert, and UI==CLI export prediction parity")
 
 
+def test_retry_target(page, python, work):
+    from local_api import LocalApi
+
+    with studio(python, work / "retry", free_port(), local=True) as url:
+        api = LocalApi(page, url)
+        templates = api.get("templates").json()
+        a = api.write("projects", data=templates["iris"])
+        b = api.write("projects", data=templates["regression"])
+        job = api.write("runs", data={"project_id": a["id"], "revision": a["revision"]})
+        api.write(f"runs/{job['id']}/cancel", data={})
+        page.goto(url)
+        page.locator(".open-project").filter(has_text=b["project"]["name"]).click()
+        expect(page.locator(".studio")).to_be_visible()
+        nav(page, "Quản lý tác vụ")
+        page.get_by_label("Lọc tác vụ").select_option("all")
+        retry = page.get_by_role("button", name="Chạy lại", exact=True)
+        expect(retry).to_be_visible(timeout=30000)
+        path = "projects/" + a["id"]
+        api.write(path, method="DELETE", data={"revision": a["revision"]})
+        retry.click()
+        expect(page.get_by_text("Không tìm thấy dự án gốc.", exact=False)).to_be_visible()
+        api.write("project-trash/" + a["id"] + "/restore", data={})
+        page.route("**/api/v1/" + path, lambda route: route.abort(), times=1)
+        retry.click()
+        expect(page.get_by_text("Chưa đọc được dự án gốc.", exact=False)).to_be_visible()
+        updated = api.write(path, method="PUT", data={
+            "project": templates["iris_rf"], "revision": a["revision"],
+        })
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        retry.click()
+        assert len(api.get("runs").json()) == 1
+
+        def lose_ack(route):
+            assert route.fetch().ok
+            route.abort()
+
+        page.route("**/api/v1/runs", lambda route: lose_ack(route)
+                   if route.request.method == "POST" else route.continue_())
+        page.once("dialog", lambda dialog: dialog.accept())
+        with page.expect_event("requestfailed", lambda req: req.method == "POST" and req.url.endswith("/runs")):
+            retry.dblclick()
+        expect(page.locator(".banner.error")).to_be_visible()
+        page.unroute("**/api/v1/runs")
+        page.once("dialog", lambda dialog: dialog.accept())
+        retry.click()
+        expect(page.locator(".run-status .pill")).to_have_text("Hoàn tất", timeout=60000)
+        jobs = api.get("runs").json()
+        assert len(jobs) == 2
+        new = next(j for j in jobs if j["id"] != job["id"])
+        detail = api.get("runs/" + new["id"]).json()
+        assert detail["project_id"] == a["id"]
+        assert detail["spec"]["project_revision"] == updated["revision"]
+        assert detail["spec"]["dataset"]["id"] == "iris"
+        assert api.get("projects/" + b["id"]).json() == b
+    print("PASS #78 missing, transient, changed revision, duplicate and lost response")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python", type=Path, required=True)
@@ -220,6 +277,7 @@ def main():
         context = browser.new_context(viewport=DESKTOP, accept_downloads=True, locale="vi-VN")
         page = context.new_page()
         work = Path(temp).resolve()
+        test_retry_target(page, str(args.python.absolute()), work)
         test_51_onboarding_search_history_trash_and_restart(page, str(args.python.absolute()), work)
         test_52_to_55_data_graph_compare_predict_and_export_parity(page, str(args.python.absolute()), work)
         context.close()

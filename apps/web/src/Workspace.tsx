@@ -265,7 +265,50 @@ export default function Workspace(props: WorkspaceSession & Preferences){
   })
  }
  async function train(resume?:string){if(trainSubmitting.current)return;const invalid=document.querySelector<HTMLInputElement>('main input:invalid,[aria-invalid="true"]');if(invalid){if('reportValidity' in invalid)invalid.reportValidity();setError(t('Kiểm tra giá trị tham số đang nhập trước khi chạy.'));return}trainSubmitting.current=true;try{await act(async()=>{const saved=await save();const sig=`${saved.id}:${saved.revision}:${resume||''}`;const key=pendingTrainKey.current?.sig===sig?pendingTrainKey.current.key:crypto.randomUUID();pendingTrainKey.current={sig,key};const j=await api('/runs',{project_id:saved.id,revision:saved.revision,idempotency_key:key,...(resume?{resume_from:resume}:{})});pendingTrainKey.current=null;selectedRun.current=j.id;setRun(j);setJobs(prev=>[j,...prev.filter(x=>x.id!==j.id)]);setLab(2)})}finally{trainSubmitting.current=false}}
- async function retryRunJob(job:Any){if(!job?.project_id)return;const loaded=await select(job.project_id,2,job.id);if(loaded?.id===job.project_id&&recordRef.current===loaded)await train()}
+ const retryKeys=useRef(new Map<string,string>());
+ async function retryRunJob(job:Any){
+  if(!job?.project_id||busy||trainSubmitting.current)return;
+  if(conflict||splitInvalid||dirty||saving){
+   navigate('studio');
+   setError(langTxt('Hãy lưu hoặc xử lý bản nháp trước khi chạy lại.','Save or resolve the open draft before retrying.'));
+   return;
+  }
+  trainSubmitting.current=true;
+  try{
+   await act(async()=>{
+    const leaving=draftRef.current;
+    let target;
+    try{
+     target=await api('/projects/'+job.project_id);
+    }catch(e){
+     if(e instanceof WorkspaceError&&e.status===404)
+      throw Error(langTxt('Không tìm thấy dự án gốc. Khôi phục từ Thùng rác ở Dự án của tôi rồi thử lại.','Original project missing. Restore it from Trash in My projects and retry.'));
+     throw Error(langTxt('Chưa đọc được dự án gốc. Kiểm tra kết nối rồi thử lại.','Could not load the original project. Check your connection and retry.'));
+    }
+    if(target.id!==job.project_id||draftRef.current!==leaving||pageRef.current!=='monitor')return;
+    const {id,revision,project}=target;
+    if(revision!==job.project_revision){
+     const model=project.graphs.find((g:Any)=>g.kind==='model')?.nodes[0]?.type;
+     const previous='v'+(job.project_revision??'?')+' · '+(job.dataset_id??'?')+' · '+(job.model_type??'?');
+     const current='v'+revision+' · '+project.data.dataset_id+' · '+(project.backend==='torch'?'PyTorch':model);
+     const message=langTxt('Phiên bản đã thay đổi. Chạy bản hiện tại? Hủy để xem lại.','Revision changed. Run the current revision? Cancel to review.');
+     if(!window.confirm(project.name+'\n'+previous+' → '+current+'\n'+message))return;
+    }
+    // A lost response can be retried even after visiting a different project.
+    const signature=job.id+':'+id+':'+revision;
+    const key=retryKeys.current.get(signature)??crypto.randomUUID();
+    retryKeys.current.set(signature,key);
+    const submitted=await api('/runs',{project_id:id,revision,idempotency_key:key});
+    retryKeys.current.delete(signature);
+    setJobs(prev=>[submitted,...prev.filter(x=>x.id!==submitted.id)]);
+    if(draftRef.current===leaving&&pageRef.current==='monitor'){
+     open(target,2);
+     selectedRun.current=submitted.id;
+     setRun(submitted);
+    }
+   })
+  }finally{trainSubmitting.current=false}
+ }
  async function inspectDataset(){await act(async()=>{setProfile(null);await api('/datasets/'+draft.data.dataset_id+'/profile',{target:draft.data.target})})}
  function buildImportedProject(image:boolean,task:'classification'|'regression',data:Any,preview:Any,preferredTarget?:string){
   const sourceTemplates=templatesRef.current;
