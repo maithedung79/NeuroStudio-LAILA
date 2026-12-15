@@ -58,5 +58,8 @@ jobs:
       - name: Verify CLI entrypoint
         run: uv run --no-sync neurostudio --help
 
+      - name: Check a clean personal install, CPU training and offline restart
+        run: uv run --no-sync python tests/ops/local_launch.py
+
       - name: Build Python wheel
         run: uv build --wheel

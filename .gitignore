@@ -55,3 +55,6 @@ Neuros_Studio_LAILA_Source_and_Preview.pdf
 /assets/*
 !/assets/screenshots/
 !/packaging/worker/
+
+!/start-local.sh
+!/Start LAILA Local.cmd

@@ -12,7 +12,11 @@
 
 Neuro Studio is a **visual machine learning workspace with individual accounts** by **LAILA Technical Team**. Its website helps you import data, assemble models, tune training, inspect results and export independent Python projects. Computation runs in real Python, scikit-learn and PyTorch. PyTorch prefers a working GPU and falls back to CPU when the initial GPU probe cannot run.
 
-> **Chuyển phiên làm việc** · [Prompt để sao chép](docs/NEXT_AGENT_PROMPT.md) · [Hướng dẫn tiếp quản](docs/HUONG_DAN_TIEP_QUAN.md) · [Tiến độ 15 issue](docs/TEAM_ISSUES.md). Mã nguồn và tài liệu bàn giao dùng chung [nhánh Codex](https://github.com/maithedung79/NeuroStudio-LAILA/tree/feat/38-codex-account-workspace) của [PR #42](https://github.com/maithedung79/NeuroStudio-LAILA/pull/42).
+## Bản cá nhân trên máy của bạn
+
+Giải nén mã nguồn, mở **Start LAILA Local.cmd** trên Windows hoặc chạy **`bash start-local.sh`** trên Linux. Lần đầu cần mạng để cài Python và môi trường CPU. Mở Iris và huấn luyện ngay, không cần tài khoản. Đọc [hướng dẫn cá nhân](docs/LOCAL.md) trước khi dùng kho dữ liệu đang có.
+
+[Hướng dẫn tiếp quản](docs/HUONG_DAN_TIEP_QUAN.md) · [Bàn giao](docs/HANDOFF.md) · [Công việc nhóm](docs/TEAM_ISSUES.md) · [Prompt phiên sau](docs/NEXT_AGENT_PROMPT.md)
 
 ## Run the current website
 

@@ -29,7 +29,13 @@ def build_offline(destination,profile='tabular',control=lambda:None,emit=lambda 
     download=[str(uv),'run','--no-project','--python','3.12','--with','pip==25.1.1','python','-m','pip','download','--only-binary=:all:','--require-hashes','--dest',str(wheels)]
     for lock in locks:download+=['-r',str(lock)]
     command(download)
-    command([str(uv),'python','install','3.12','--install-dir',str(tools/'python')])
+    # Recent uv versions also publish interpreter links in the user's PATH.
+    # The pinned 0.7 launcher predates both this behaviour and --no-bin.
+    install = [str(uv), "python", "install"]
+    help_text = subprocess.check_output([*install, "--help"], text=True, errors="replace")
+    if "--no-bin" in help_text:
+        install.append("--no-bin")
+    command([*install, "3.12", "--install-dir", str(tools / "python")])
     app=dest/'app'/'neurostudio';shutil.copytree(package,app,dirs_exist_ok=True,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
     (dest/'offline_bootstrap.py').write_text('''from pathlib import Path
 import hashlib,json,os,subprocess,sys
@@ -67,7 +73,16 @@ if (!$python) { throw 'Bundled Python is missing' }
 exit $LASTEXITCODE
 ''', encoding='utf-8')
     (dest/'Start Offline.cmd').write_text('@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Start Offline.ps1" %*\r\n', encoding='utf-8')
-    (dest/'README.txt').write_text('Neuro Studio offline bundle\nBuilt for '+sys.platform+' x86-64, profile '+profile+'.\nLinux: bash "Start Offline.sh". Windows: open "Start Offline.cmd".\nPython, application, uv and selected dependency wheels are included. No Node or online package index is needed.\nModel weights and datasets are excluded: download/import them before going offline. GPU profiles and pretrained-model caches are not included in this bundle.\nThis bundle uses its own selected training engine. Pass --data-dir to choose a workspace; existing project data is retained.\n', encoding='utf-8')
+    (dest / "Start Local.sh").write_text(
+        '#!/usr/bin/env bash\nset -euo pipefail\n'
+        'exec bash "$(dirname -- "${BASH_SOURCE[0]}")/Start Offline.sh" --local "$@"\n',
+        encoding="utf-8",
+    )
+    (dest / "Start Local.cmd").write_text(
+        '@echo off\nset PYTHONUTF8=1\n"%~dp0Start Offline.cmd" --local %*\n',
+        encoding="utf-8",
+    )
+    (dest/'README.txt').write_text('Neuro Studio offline bundle\nBuilt for '+sys.platform+' x86-64, profile '+profile+'.\nPersonal workspace without sign-in: bash "Start Local.sh" (Linux) or open "Start Local.cmd" (Windows).\nAccounts: bash "Start Offline.sh" (Linux) or open "Start Offline.cmd" (Windows).\nPython, application, uv and selected dependency wheels are included. No Node or online package index is needed.\nModel weights and datasets are excluded: download/import them before going offline. GPU profiles and pretrained-model caches are not included in this bundle.\nThis bundle uses its own selected training engine. Pass --data-dir to choose a workspace; existing project data is retained.\n', encoding='utf-8')
     files={p.relative_to(dest).as_posix():file_hash(p) for p in dest.rglob('*') if p.is_file() and p.name!='OFFLINE_MANIFEST.json' and p.suffix!='.pyc' and '__pycache__' not in p.parts}
     atomic_json(dest/'OFFLINE_MANIFEST.json',dict(platform=sys.platform,architecture=platform.machine(),profile=profile,files=files))
     target=dest.with_suffix('.zip');pending=target.with_suffix('.zip.pending')
