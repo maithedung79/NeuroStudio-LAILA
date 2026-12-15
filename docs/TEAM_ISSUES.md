@@ -2,6 +2,10 @@
 
 Nhánh tích hợp `feat/38-codex-account-workspace` của [PR #42](https://github.com/maithedung79/NeuroStudio-LAILA/pull/42). Đây cũng là nhánh duy nhất lưu các mốc bàn giao của Codex. Từ `cbe0ed0` đã đối chiếu đủ 15 issue mở trên GitHub. Trạng thái mở khác với mức độ hoàn thành trên nhánh. Không đóng issue, không thay người phụ trách, không push nhánh cá nhân hoặc merge main.
 
+## Diễn tập cô lập · 15/12/2026
+
+Đầu mã `3074371` đã qua CI Ubuntu và Windows. #38, #39, #41 đã thử hai tab, xung đột 409, nhập lại ZIP và tách tài khoản. #43 đã thử mất broker, hủy và phục hồi với Docker. #44 đã thử 413 và dọn tệp có xác nhận. #45 đạt với cả STARTTLS và TLS trực tiếp cục bộ. #46 đã có kịch bản ENOSPC lặp lại được ở [tests/ops/disk_full.py](../tests/ops/disk_full.py), nâng cấp và phục hồi bằng wheel. Còn thiếu bằng chứng triển khai trên máy đích như [báo cáo](WEB_TEST_REPORT.md).
+
 ## Kiểm tra bản cài và CI sau `905cf46`
 
 #3, #25–#29 đạt 34 bài tập trung. #24, #30 và #39 đạt 42 bài Node trên cả Node 22 và 24. Kiểm thử form trên Chromium đã qua gửi trùng, chuyển tab và xác nhận phiên. #46 có thêm bước kiểm tra tự động trong CI.

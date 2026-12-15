@@ -1,5 +1,20 @@
 # Kết quả kiểm thử web · 15/12/2026
 
+## Cài lại, nâng cấp và phục hồi sau `3074371` · 15/12/2026
+
+Đã chạy theo [lệnh #46](#lệnh-chạy-lại-46) trên Linux, Python 3.12.14, Chromium 156, Nginx 1.26.3 và Docker 29.9.2. Chỉ dùng thư mục tạm mới, tài khoản giả, loopback và hộp thư thử. Mã ứng dụng của wheel ở `905cf46`. Commit `3074371` chỉ đổi bootstrap, CI và tài liệu.
+
+| Hạng mục | Kết quả lần này |
+|---|---|
+| Wheel | Bản cơ sở và bản kèm engine cài riêng, cả hai đạt `uv pip check`. SHA-256 wheel thử `3215fec01f8d6e82353813aeeee64a4ad898f8ffefcca2d5b4fd25a9e513fb8c`. Image CPU `sha256:aab7c537081eb04935abdb443be021f966112c72c5b264d48927d0a734e80098`. |
+| Python | `pytest -q -ra --durations=10` với hai biến Docker và broker đạt 187/187 trong 123,80 giây. Bài mất broker, hủy và khôi phục sau khi dừng đột ngột đều đạt. Bỏ hai biến, `pytest -q -rs` đạt 184 và bỏ qua đúng 3 bài trong 22,56 giây. Cả hai lần có một cảnh báo API AnyIO cũ từ Starlette TestClient. |
+| Nâng cấp | Dùng `git archive a4f4b05` để dựng wheel cũ. Quay lui được bằng bản sao trước nâng cấp. Bốn tài khoản mới không thấy dự án cũ. `--local` đọc đúng ID, lịch sử và tiến độ cũ. |
+| HTTPS | 4 tài khoản, 256/256 yêu cầu thành công trong 1,11 giây, 231,1 yêu cầu/giây. P50 13,7 ms, P95 45,3 ms, P99 63,0 ms. Các bộ kiểm thử khác cùng chạy trên máy. Đây là mẫu ngắn trên loopback, không dùng để định cỡ máy chủ. |
+| Cô lập | Web chạy qua bubblewrap không có Docker CLI hoặc socket runtime. Sai chủ nhận 403, vượt hạn mức nhận 413. Readiness 200 → 503 → 200 khi ngắt và nối lại broker. Huấn luyện Iris, gửi lại cùng khóa và tải ZIP qua broker thật đều đạt. |
+| Khôi phục | ZIP 90.182 byte, từ chối sai SHA và đích có sẵn. Khôi phục trong 0,12 giây. Đối chiếu tài khoản, lịch sử, tiến độ và ZIP từng byte, chạy lại CSV. [Thử hết đĩa](PRODUCTION.md#diễn-tập-hết-chỗ-khi-sao-lưu-và-phục-hồi) ghi trên tmpfs 1 MiB báo ENOSPC, dọn sạch cả hai đích, thử lại trên tmpfs 16 MiB đạt. |
+| Trình duyệt | Chromium, desktop 1440 px, điện thoại mô phỏng 390 và 320 px. Đã qua kiểm thử form, hàng đợi, SMTP STARTTLS và TLS trực tiếp với CA thử, xác minh, đặt lại, thay email, đăng xuất mọi phiên, đóng tài khoản, dọn dữ liệu và phục hồi nút chạy sau sự cố. |
+| Giới hạn | Cgroup v2 driver `none`. Probe trong container thực đọc CPU `400000 100000`, RAM `17179869184`, swap và PID `max`. Broker với `--require-limits` từ chối mở socket. Các bài Docker dùng broker thử riêng. PID 1 không phải systemd. Chưa thử hai UID dịch vụ thực, tên miền, thư thật, thiết bị vật lý hoặc máy đích. |
+
 ## Kiểm tra bản cài và CI sau `905cf46`
 
 `ruff check .` trước sửa báo E702, E701 và E402 tại scripts/bootstrap.py. Sau sửa đạt. Chạy `bash start.sh --help` hai lần trong bản sao sạch có dấu cách trong đường dẫn đều thành công. Node 22 và 24 đạt 42/42, TypeScript và Vite đạt, static không đổi. `pytest -q tests/test_{auth_routes,project_writes,owner_guard,owned_lists,ownership_migration,week4_auth_integration}.py` đạt 34/34. Hai unit qua systemd-analyze verify trong bubblewrap với đường dẫn wheel tạm và docker.service mô phỏng.

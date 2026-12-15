@@ -5,9 +5,7 @@ Sao chép khối dưới đây vào phiên có kết nối GitHub. Mã nguồn v
 ```text
 Tiếp tục LAILA Neuro Studio tại GitHub maithedung79/NeuroStudio-LAILA. Trả lời bằng tiếng Việt. Chủ dự án đã chọn duy nhất nhánh feat/38-codex-account-workspace (PR #42) cho mã nguồn và bàn giao. Không tạo lại nhánh token.
 
-Sau mốc 17495e1 đã sửa lỗi sao lưu bỏ qua thư mục không đọc được (#46). Giữ kiểm thử hồi quy trong tests/test_maintenance.py.
-
-CI bổ sung npm test và Ruff cho scripts. Chạy ruff check . từ gốc kho.
+Mốc 905cf46 sửa sao lưu thiếu tệp khi thư mục không đọc được. CI 3074371 đã chạy npm test và Ruff cho scripts. Đợt thử cô lập đạt 187 bài Python với Docker, 42 bài Node và 256 yêu cầu HTTPS. Chạy lại tests/ops/disk_full.py theo docs/PRODUCTION.md bằng bubblewrap. Máy Cloud dùng driver cgroup none, --require-limits đã từ chối mở socket. Chưa xác nhận trên máy đích.
 
 1. Kiểm tra git status -sb, git worktree list, git fetch origin và so sánh HEAD với nhánh tích hợp trên GitHub. Giữ thay đổi đang có. Đọc docs/HANDOFF.md, docs/HUONG_DAN_TIEP_QUAN.md, docs/TEAM_ISSUES.md và docs/WEB_TEST_REPORT.md từ đầu nhánh mới nhất. Nếu PR #42 đã gộp, kiểm tra main và hỏi chủ dự án về nhánh kế tiếp trước khi ghi.
 2. Xem CI, review, PR mới và mọi issue mở, kể cả phần việc của người khác. Đối chiếu #3, #24–#30, #38, #39, #41, #43–#46 với mã và kiểm thử. PR #40 đã có trong lịch sử. Sửa lỗi tái hiện được và hoàn thiện các tiêu chí còn thiếu.

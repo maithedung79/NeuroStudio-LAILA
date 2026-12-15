@@ -96,6 +96,20 @@ ARCHIVE=/mnt/laila-backups/$(date -u +%Y%m%dT%H%M%SZ).zip
 
 Công cụ ngoại tuyến giữ cùng khóa với launcher. Lệnh thất bại nếu web còn mở thư mục, đích đã tồn tại, sai SHA-256 hoặc SQLite không hợp lệ. Khi sao lưu cần dùng thư mục đích ngoài kho dữ liệu. Không dùng lệnh cho dữ liệu đang phục vụ. Bài diễn tập lặp lại được từ [báo cáo web](WEB_TEST_REPORT.md).
 
+## Diễn tập hết chỗ khi sao lưu và phục hồi
+
+Trên máy thử Linux có bubblewrap, chạy từ gốc kho. Đặt `NEW` là đường dẫn tuyệt đối tới Python 3.12 đã cài wheel. Lệnh tạo hai ổ RAM tạm chỉ thấy trong tiến trình thử. Đặt mã và wheel ngoài `/mnt` và `/run`.
+
+```bash
+bwrap --unshare-user --ro-bind / / --tmpfs /run --dev /dev --proc /proc \
+  --size 16777216 --tmpfs /mnt --size 1048576 --tmpfs /mnt/small \
+  "$NEW" -I tests/ops/disk_full.py
+```
+
+Kịch bản dùng kho giả trên ổ 16 MiB và tệp ngẫu nhiên 2 MiB. Cả hai lần ghi sang ổ 1 MiB phải báo `ENOSPC`. Kiểm tra đích sạch, nguồn và ZIP còn nguyên, sau đó thử lại trên ổ lớn hơn và đối chiếu SHA-256 tệp khôi phục. Mong đợi ba dòng `PASS`. Không làm đầy ổ thật để mô phỏng.
+
+Nếu sao lưu báo lỗi đọc thư mục, kiểm tra quyền của tài khoản chạy lệnh với từng thư mục cha. Sửa quyền hoặc khôi phục khả năng đọc trước khi thử lại. Với ZIP tạo trước `905cf46`, so sánh danh sách dữ liệu với nguồn cùng thời điểm vì bản cũ có thể bỏ qua thư mục không đọc được mà vẫn báo thành công.
+
 ## Trước khi mở dịch vụ
 
 - Xác nhận người phụ trách, máy đích, tên miền, chứng chỉ, cơ chế gia hạn và máy chủ thư thật. Thử gửi đến hộp thư kiểm soát được, kiểm tra cả khả năng nhận thư, giới hạn, SPF, DKIM và DMARC. Chỉ nhận HTTPS sau khi xác nhận origin và cookie.

@@ -4,6 +4,12 @@
 
 **Tiếp tục ở nhánh [`feat/38-codex-account-workspace`](https://github.com/maithedung79/NeuroStudio-LAILA/tree/feat/38-codex-account-workspace).** Nhánh tích hợp dựa trên `d3691a6` của [PR #40](https://github.com/maithedung79/NeuroStudio-LAILA/pull/40), có cùng lịch sử với `main` tại `a4f4b05`. Mã của PR #40 đã có trong lịch sử nhánh. Không cần chép lại hoặc sửa nhánh của người khác.
 
+## Diễn tập cô lập · 15/12/2026
+
+[CI Ubuntu và Windows của `3074371`](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49442810191) đã đạt, gồm cả kiểm thử Node. [Báo cáo](WEB_TEST_REPORT.md) có 187 bài Python đạt với Docker, 42 bài Node, 256 yêu cầu HTTPS, hai chế độ SMTP thử và nâng cấp từ main. Đã thêm [bài hết đĩa](PRODUCTION.md#diễn-tập-hết-chỗ-khi-sao-lưu-và-phục-hồi) với hai ổ RAM giới hạn riêng.
+
+**Chưa đủ điều kiện triển khai.** Broker nghiêm ngặt từ chối mở socket do cgroup v2 driver `none`. Khi có máy thử được phép, xác nhận `--require-limits`, hai UID systemd, TLS, thư, dung lượng và khôi phục. Không bỏ cờ trong unit triển khai. Các mốc bên dưới là lịch sử.
+
 ## Kiểm tra bản cài và CI sau `905cf46`
 
 [CI sửa sao lưu](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49442496391) đã đạt. Bổ sung npm test trước build và kiểm tra Ruff cho scripts. Đã sửa ba lỗi Ruff trong bootstrap, giữ nguyên lệnh cài.
