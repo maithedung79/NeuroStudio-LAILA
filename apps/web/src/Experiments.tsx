@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {ExperimentReport} from './ExperimentReport';
 import {getLanguage} from './i18n';
 import type {StudioApi} from './auth/bootstrap/session';
@@ -46,57 +46,82 @@ export function Experiments({api,project,run,compare,select,copy,blocked}:{
   const path='/local/experiments/'+project;
   const [history,setHistory]=useState<Item>({runs:[],chosen:null});
   const [filter,setFilter]=useState('');
-  const [error,setError]=useState('');
+  const [error,setError]=useState<{id?:string;message:string}|null>(null);
   const [refresh,reload]=useState(0);
   const [busy,setBusy]=useState(false);
-  const [edited,edit]=useState<Item|null>(null);
-  const [saved,notify]=useState(false);
+  const [edits,setEdits]=useState<Record<string,Item>>({});
+  const [saved,notify]=useState<string|null>(null);
+  const read=useRef(0);
   useEffect(()=>{
-    let active=true;
-    api(path).then(r=>{if(active)setHistory(r)}).catch(e=>{if(active)setError(e.message)});
-    return ()=>{active=false};
+    const request=++read.current;
+    api(path).then(r=>{if(request===read.current)setHistory(r)})
+      .catch(e=>{if(request===read.current)setError({message:e.message})});
+    return ()=>{read.current++};
   },[path,refresh,run?.id,run?.state]);
   const current=history.runs.find((x:Item)=>x.id===run?.id);
-  const draft=edited?.id===run?.id&&edited?edited:current;
+  const draft=current&&(edits[current.id]??current);
   const chosen=history.chosen===run?.id;
+  const matches=history.runs.filter((r:Item)=>[r.model,r.dataset,r.dataset_id,r.title,r.id].join(' ').toLowerCase().includes(filter.toLowerCase()));
+  function edit(next:Item){
+    notify(null);
+    setEdits(prev=>({...prev,[next.id]:next}));
+  }
+  function discard(id:string){
+    setEdits(prev=>{
+      const next={...prev};
+      delete next[id];
+      return next;
+    });
+  }
+  function refreshNotebook(){
+    if(current&&edits[current.id]){
+      if(!confirm(tr('Bỏ ghi chú chưa lưu của lượt này?','Discard unsaved notes for this run?')))return;
+      discard(current.id);
+    }
+    notify(null);setError(null);reload(n=>n+1);
+  }
   const submit=async(mark:boolean)=>{
     if(busy||!current)return;
-    setBusy(true);setError('');notify(false);
+    setBusy(true);setError(null);notify(null);
     try{
       if(mark){
         const result=await api(path+'/selection',{previous:history.chosen,chosen:chosen?null:run?.id},'PUT');
+        read.current++;
         setHistory(prev=>({...prev,chosen:result.chosen}));
       }else{
         const {title,note,revision}=draft;
         const result=await api(path+'/notes/'+draft.id,{title,note,revision},'PUT');
-        setHistory(prev=>({...prev,runs:prev.runs.map((r:Item)=>r.id===draft.id?{...draft,...result}:r)}));
-        edit(null);notify(true);
+        read.current++;
+        setHistory(prev=>({...prev,runs:prev.runs.map((r:Item)=>r.id===draft.id?{...r,title:title.trim(),note,...result}:r)}));
+        discard(draft.id);notify(draft.id);
       }
-    }catch(e:any){setError(e.message)}finally{setBusy(false)}
+    }catch(e:any){setError({id:current.id,message:e.message})}finally{setBusy(false)}
   };
   return <section className="card experiments">
     <h3>{tr('Sổ thí nghiệm','Experiment notebook')}</h3>
     <div className="form-grid">
       <label>{tr('Lọc theo mô hình hoặc dữ liệu','Filter by model or data')}<input value={filter} onChange={e=>setFilter(e.target.value)}/></label>
-      <label>{tr('Lịch sử thí nghiệm','Experiment history')}<select value={run?.id??''} disabled={busy} onChange={e=>{notify(false);select(e.target.value)}}>
+      <label>{tr('Lịch sử thí nghiệm','Experiment history')}<select value={run?.id??''} disabled={busy} onChange={e=>select(e.target.value)}>
         <option value="">{tr('Chọn lượt','Choose run')}</option>
-        {history.runs.filter((r:Item)=>[r.model,r.dataset,r.dataset_id,r.title,r.id].join(' ').toLowerCase().includes(filter.toLowerCase())).map((r:Item)=>
+        {current&&!matches.includes(current)&&<option disabled value={current.id}>{current.title||current.id.slice(0,8)} · {tr('Ngoài bộ lọc','Outside filter')}</option>}
+        {matches.map((r:Item)=>
           <option key={r.id} value={r.id}>{r.id===history.chosen?'★ ':''}{r.title||r.id.slice(0,8)} · {r.model} · {r.dataset} · v{r.project_revision??'?'}</option>)}
       </select></label>
     </div>
     {current&&<>
-      <label>{tr('Tên lượt chạy','Run title')}<input maxLength={80} disabled={busy} value={draft.title} onChange={e=>{notify(false);edit({...draft,title:e.target.value})}}/></label>
-      <label>{tr('Ghi chú','Notes')}<textarea maxLength={4000} disabled={busy} value={draft.note} onChange={e=>{notify(false);edit({...draft,note:e.target.value})}}/></label>
+      <label>{tr('Tên lượt chạy','Run title')}<input maxLength={80} disabled={busy} value={draft.title} onChange={e=>edit({...draft,title:e.target.value})}/></label>
+      <label>{tr('Ghi chú','Notes')}<textarea maxLength={4000} disabled={busy} value={draft.note} onChange={e=>edit({...draft,note:e.target.value})}/></label>
       <div className="row spaced">
         <button className="secondary" disabled={busy||draft===current} onClick={()=>submit(false)}>{tr('Lưu ghi chú','Save notes')}</button>
         <button className="secondary" aria-pressed={chosen} disabled={busy||run?.state!=='COMPLETED'} onClick={()=>submit(true)}>{chosen?tr('Bỏ chọn lượt tốt nhất','Unmark best run'):tr('Chọn làm lượt tốt nhất','Mark best run')}</button>
         {run&&run.spec?.project?.backend==='sklearn'&&<button className="secondary" disabled={busy||blocked||!run.spec.project_revision} onClick={()=>copy(run)}>{tr('Tạo dự án từ lượt này','New project from run')}</button>}
-        {saved&&<span role="status">{tr('Đã lưu ghi chú','Notes saved')}</span>}
+        {saved===current.id&&<span role="status">{tr('Đã lưu ghi chú','Notes saved')}</span>}
+        {draft!==current&&<span role="status">{tr('Ghi chú chưa lưu','Unsaved notes')}</span>}
       </div>
     </>}
     {run?.evaluation&&<ExperimentReport key={run.id} run={run} compare={compare} note={draft?.note??''} warning={!!compare&&!comparable(run,compare)}/>}
-    {error&&<p role="alert">{error}</p>}
-    <button className="text-btn" disabled={busy} onClick={()=>{if(edited&&!confirm(tr('Bỏ ghi chú chưa lưu?','Discard unsaved notes?')))return;edit(null);notify(false);setError('');reload(n=>n+1)}}>{tr('Đọc lại sổ','Refresh notebook')}</button>
+    {error&&(!error.id||error.id===current?.id)&&<p role="alert">{error.message}</p>}
+    <button className="text-btn" disabled={busy} onClick={refreshNotebook}>{tr('Đọc lại sổ','Refresh notebook')}</button>
     {run&&compare&&run.id!==compare.id&&<Differences a={run} b={compare}/>}
   </section>
 }
