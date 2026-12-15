@@ -3,7 +3,7 @@
 ## Bắt đầu trong một phút
 
 1. Mở [nhánh Codex](https://github.com/maithedung79/NeuroStudio-LAILA/tree/feat/local-beta-checks). Sao chép khối trong [NEXT_AGENT_PROMPT.md](NEXT_AGENT_PROMPT.md) vào phiên mới có kết nối GitHub.
-2. Đọc [tiến độ gần nhất](HANDOFF.md) và [bảng đối chiếu công việc nhóm](TEAM_ISSUES.md). PR #47 đã gộp. Kiểm tra PR #48 trước khi dùng các lệnh bên dưới. Nếu đã gộp, chuyển sang đọc main và xác nhận nhánh mới trước khi sửa.
+2. Đọc [tiến độ gần nhất](HANDOFF.md) và [bảng đối chiếu công việc nhóm](TEAM_ISSUES.md). Đọc [kế hoạch hiện tại](MASTERPLAN.md). Kiểm tra trạng thái PR #48 và lịch sử main. Tiếp tục trên `feat/local-beta-checks`, không tạo nhánh mới.
 3. Xem [kiểm thử](WEB_TEST_REPORT.md) để phân biệt phần đã chạy thực tế với phần cần máy chủ đích. Nếu phiên trước dừng giữa chừng, kiểm tra CI của SHA mới nhất trước khi tiếp tục.
 
 ## Lấy mã nguồn
@@ -20,13 +20,14 @@ Nếu đã có thư mục dự án, kiểm tra trước khi đổi nhánh hoặc
 ```bash
 git status -sb
 git worktree list
-git fetch origin
+git fetch origin main
 git log -6 --oneline --decorate
-git rev-list --left-right --count HEAD...origin/feat/local-beta-checks
-git log --oneline origin/main..origin/feat/local-beta-checks
+git fetch origin feat/local-beta-checks
+git rev-list --left-right --count HEAD...FETCH_HEAD
+git log --oneline origin/main..FETCH_HEAD
 ```
 
-Hai số của `rev-list` là số commit chỉ có ở bên trái và chỉ có ở bên phải. Khi thư mục sạch, đang ở nhánh tích hợp và chỉ thiếu commit mới, dùng `git merge --ff-only origin/feat/local-beta-checks`. Khi hai phía đều có commit riêng, đọc diff, bảo toàn các thay đổi từng bên và kiểm tra lại sau khi tích hợp. Không dùng reset để bỏ công việc đang có. Nếu PR bản cá nhân đã được gộp, đối chiếu lịch sử trên main và PR mới trước khi chọn nhánh tiếp theo.
+Hai số của `rev-list` là số commit chỉ có ở bên trái và chỉ có ở bên phải. Khi thư mục sạch, đang ở nhánh tích hợp và chỉ thiếu commit mới, dùng `git merge --ff-only FETCH_HEAD`. Khi hai phía đều có commit riêng, đọc diff, bảo toàn các thay đổi từng bên và kiểm tra lại sau khi tích hợp. Không dùng reset để bỏ công việc đang có. Nếu PR #48 đã gộp, đối chiếu main và nhánh hiện tại trước khi sửa. Commit đẩy sau khi PR đóng cần được kiểm tra riêng.
 
 ## Mở website trên máy cá nhân
 
@@ -43,7 +44,7 @@ uv run --no-sync neurostudio --local --no-browser --data-dir "$DATA"
 Mở địa chỉ in ra, mặc định `http://127.0.0.1:8765`. Mở mẫu Iris, huấn luyện rồi xem đánh giá. Dừng bằng Ctrl+C. Mở lại cùng thư mục để kiểm tra dữ liệu. Xem [hướng dẫn cá nhân](LOCAL.md). Bỏ `--local` khi kiểm tra các chức năng riêng của tài khoản.
 
 
-Nếu chỉ cần trải nghiệm nhanh, mã nguồn đã có bản dựng web. Có thể chạy `bash start.sh` hoặc `Start Neuro Studio.cmd`. Xem [hướng dẫn sử dụng](WEB_ACCOUNTS.md) để cài thêm engine. Hãy sao lưu kho cũ trước khi nâng cấp.
+Để mở nhanh [bản cá nhân](LOCAL.md), chạy `bash start-local.sh` hoặc `Start LAILA Local.cmd`. Hai lệnh `bash start.sh` và `Start Neuro Studio.cmd` mở [chế độ tài khoản](WEB_ACCOUNTS.md). Hãy sao lưu kho cũ trước khi nâng cấp.
 
 ## Chọn đúng điểm sửa
 
@@ -80,8 +81,8 @@ Bộ thử mặc định có thể bỏ qua bài cần Docker. Xem [lệnh đầ
 
 ```bash
 test "$(git branch --show-current)" = "feat/local-beta-checks" &&
-git fetch origin &&
-git merge-base --is-ancestor origin/feat/local-beta-checks HEAD &&
+git fetch origin feat/local-beta-checks &&
+git merge-base --is-ancestor FETCH_HEAD HEAD &&
 git push origin HEAD:refs/heads/feat/local-beta-checks
 git rev-parse HEAD
 git ls-remote --heads origin feat/local-beta-checks

@@ -2,11 +2,15 @@
 
 **[Prompt sao chép cho agent tiếp theo](NEXT_AGENT_PROMPT.md)** · [Hướng dẫn từng bước](HUONG_DAN_TIEP_QUAN.md) · [Bảng đối chiếu issue](TEAM_ISSUES.md) · [Kiểm thử](WEB_TEST_REPORT.md). Luôn lấy đầu nhánh hiện tại. Phần “Ghi chú bàn giao trước đây” bên dưới chỉ là lịch sử.
 
+## Mục tiêu hiện tại · Hoàn thiện local trước khi mở web
+
+Tiếp tục trên `feat/local-beta-checks` theo [kế hoạch](MASTERPLAN.md), giữ nguyên nhánh. Việc đầu tiên là thêm kiểm thử nút **Nhập CSV** trên trang chủ và sửa lỗi tạo nhầm dự án Iris khi nhập thất bại. Xem [ba ca đã thử](WEB_TEST_REPORT.md#nhập-csv-từ-trang-chủ). Hành trình CSV qua API hiện tại vẫn cần giữ để kiểm tra so sánh, xuất và khôi phục.
+
+[CI của `87eeaaf`](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49460307060) đạt trên cả hai hệ điều hành. Khi kiểm tra [PR #48](https://github.com/maithedung79/NeuroStudio-LAILA/pull/48), đối chiếu CI với SHA cuối của PR và với commit gộp trên main. Ngoại lệ phê duyệt chỉ áp dụng cho PR #48 sau kiểm thử. Chưa phát hành ZIP công khai hay triển khai máy chủ.
+
 ## Bản cá nhân sau PR #47
 
 [PR #47](https://github.com/maithedung79/NeuroStudio-LAILA/pull/47) đã gộp vào main ở `7d0bfe2`. [PR #48](https://github.com/maithedung79/NeuroStudio-LAILA/pull/48) trên nhánh `feat/local-beta-checks` bổ sung tải JSON khi hết chỗ lưu và kiểm tra cả ba mục của kế hoạch trước trên Windows và Ubuntu. Xem [báo cáo](WEB_TEST_REPORT.md) và [cách cài](LOCAL.md). Chỉ chạy bản cá nhân trên loopback.
-
-Trước khi gộp, kiểm tra CI của đúng commit cuối và các phê duyệt bắt buộc. Sau khi gộp, kiểm tra lại workflow trên main. Chưa phát hành ZIP công khai.
 
 ## Cài đặt Windows và khôi phục bản nháp
 

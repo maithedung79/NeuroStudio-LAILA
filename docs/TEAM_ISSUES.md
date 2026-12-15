@@ -1,10 +1,10 @@
 # Bàn giao công việc nhóm LAILA · 15/12/2026
 
-**Bản cá nhân [feat/local-studio](https://github.com/maithedung79/NeuroStudio-LAILA/tree/feat/local-studio)** xuất phát từ `706cfdd` sau khi [PR #42](https://github.com/maithedung79/NeuroStudio-LAILA/pull/42) đã gộp vào main. Chỉ dùng loopback. Xem [cách cài](LOCAL.md). Các mốc về nhánh tài khoản bên dưới là lịch sử.
+**Ưu tiên hiện tại** · [Kế hoạch local trước, web sau](MASTERPLAN.md) trên `feat/local-beta-checks`. [PR #48](https://github.com/maithedung79/NeuroStudio-LAILA/pull/48) tiếp nối #47. Việc tiếp theo là [sửa luồng nhập CSV khi có lỗi](WEB_TEST_REPORT.md#nhập-csv-từ-trang-chủ). Các bảng phân công phía dưới lưu lịch sử của nhóm.
 
 ## Review PR #47
 
-Đã sửa đường nhân bản bỏ qua bước lưu ở `c5604d1`. Bài thử trình duyệt kiểm tra cả lần lưu tiếp tục thất bại và lần nhân bản thành công sau khi có kết nối. Xem [kế hoạch tiếp theo](HANDOFF.md#kế-hoạch-sau-pr-47).
+Đã sửa đường nhân bản bỏ qua bước lưu ở `c5604d1`. Bài thử trình duyệt kiểm tra cả lần lưu tiếp tục thất bại và lần nhân bản thành công sau khi có kết nối. Xem [bàn giao](HANDOFF.md).
 
 ## Cài đặt Windows và khôi phục bản nháp
 

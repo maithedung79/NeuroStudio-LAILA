@@ -1,10 +1,10 @@
 # Prompt cho phiên tiếp theo
 
 ```text
-Tiếp tục LAILA Neuro Studio tại GitHub maithedung79/NeuroStudio-LAILA, trả lời bằng tiếng Việt. PR #47 đã gộp vào main ở 7d0bfe2. PR #48 (feat/local-beta-checks) tiếp tục bản cá nhân --local. CI 49458851676 của b711d39 đã đạt trên Ubuntu và Windows, gồm Chromium, CSV và ZIP ngoại tuyến. Xem docs/WEB_TEST_REPORT.md.
+Tiếp tục LAILA Neuro Studio tại maithedung79/NeuroStudio-LAILA, trả lời bằng tiếng Việt. Chủ dự án muốn hoàn thiện bản cá nhân --local trước khi mở rộng website. Dùng đúng feat/local-beta-checks, không tạo nhánh mới.
 
-1. Chạy git status -sb, git fetch origin và gh pr view 48 --json state,headRefOid,reviewDecision,mergeStateStatus,statusCheckRollup. Nếu PR còn mở, đối chiếu SHA mới nhất với CI và kiểm tra yêu cầu phê duyệt trước khi gộp. Nếu đã gộp, kiểm tra main và xác nhận nhánh tiếp theo với chủ dự án trước khi ghi. Giữ thay đổi đang có.
-2. Đọc docs/LOCAL.md, docs/HANDOFF.md, docs/HUONG_DAN_TIEP_QUAN.md, docs/TEAM_ISSUES.md và docs/WEB_TEST_REPORT.md. Ưu tiên cài đặt, lưu dự án, huấn luyện, so sánh và sao lưu. Giữ dữ liệu cũ và tách tài khoản. Không cấp Docker cho web hoặc tự chạy cục bộ nếu broker hỏng.
-3. Dùng kho mới và dữ liệu giả. Chạy Ruff, pytest, npm test, Vite, wheel, tests/ops/local_launch.py và kiểm thử trình duyệt. Đồng bộ src/neurostudio/static khi đổi giao diện. Không gửi thư thật hay chạm dữ liệu đang sử dụng.
-4. Cập nhật bốn tài liệu bàn giao sau mỗi mốc. Push đúng nhánh được chọn, xác minh SHA và CI. Gửi kết quả, link và giới hạn bằng tiếng Việt.
+1. Kiểm tra git status -sb, git branch --show-current, git ls-remote origin refs/heads/main refs/heads/feat/local-beta-checks và gh pr view 48 --json state,headRefOid,mergeCommit,statusCheckRollup. Đối chiếu main, PR và CI của từng SHA. Giữ thay đổi đang có. Ngoại lệ phê duyệt của #48 không áp dụng cho PR khác.
+2. Đọc docs/MASTERPLAN.md, docs/LOCAL.md, docs/HANDOFF.md, docs/HUONG_DAN_TIEP_QUAN.md và docs/WEB_TEST_REPORT.md. Bắt đầu Local 1. Trên hai bản 7d0bfe2 và 87eeaaf, nhập CSV rỗng hoặc sai dấu nháy từ trang chủ vẫn sinh dự án Iris. Dùng nút Nhập CSV trong Chromium, thêm bài hồi quy trước khi sửa Workspace.tsx. Kiểm tra thử lại, hủy, đổi dự án và tải lại. Giữ bài CSV qua API và kiểm tra đăng nhập riêng.
+3. Chỉ dùng kho tạm và dữ liệu giả. Chạy Ruff, pytest, npm test, Vite, wheel và các bài trình duyệt liên quan. Đồng bộ src/neurostudio/static khi đổi giao diện. Không dùng dữ liệu thật, gửi thư thật, mở cổng công khai hoặc cấp quyền Docker cho web.
+4. Cập nhật tài liệu bàn giao theo kết quả, ghi rõ phần chưa thử. Kiểm tra nhánh trước khi đẩy, đối chiếu SHA từ xa. Nếu PR #48 đã gộp, đẩy lên nhánh này không tự chạy CI của PR cũ. Báo lại SHA, liên kết và giới hạn bằng tiếng Việt.
 ```

@@ -1,5 +1,25 @@
 # Kết quả kiểm thử web · 15/12/2026
 
+## Kiểm tra lại PR #48 ở `87eeaaf`
+
+[CI trên Ubuntu và Windows](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49460307060) đạt trên cả hai hệ điều hành, gồm Chromium, ZIP tải từ giao diện, huấn luyện Iris và mở lại ngoại tuyến. So sánh thư mục static với bản dựng chỉ chạy trên Ubuntu.
+
+Lần chạy lại trên Linux với Python 3.12 và Chromium 156 dùng kho tạm riêng. Ruff đạt, `pytest -q -rs` có **188 đạt, 3 bỏ qua** (hủy qua Docker, phục hồi broker và broker Linux), một cảnh báo AnyIO từ Starlette. **42/42** bài Node đạt. Tạo wheel, cài bằng hai tệp khóa CPU và chạy `uv pip check` thành công. `tests/browser/local_journey.py` trên wheel đạt các bước bản nháp, nhân bản, so sánh CSV, chạy Python xuất ra và huấn luyện lại sau phục hồi. Lần chạy tại máy này không dùng `--offline-zip`.
+
+### Nhập CSV từ trang chủ
+
+**Lỗi còn mở, ưu tiên [Local 1](MASTERPLAN.md#nhập-đúng-dữ-liệu).** Bài CSV của CI gọi API để nhập và tạo dự án. Thử thêm qua nút **Nhập CSV** bằng Chromium 156 trên Linux với hai wheel riêng của `7d0bfe2` (main trước PR) và `87eeaaf`. Hai phiên bản cho cùng kết quả dưới đây. Đây là phép thử bổ sung ngoài CI.
+
+Mở `--local` với thư mục dữ liệu rỗng mới cho từng ca. Chọn tệp từ trang chủ, đợi tác vụ kết thúc hoặc báo lỗi, tải lại trang rồi kiểm tra danh sách dự án và `project.data.dataset_id` trong phản hồi `GET /api/v1/projects`.
+
+| Tệp thử | Kết quả thực tế trên cả hai phiên bản |
+|---|---|
+| `x,y,target` và 120 dòng số, mỗi dòng gồm `i`, `i % 7`, `i % 2` với `i` từ 0 đến 119 | Nhập thành công, một dự án ở phiên bản 2 trỏ tới mã dữ liệu vừa nhập. |
+| Tệp CSV 0 byte | Báo `EMPTY_DATASET` trước khi tạo tác vụ. Vẫn còn một dự án “Phân loại dữ liệu của tôi” ở phiên bản 1 dùng `iris`. |
+| Ba dòng lần lượt là `x,y,target`, `1,2,"3` và `4,5,6` | Tác vụ `FAILED` với `ParserError`. Thông báo đang nhập vẫn hiện cùng lỗi. Sau tải lại vẫn còn dự án dùng `iris`. |
+
+Trong lúc chờ sửa, sau khi nhập lỗi hãy kiểm tra tên bộ dữ liệu ở bước **Dữ liệu** trước khi huấn luyện. Nếu thấy Iris, nhập lại tệp hợp lệ và kiểm tra cột đích.
+
 ## PR #48 · Kiểm thử bản cá nhân trên Windows và Ubuntu
 
 [Application checks](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49458851676) của [`b711d39`](https://github.com/maithedung79/NeuroStudio-LAILA/commit/b711d39) đạt trên cả `windows-latest` và `ubuntu-latest`. Bước Chromium trên Windows đã qua sau khi mã thử dùng UTF-8 cho dữ liệu trong môi trường cô lập.
