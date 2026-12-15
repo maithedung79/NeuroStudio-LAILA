@@ -254,7 +254,7 @@ Issue T2 là phân công hiện hành; roadmap T3–T5 trong tài liệu cũ s�
 
 | Người phụ trách | Issue | File/thư mục sở hữu |
 | --- | --- | --- |
-| Võ Trần Phúc Lâm | [#3](https://github.com/maithedung79/NeuroStudio-LAILA/issues/3) | auth/routes.py, auth/dependencies.py, tests/test_auth_routes.py |
+| Võ Trần Phúc Lâm | #3 | auth/routes.py, auth/dependencies.py, tests/test_auth_routes.py |
 | Trần Anh Minh | [#4](https://github.com/maithedung79/NeuroStudio-LAILA/issues/4) | auth/repository.py, tests/test_auth_repository.py |
 | Phạm Đình Trung Kiên | [#5](https://github.com/maithedung79/NeuroStudio-LAILA/issues/5) | auth/service.py, auth/session_store.py, hai file test tương ứng |
 | Lê Văn Phong | [#6](https://github.com/maithedung79/NeuroStudio-LAILA/issues/6) | auth/contracts.py, auth/__init__.py, tests/test_auth_contracts.py, docs/API.md |

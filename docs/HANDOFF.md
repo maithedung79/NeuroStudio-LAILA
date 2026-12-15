@@ -4,6 +4,10 @@
 
 **Tiếp tục ở nhánh [`feat/38-codex-account-workspace`](https://github.com/maithedung79/NeuroStudio-LAILA/tree/feat/38-codex-account-workspace).** Nhánh tích hợp dựa trên `d3691a6` của [PR #40](https://github.com/maithedung79/NeuroStudio-LAILA/pull/40), có cùng lịch sử với `main` tại `a4f4b05`. Mã của PR #40 đã có trong lịch sử nhánh. Không cần chép lại hoặc sửa nhánh của người khác.
 
+## Bàn giao trước khi gộp PR #42 · 15/12/2026
+
+Chủ dự án yêu cầu gộp PR #42 vào main sau kiểm thử. [CI Ubuntu và Windows](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49444351263) đạt ở `08991ed`. Đã hoàn thành và xóa vĩnh viễn #3, #24–#29 theo xác nhận của chủ dự án. Đối chiếu trạng thái PR và SHA trên main trước khi viết tiếp. Nếu PR đã gộp, hỏi chủ dự án về nhánh tiếp theo. Các chỉ dẫn giữ PR mở trước đây là lịch sử. Việc gộp mã không cho phép triển khai công khai.
+
 ## Tích hợp công việc nhóm sau `bb16102` · 15/12/2026
 
 Đã sửa #25 để thay đổi bảng users, các chỉ mục tài khoản và cột chủ sở hữu trong cùng giao dịch. Khi cập nhật meta thất bại, SQLite hoàn tác cả thay đổi session_version. Chạy lại được với tài khoản cũ và dữ liệu NULL. Xem [đối chiếu theo thành viên](TEAM_ISSUES.md) và [kết quả](WEB_TEST_REPORT.md).

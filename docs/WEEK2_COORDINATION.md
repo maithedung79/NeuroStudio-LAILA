@@ -10,7 +10,7 @@ Một branch, một PR cho mỗi đầu việc. PR ghi `Closes #<issue>` khi ho�
 
 | Người phụ trách | Issue / theo dõi PR | Branch | File/thư mục sở hữu |
 | --- | --- | --- | --- |
-| Võ Trần Phúc Lâm | [#3](https://github.com/maithedung79/NeuroStudio-LAILA/issues/3) | `feat/3-phuclam-auth-api` | `src/neurostudio/auth/routes.py`, `dependencies.py`; `tests/test_auth_routes.py` |
+| Võ Trần Phúc Lâm | #3 | `feat/3-phuclam-auth-api` | `src/neurostudio/auth/routes.py`, `dependencies.py`; `tests/test_auth_routes.py` |
 | Trần Anh Minh | [#4](https://github.com/maithedung79/NeuroStudio-LAILA/issues/4) | `feat/4-anhminh-user-repository` | `src/neurostudio/auth/repository.py`; `tests/test_auth_repository.py` |
 | Phạm Đình Trung Kiên | [#5](https://github.com/maithedung79/NeuroStudio-LAILA/issues/5) | `feat/5-trungkien-auth-service` | `src/neurostudio/auth/service.py`, `session_store.py`; hai file test tương ứng |
 | Lê Văn Phong | [#6](https://github.com/maithedung79/NeuroStudio-LAILA/issues/6) | `test/6-vanphong-auth-contracts` | `src/neurostudio/auth/contracts.py`, `__init__.py`; `tests/test_auth_contracts.py`; `docs/API.md` |

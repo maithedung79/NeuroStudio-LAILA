@@ -1,5 +1,9 @@
 # Kết quả kiểm thử web · 15/12/2026
 
+## Bàn giao trước khi gộp PR #42 · 15/12/2026
+
+Tại `08991ed`, [CI](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49444351263) đạt trên Ubuntu và Windows. Linux có image CPU mới và broker riêng đạt **190/190** bài trong 133,89 giây. Không đặt biến Docker, đạt 187 bài và bỏ qua 3 bài trong 25,38 giây. Có một cảnh báo AnyIO từ Starlette. Kiểm thử nâng cấp từ `a4f4b05` qua Nginx với bốn tài khoản giả đạt 256/256 yêu cầu trong 0,63 giây, P95 14,9 ms. Kiểm tra sai chủ, hạn mức, mất broker, khôi phục ZIP 90.155 byte, chạy lại CSV và đọc kho cũ qua --local đều đạt. Các giới hạn máy thử bên dưới vẫn áp dụng.
+
 ## Tích hợp công việc nhóm sau `bb16102` · 15/12/2026
 
 Trước sửa #25, cả hai trường hợp ngắt giao dịch đều còn thay đổi bảng users hoặc chỉ mục. Sau sửa, 42 bài Python trong [nhóm kiểm thử tập trung](TEAM_ISSUES.md#kiểm-thử-tập-trung) đều đạt. Ruff toàn kho và uv lock đạt. 42 bài Node đạt, TypeScript và Vite tạo lại static không có diff. Cài wheel vào môi trường mới, uv pip check đạt. Chromium 156 chạy `auth_handoff.py` thành công với đăng ký thật, đối chiếu index và 6 tệp build. Dữ liệu và ảnh thử được tạo trong thư mục tạm riêng.

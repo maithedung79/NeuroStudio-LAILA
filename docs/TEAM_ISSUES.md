@@ -2,6 +2,10 @@
 
 Nhánh tích hợp `feat/38-codex-account-workspace` của [PR #42](https://github.com/maithedung79/NeuroStudio-LAILA/pull/42). Đây cũng là nhánh duy nhất lưu các mốc bàn giao của Codex. Từ `cbe0ed0` đã đối chiếu đủ 15 issue mở trên GitHub. Trạng thái mở khác với mức độ hoàn thành trên nhánh. Không đóng issue, không thay người phụ trách, không push nhánh cá nhân hoặc merge main.
 
+## Bàn giao trước khi gộp PR #42 · 15/12/2026
+
+Đã xóa vĩnh viễn #3, #24, #25, #26, #27, #28 và #29 theo xác nhận của chủ dự án sau khi kiểm thử đạt. GitHub không còn các số này trong danh sách tất cả trạng thái. Tại thời điểm trước khi gộp, còn tám issue mở gồm #30, #38, #39, #41 và #43–#46. Bảng bên dưới lưu ghi nhận đóng góp và vị trí mã. Số lượng issue ở các mốc cũ là lịch sử.
+
 ## Tích hợp công việc nhóm sau `bb16102` · 15/12/2026
 
 - #3 kiểm tra factory trong tiến trình Python mới khi không có triển khai repository và service. Các bài dùng fake kiểm tra bốn endpoint.
@@ -50,13 +54,13 @@ Nhánh của PR #42 đã bao gồm #40. CI tại mốc bàn giao đạt. Đã đ
 
 | Issue | Người phụ trách trên GitHub | Phần có trên nhánh tích hợp | Commit bổ sung |
 |---|---|---|---|
-| [#3](https://github.com/maithedung79/NeuroStudio-LAILA/issues/3) | Võ Trần Phúc Lâm | Factory bốn endpoint, kiểm tra cookie/Bearer và CSRF bằng fake. `/me` từ chối tab có ID tài khoản khác phiên như `/logout`. PR #40 đã có trong lịch sử ở `d3691a6`. | `b19c11d` |
-| [#24](https://github.com/maithedung79/NeuroStudio-LAILA/issues/24) | Trần Tuấn Khang | Form VI/EN, chặn gửi trùng, bỏ kết quả cũ khi đổi tab. | `b9b9d46` |
-| [#25](https://github.com/maithedung79/NeuroStudio-LAILA/issues/25) | Trần Anh Minh | Migration DB mới, cũ và DB có cả dữ liệu NULL và có chủ. Kiểm tra khóa ngoại, chỉ mục, chạy lặp, rollback. [Sao lưu và khôi phục](WEB_ACCOUNTS.md). | `1b90794` |
-| [#26](https://github.com/maithedung79/NeuroStudio-LAILA/issues/26) | Phạm Đình Trung Kiên | Dependency FastAPI nhận repository có cả `get_owner_id` và `exists`. Kiểm tra hai endpoint ví dụ bằng fake và tài khoản thật. | `1b90794` |
-| [#27](https://github.com/maithedung79/NeuroStudio-LAILA/issues/27) | Lê Văn Phong | Hai TestClient, AuthService và SQLite thật. Cả hai đăng ký, đăng nhập lại, kiểm tra /me và logout độc lập. Có kiểm tra phiên qua khởi động lại. | `b19c11d` |
-| [#28](https://github.com/maithedung79/NeuroStudio-LAILA/issues/28) | Võ Trần Phúc Lâm | Lọc danh sách theo phiên trước phân trang. Fake và SQLite thật với ID trùng giữa hai loại tài nguyên. Không thay hợp đồng danh sách hiện tại. | `3f5bcea` |
-| [#29](https://github.com/maithedung79/NeuroStudio-LAILA/issues/29) | Bùi Chiến Thắng | Interface ProjectWriter, fake bộ nhớ và SQLite. SAVEPOINT bảo vệ cặp dự án và phiên bản đầu kể cả khi bên gọi bắt lỗi rồi tiếp tục giao dịch. | `1dc51b8` |
+| #3 | Võ Trần Phúc Lâm | Factory bốn endpoint, kiểm tra cookie/Bearer và CSRF bằng fake. `/me` từ chối tab có ID tài khoản khác phiên như `/logout`. PR #40 đã có trong lịch sử ở `d3691a6`. | `b19c11d` |
+| #24 | Trần Tuấn Khang | Form VI/EN, chặn gửi trùng, bỏ kết quả cũ khi đổi tab. | `b9b9d46` |
+| #25 | Trần Anh Minh | Migration DB mới, cũ và DB có cả dữ liệu NULL và có chủ. Kiểm tra khóa ngoại, chỉ mục, chạy lặp, rollback. [Sao lưu và khôi phục](WEB_ACCOUNTS.md). | `1b90794` |
+| #26 | Phạm Đình Trung Kiên | Dependency FastAPI nhận repository có cả `get_owner_id` và `exists`. Kiểm tra hai endpoint ví dụ bằng fake và tài khoản thật. | `1b90794` |
+| #27 | Lê Văn Phong | Hai TestClient, AuthService và SQLite thật. Cả hai đăng ký, đăng nhập lại, kiểm tra /me và logout độc lập. Có kiểm tra phiên qua khởi động lại. | `b19c11d` |
+| #28 | Võ Trần Phúc Lâm | Lọc danh sách theo phiên trước phân trang. Fake và SQLite thật với ID trùng giữa hai loại tài nguyên. Không thay hợp đồng danh sách hiện tại. | `3f5bcea` |
+| #29 | Bùi Chiến Thắng | Interface ProjectWriter, fake bộ nhớ và SQLite. SAVEPOINT bảo vệ cặp dự án và phiên bản đầu kể cả khi bên gọi bắt lỗi rồi tiếp tục giao dịch. | `1dc51b8` |
 | [#30](https://github.com/maithedung79/NeuroStudio-LAILA/issues/30) | Mai Thế Dũng | Bootstrap cấp client và CSRF cho form, xác nhận đúng tài khoản, giữ chế độ local. | `b9b9d46` |
 
 Các issue tích hợp #38, #39 và #41 đã có trên nhánh trước đợt này. Đọc [HANDOFF.md](HANDOFF.md) cho mốc code, việc còn lại trước khi mở Internet và [WEB_TEST_REPORT.md](WEB_TEST_REPORT.md) cho kịch bản chạy lại. Các thay đổi nằm chung nhánh Codex theo yêu cầu của chủ dự án. Chưa tạo PR riêng cho từng thành viên. Kiểm tra thay đổi mới của nhóm và thảo luận trước khi gộp để tránh đưa cùng chức năng vào hai lần.
@@ -100,7 +104,7 @@ uv run --no-sync pytest -q tests/test_auth_routes.py tests/test_auth_repository.
 
 ## Form và điểm khởi động
 
-- [#24 · Tuấn Khang](https://github.com/maithedung79/NeuroStudio-LAILA/issues/24) và [#30 · Thế Dũng](https://github.com/maithedung79/NeuroStudio-LAILA/issues/30). Form nhận AuthClient từ bootstrap. Khi đổi tab trước khi nhận phản hồi, hủy fetch và bỏ kết quả cũ kể cả khi client bỏ qua tín hiệu. Sau khi máy chủ đã gửi cookie, giữ khóa đến khi xác nhận bằng /me. Hủy fetch không hoàn tác thao tác mà máy chủ đã ghi.
+- #24 · Tuấn Khang và [#30 · Thế Dũng](https://github.com/maithedung79/NeuroStudio-LAILA/issues/30). Form nhận AuthClient từ bootstrap. Khi đổi tab trước khi nhận phản hồi, hủy fetch và bỏ kết quả cũ kể cả khi client bỏ qua tín hiệu. Sau khi máy chủ đã gửi cookie, giữ khóa đến khi xác nhận bằng /me. Hủy fetch không hoàn tác thao tác mà máy chủ đã ghi.
 - `tests/browser/auth_handoff.py` mô phỏng riêng phản hồi đăng nhập chậm, sau đó đăng ký thật với SQLite và giữ lại bước /me để kiểm tra. Đã qua kiểm tra gửi hai lần, đổi tab, phản hồi đến muộn và xác nhận phiên. Xem [desktop](../assets/screenshots/accounts/login-desktop.png), [mobile](../assets/screenshots/accounts/register-mobile.png). Lỗi HTTP và mất mạng được kiểm tra trong `tests/browser/web_journey.py`.
 - Chạy `npm test --prefix apps/web` và `npm run build --prefix apps/web`, cài lại wheel theo [WEB_TEST_REPORT.md](WEB_TEST_REPORT.md), sau đó chạy `python tests/browser/auth_handoff.py --python .venv-wheel/bin/python --chromium /usr/bin/chromium`.
 
