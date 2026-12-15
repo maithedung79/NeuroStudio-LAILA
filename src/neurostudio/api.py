@@ -579,8 +579,8 @@ def create_app(
         spec=dict(project=resolved,dataset=desc,project_revision=saved['revision'])
         parent=body.get('resume_from')
         if parent:
-            if project.backend!='torch':raise ValueError('RESUME_UNSUPPORTED: Mô hình scikit-learn huấn luyện một bước và không hỗ trợ tiếp tục từ checkpoint.')
             previous=store.job(parent)
+            if project.backend!='torch':raise ValueError('RESUME_UNSUPPORTED: Mô hình scikit-learn huấn luyện một bước và không hỗ trợ tiếp tục từ checkpoint.')
             if previous['kind']!='train' or previous['project_id']!=saved['id']:
                 raise Conflict('Lượt chạy không thuộc dự án này.')
             if previous['state'] not in {'FAILED','INTERRUPTED','CANCELLED','COMPLETED'}:raise Conflict('Run trước chưa dừng.')
