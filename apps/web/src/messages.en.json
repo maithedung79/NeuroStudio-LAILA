@@ -774,5 +774,8 @@
   "error.WORKSPACE_NOT_FOUND": "The selected --data-dir does not contain studio.db.",
   "error.WORKSPACE_BUSY": "This workspace is already open in another LAILA process. Stop the launcher first.",
   "error.BACKUP_ARCHIVE_CORRUPT": "The backup archive is corrupt or not a valid ZIP file.",
+  "error.UMAP_SAMPLES": "UMAP requires at least 3 samples.",
+  "error.NEIGHBORS": "UMAP neighbors must be smaller than the sample count. Reduce neighbors or choose PCA.",
+  "error.NO_TRANSFORM": "t-SNE does not support out-of-sample projection. Use PCA or UMAP for transforming new rows.",
   "Đã khôi phục vào thư mục mới. Khởi động lại với --data-dir trỏ tới thư mục này (chế độ tài khoản cần đăng nhập lại).": "Restored into a new folder. Restart with --data-dir pointing to this folder (account mode requires signing in again)."
 }

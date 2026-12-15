@@ -778,6 +778,7 @@ def create_app(
         current=read_json(store.root/'settings.json',{})
         if not isinstance(current,dict):current={}
         if isinstance(body.get('last_project_id'),str):current['last_project_id']=body['last_project_id']
+        if isinstance(body.get('last_lesson_id'),str):current['last_lesson_id']=body['last_lesson_id']
         if isinstance(body.get('project_labs'),dict):
             labs=dict(current.get('project_labs') or {})
             for pid,step in body['project_labs'].items():
