@@ -38,6 +38,10 @@ jobs:
         working-directory: apps/web
         run: npm ci --no-audit --no-fund
 
+      - name: Test frontend authentication and sessions
+        working-directory: apps/web
+        run: npm test
+
       - name: Typecheck and build frontend
         working-directory: apps/web
         run: npm run build
@@ -46,7 +50,7 @@ jobs:
         run: uv sync --extra engine --extra dev --locked
 
       - name: Lint Python with Ruff
-        run: uv run --no-sync ruff check src tests
+        run: uv run --no-sync ruff check src tests scripts
 
       - name: Run Backend test suite
         run: uv run --no-sync pytest -v

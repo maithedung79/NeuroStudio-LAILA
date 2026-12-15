@@ -2,6 +2,10 @@
 
 Nhánh tích hợp `feat/38-codex-account-workspace` của [PR #42](https://github.com/maithedung79/NeuroStudio-LAILA/pull/42). Đây cũng là nhánh duy nhất lưu các mốc bàn giao của Codex. Từ `cbe0ed0` đã đối chiếu đủ 15 issue mở trên GitHub. Trạng thái mở khác với mức độ hoàn thành trên nhánh. Không đóng issue, không thay người phụ trách, không push nhánh cá nhân hoặc merge main.
 
+## Kiểm tra bản cài và CI sau `905cf46`
+
+#3, #25–#29 đạt 34 bài tập trung. #24, #30 và #39 đạt 42 bài Node trên cả Node 22 và 24. Kiểm thử form trên Chromium đã qua gửi trùng, chuyển tab và xác nhận phiên. #46 có thêm bước kiểm tra tự động trong CI.
+
 ## Sao lưu ngoại tuyến sau `17495e1` · #46
 
 Rà lại 15 issue mở trong các bảng dưới. PR #42 mở, chưa có review hoặc luồng nhận xét review. [CI đầu phiên](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49441634027) đạt. #46 bổ sung kiểm thử lỗi quyền khi duyệt dữ liệu và thử lại sau khi cấp quyền đọc. Chưa có máy đích được ủy quyền.

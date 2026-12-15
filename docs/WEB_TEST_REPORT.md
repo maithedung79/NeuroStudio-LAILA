@@ -1,5 +1,9 @@
 # Kết quả kiểm thử web · 15/12/2026
 
+## Kiểm tra bản cài và CI sau `905cf46`
+
+`ruff check .` trước sửa báo E702, E701 và E402 tại scripts/bootstrap.py. Sau sửa đạt. Chạy `bash start.sh --help` hai lần trong bản sao sạch có dấu cách trong đường dẫn đều thành công. Node 22 và 24 đạt 42/42, TypeScript và Vite đạt, static không đổi. `pytest -q tests/test_{auth_routes,project_writes,owner_guard,owned_lists,ownership_migration,week4_auth_integration}.py` đạt 34/34. Hai unit qua systemd-analyze verify trong bubblewrap với đường dẫn wheel tạm và docker.service mô phỏng.
+
 ## Sao lưu ngoại tuyến sau `17495e1` · #46
 
 Trên Linux, tạo CSV giả trong `datasets/trial`, đặt quyền thư mục 000. Bản cũ xuất ZIP chỉ có DB và manifest. Sau sửa, lệnh thất bại và không để lại ZIP. Trả quyền 700 và thử lại, đọc được đúng byte CSV. Bài mô phỏng lỗi trên mọi nền tảng thất bại trước sửa và đạt sau sửa. `pytest -q tests/test_maintenance.py tests/test_storage_and_backup.py` đạt 10/10. Ruff src/tests và uv lock đạt.

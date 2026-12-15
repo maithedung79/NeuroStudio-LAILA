@@ -4,6 +4,10 @@
 
 **Tiếp tục ở nhánh [`feat/38-codex-account-workspace`](https://github.com/maithedung79/NeuroStudio-LAILA/tree/feat/38-codex-account-workspace).** Nhánh tích hợp dựa trên `d3691a6` của [PR #40](https://github.com/maithedung79/NeuroStudio-LAILA/pull/40), có cùng lịch sử với `main` tại `a4f4b05`. Mã của PR #40 đã có trong lịch sử nhánh. Không cần chép lại hoặc sửa nhánh của người khác.
 
+## Kiểm tra bản cài và CI sau `905cf46`
+
+[CI sửa sao lưu](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49442496391) đã đạt. Bổ sung npm test trước build và kiểm tra Ruff cho scripts. Đã sửa ba lỗi Ruff trong bootstrap, giữ nguyên lệnh cài.
+
 ## Sao lưu ngoại tuyến sau `17495e1` · #46
 
 Đã sửa lỗi ZIP báo thành công dù không đọc được thư mục con. Khi lệnh báo lỗi quyền, kiểm tra quyền đọc và đi xuyên thư mục của UID sao lưu, sau đó chạy lại khi kho đã dừng. Với ZIP cũ, đối chiếu danh sách tệp với nguồn trước khi dùng để phục hồi. SHA-256 chỉ xác nhận nội dung đã đóng gói.
