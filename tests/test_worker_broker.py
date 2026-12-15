@@ -3,6 +3,7 @@
 import io
 import os
 import socket
+import subprocess
 import time
 
 import pytest
@@ -144,3 +145,35 @@ def test_cancellation_over_separate_broker(tmp_path):
         assert space.queue_usage()["active"] == 0
     finally:
         remote.close()
+
+
+@pytest.mark.parametrize(
+    "status,attempts", [("created", 2), ("exited", 1), ("running", 1)]
+)
+def test_cancel_during_start_or_exit(monkeypatch, status, attempts):
+    worker = "d" * 64
+    kills = []
+
+    def docker(action, *args):
+        assert args[-1] == worker
+        if action == "inspect":
+            return status
+        assert action == "kill"
+        kills.append(worker)
+        if len(kills) == 1:
+            raise subprocess.CalledProcessError(1, "docker")
+
+    class Starting:
+        def poll(self):
+            return None
+
+        def wait(self, timeout):
+            raise subprocess.TimeoutExpired("docker", timeout)
+
+    monkeypatch.setattr(broker, "docker", docker)
+    if status == "running":
+        with pytest.raises(subprocess.CalledProcessError):
+            broker.stop_worker(Starting(), worker)
+    else:
+        broker.stop_worker(Starting(), worker)
+    assert len(kills) == attempts

@@ -160,3 +160,21 @@ def test_rejects_unknown_database_schema(tmp_path):
             db.execute("SELECT value FROM meta WHERE key='schema'").fetchone()[0]
             == "99"
         )
+
+
+def test_restore_does_not_remove_new_directory_taken_by_a_launcher(
+    tmp_path, monkeypatch
+):
+    root = tmp_path / "source"
+    archive, other = tmp_path / "snapshot.zip", tmp_path / "new"
+    Store(root)
+    digest = snapshot(root, archive)["sha256"]
+
+    def concurrent_launcher(path):
+        (path / "in-use").write_text("started")
+        raise WorkspaceBusy()
+
+    monkeypatch.setattr("neurostudio.backup.workspace_lock", concurrent_launcher)
+    with pytest.raises(WorkspaceBusy):
+        restore_workspace(archive, other, digest)
+    assert (other / "in-use").read_text() == "started"

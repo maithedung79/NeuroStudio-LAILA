@@ -142,6 +142,26 @@ def reconcile(label: str):
         docker("rm", "-f", identifier)
 
 
+def stop_worker(process, identifier):
+    # A cancellation can arrive between docker create and docker start, or
+    # just as the worker exits. Treat only those two races as expected.
+    deadline = time.monotonic() + 5
+    while process.poll() is None:
+        try:
+            docker("kill", identifier)
+            return
+        except subprocess.CalledProcessError:
+            status = docker("inspect", "--format={{.State.Status}}", identifier)
+            if status in {"exited", "dead"}:
+                return
+            if status != "created" or time.monotonic() >= deadline:
+                raise
+            try:
+                process.wait(timeout=0.15)
+            except subprocess.TimeoutExpired:
+                pass
+
+
 def supervise(server, connection, identifier, timeout):
     peer = select.poll()
     peer.register(connection, select.POLLRDHUP | select.POLLERR | select.POLLHUP)
@@ -162,8 +182,7 @@ def supervise(server, connection, identifier, timeout):
             elif peer.poll(150):
                 reason = "cancelled"
             if reason:
-                # The signal is controlled outside the container.
-                docker("kill", identifier)
+                stop_worker(process, identifier)
                 break
         process.wait(timeout=8)
         result = docker(

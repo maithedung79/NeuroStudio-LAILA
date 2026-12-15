@@ -12,7 +12,7 @@ import tempfile
 import zipfile
 
 from .util import atomic_json, file_hash, safe_child
-from .workspace_lock import workspace_lock
+from .workspace_lock import WorkspaceBusy, workspace_lock
 
 FOLDERS = ("datasets", "runs", "exports", "uploads")
 FORMAT = "neurostudio-workspace-v1"
@@ -190,6 +190,9 @@ def restore_workspace(archive, destination, expected_hash, control=lambda: None)
             directory=str(destination.resolve()),
             message="Đã khôi phục vào thư mục mới. Khởi động với --data-dir trỏ tới thư mục này và đăng nhập lại.",
         )
+    except WorkspaceBusy:
+        # Another launcher acquired the new directory before we could lock it.
+        raise
     except BaseException:
         # Only remove the new directory successfully created above.
         shutil.rmtree(destination, ignore_errors=True)
