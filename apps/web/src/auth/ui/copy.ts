@@ -33,6 +33,7 @@ const vi = {
     confirmPassword: 'Mật khẩu xác nhận không khớp.',
   },
   errors: {
+    AUTH_RATE_LIMITED: 'Quá nhiều yêu cầu. Vui lòng thử lại sau một phút.',
     INVALID_CREDENTIALS: 'Email, tên đăng nhập hoặc mật khẩu không đúng.',
     USER_ALREADY_EXISTS: 'Tên đăng nhập hoặc email đã được sử dụng.',
     VALIDATION_ERROR: 'Kiểm tra lại thông tin đã nhập.',
@@ -43,6 +44,8 @@ const vi = {
     TOKEN_INVALID: 'Phiên không hợp lệ. Vui lòng đăng nhập lại.',
     TOKEN_EXPIRED: 'Phiên đã hết hạn. Vui lòng đăng nhập lại.',
     FORBIDDEN: 'Bạn không có quyền thực hiện thao tác này.',
+    CSRF_REJECTED: 'Phiên làm việc đã thay đổi. Tải lại trang rồi thử lại.',
+    SESSION_REQUIRED: 'Hãy tải lại trang để khởi tạo phiên làm việc.',
     CSRF_UNAVAILABLE: 'Phiên làm việc chưa sẵn sàng. Vui lòng tải lại trang.',
     CSRF_REQUIRED: 'Vui lòng tải lại trang để khởi tạo phiên làm việc.',
   },
@@ -89,6 +92,7 @@ const en: typeof vi = {
     confirmPassword: 'Passwords do not match.',
   },
   errors: {
+    AUTH_RATE_LIMITED: 'Too many requests. Please try again in a minute.',
     INVALID_CREDENTIALS: 'The email, username or password is incorrect.',
     USER_ALREADY_EXISTS: 'This username or email is already in use.',
     VALIDATION_ERROR: 'Please check the information you entered.',
@@ -99,6 +103,8 @@ const en: typeof vi = {
     TOKEN_INVALID: 'Invalid session. Please sign in again.',
     TOKEN_EXPIRED: 'Your session expired. Please sign in again.',
     FORBIDDEN: 'You do not have permission to do that.',
+    CSRF_REJECTED: 'The session changed. Refresh the page and try again.',
+    SESSION_REQUIRED: 'Refresh the page to start a session.',
     CSRF_UNAVAILABLE: 'The local session is not ready. Please reload the page.',
     CSRF_REQUIRED: 'Please reload the page to start a local session.',
   },

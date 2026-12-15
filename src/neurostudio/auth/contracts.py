@@ -26,6 +26,10 @@ class AuthenticatedUser:
 class DuplicateUserError(Exception):
     """Ném ra khi username hoặc email đã tồn tại."""
 
+    def __init__(self, detail: str = "", *, field: str | None = None):
+        super().__init__(detail)
+        self.field = field
+
 
 class AuthError(Exception):
     """Lỗi xác thực có kèm mã lỗi chuẩn (AUTH_REQUIRED, TOKEN_INVALID, TOKEN_EXPIRED, INVALID_CREDENTIALS)."""

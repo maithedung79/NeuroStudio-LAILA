@@ -1,0 +1,10 @@
+# Copy to /etc/neurostudio/web.conf and replace the example values.
+# Keep the password in a separate file read by systemd LoadCredential.
+NEUROSTUDIO_TRUSTED_ORIGIN=https://studio.example.org:8443
+NEUROSTUDIO_SMTP_HOST=smtp.example.org
+NEUROSTUDIO_SMTP_PORT=587
+NEUROSTUDIO_SMTP_SECURITY=starttls
+NEUROSTUDIO_SMTP_USER=mailer@example.org
+NEUROSTUDIO_SMTP_FROM=noreply@example.org
+NEUROSTUDIO_STORAGE_BYTES=5368709120
+NEUROSTUDIO_STORAGE_FILES=20000

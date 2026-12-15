@@ -1,0 +1,38 @@
+[Unit]
+Description=LAILA Neuro Studio HTTPS upstream
+After=network-online.target neurostudio-broker.service
+Wants=network-online.target neurostudio-broker.service
+
+[Service]
+Type=exec
+User=laila-web
+Group=laila-web
+SupplementaryGroups=laila-workers
+StateDirectory=neurostudio
+StateDirectoryMode=0700
+UMask=0077
+EnvironmentFile=/etc/neurostudio/web.conf
+LoadCredential=smtp-password:/etc/neurostudio/smtp-password
+Environment=NEUROSTUDIO_SMTP_PASSWORD_FILE=%d/smtp-password
+ExecStart=/opt/laila/venv/bin/neurostudio --production --no-browser --host 127.0.0.1 --port 8765 --data-dir /var/lib/neurostudio --worker-socket /run/laila-worker/worker.sock
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=90s
+KillMode=mixed
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/run/docker.sock -/run/containerd -/run/user -/usr/bin/docker -/usr/local/bin/docker -/etc/neurostudio
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+MemoryMax=2G
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target

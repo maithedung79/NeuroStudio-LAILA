@@ -10,9 +10,10 @@ import traceback
 from neurostudio.util import atomic_json,read_json,file_hash
 
 
-def main():
-    p=argparse.ArgumentParser();p.add_argument('directory');args=p.parse_args()
-    out=Path(args.directory);task=read_json(out/'task.json');seq=0
+def main(directory=None, *, on_event=None):
+    if directory is None:
+        p=argparse.ArgumentParser();p.add_argument('directory');directory=p.parse_args().directory
+    out=Path(directory);task=read_json(out/'task.json');seq=0
     if (out/'events.jsonl').exists():
         for line in (out/'events.jsonl').read_text(encoding='utf-8').splitlines():
             try:seq=max(seq,json.loads(line)['seq'])
@@ -22,6 +23,7 @@ def main():
         seq+=1;event=dict(seq=seq,run_id=out.name,type=kind,time=time.time(),data=data)
         with open(out/'events.jsonl','a',encoding='utf-8') as f:f.write(json.dumps(event,ensure_ascii=False,allow_nan=False,default=str)+'\n');f.flush()
         if kind=='status':atomic_json(out/'status.json',data)
+        if on_event is not None:on_event(event)
     began=time.monotonic()
     def control():
         if (out/'cancel').exists():raise Cancelled('Người dùng đã hủy lần chạy.')
@@ -33,6 +35,11 @@ def main():
         bind_worker()
         emit('status',dict(state='PREPARING'))
         kind=task['kind']
+        isolated = os.environ.get('NEUROSTUDIO_ISOLATED') == '1'
+        if isolated and kind == 'export':
+            task['output_directory'] = str(out / 'export')
+        if isolated and kind == 'study':
+            task['run_directory'] = str(out)
         if kind=='train':
             sys.path.insert(0,str(out/'compiled-project'))
             module_spec=importlib.util.spec_from_file_location('compiled_runtime',out/'compiled-project'/'runtime.py')
@@ -114,7 +121,7 @@ def main():
             atomic_json(out/'result.json',dict(dataset=task['dataset']))
         elif kind=='evaluate':
             from neurostudio.engine.portable import evaluate_holdout
-            atomic_json(out/'result.json',evaluate_holdout(task['project'],task['dataset'],task['run_directory']))
+            atomic_json(out/'result.json',evaluate_holdout(task['project'],task['dataset'],task['run_directory'],save=not isolated))
         elif kind=='inference':
             from neurostudio.engine.portable import inference
             atomic_json(out/'result.json',inference(task['run_directory'],task.get('sample')))

@@ -53,6 +53,9 @@ npm ci --prefix apps/web --no-audit --no-fund
 
 ## 3. Chạy ứng dụng để phát triển
 
+Launcher mặc định mở trang đăng nhập. Đăng ký tài khoản thử nghiệm để chạy Iris. Dùng `--local` trên loopback để mở các dự án cũ không có chủ hoặc thực hiện bảo trì. Đọc [hướng dẫn tài khoản, sao lưu trước khi nâng cấp và HTTPS cho nhóm riêng](WEB_ACCOUNTS.md) trước khi mở thư mục dữ liệu hiện có.
+
+
 ### Chế độ 1: Chạy toàn bộ qua Backend (dùng bản Frontend đã build sẵn)
 ```bash
 # Build lại Frontend nếu bạn có sửa code trong apps/web/src/
@@ -77,6 +80,8 @@ Mở **2 terminal song song**:
   ```bash
   npm run dev --prefix apps/web
   ```
+
+Truy cập địa chỉ Vite in ra. Proxy giữ nguyên `Host` để API xác nhận `Origin`. Dùng `npm test --prefix apps/web` cho bộ kiểm thử Web và [kịch bản Chromium](WEB_TEST_REPORT.md) để chạy thử trên wheel đã cài.
 
 ---
 

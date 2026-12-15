@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "neurostudio"
 version = "0.0.1b1"
-description = "Local visual ML studio: Python execution, browser interface"
+description = "LAILA Neuro Studio, a visual ML workspace for local and account-based training"
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_WEB_LICENSES.txt"]
 readme = "README.md"
@@ -15,8 +15,8 @@ dependencies = ["fastapi==0.115.12", "pydantic==2.11.5", "uvicorn==0.34.2", "pyt
 
 [project.urls]
 Homepage = "http://laila.thvphuong.id.vn/"
-Repository = "https://github.com/BongoJuniorrr/NeuroStudio"
-Issues = "https://github.com/BongoJuniorrr/NeuroStudio/issues"
+Repository = "https://github.com/maithedung79/NeuroStudio-LAILA"
+Issues = "https://github.com/maithedung79/NeuroStudio-LAILA/issues"
 
 [project.optional-dependencies]
 engine = ["numpy==2.2.6", "pandas==2.2.3", "scikit-learn==1.6.1", "pillow==11.2.1", "safetensors==0.5.3", "scipy==1.15.3", "joblib==1.5.1", "threadpoolctl==3.6.0"]
@@ -25,6 +25,8 @@ dev = ["pytest==8.3.5", "httpx==0.28.1", "build==1.2.2.post1", "ruff==0.11.10"]
 
 [project.scripts]
 neurostudio = "neurostudio.launcher:main"
+neurostudio-broker = "neurostudio.broker:main"
+neurostudio-maintenance = "neurostudio.maintenance:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/neurostudio"]

@@ -5,13 +5,15 @@ export class AuthClientError extends Error {
   readonly detail: string;
   /** HTTP status, or 0 when no response was received. */
   readonly status: number;
+  readonly field?: string;
 
-  constructor(code: string, detail: string, status: number) {
+  constructor(code: string, detail: string, status: number, field?: string) {
     super(detail);
     this.name = 'AuthClientError';
     this.code = code;
     this.detail = detail;
     this.status = status;
+    this.field = field;
   }
 }
 
@@ -30,6 +32,7 @@ function readUser(value: unknown): AuthUser | undefined {
   return {
     id: value.id, username: value.username, email: value.email,
     display_name: value.display_name, created_at: value.created_at,
+    ...(typeof value.email_verified === 'boolean' ? {email_verified: value.email_verified} : {}),
   };
 }
 
@@ -59,7 +62,8 @@ function httpError(status: number, value: unknown): AuthClientError {
     ? value.code : fallbackCodes[status] ?? 'HTTP_ERROR';
   const detail = isRecord(value) && typeof value.detail === 'string' && value.detail
     ? value.detail : 'The authentication request failed.';
-  return new AuthClientError(code, detail, status);
+  const field = isRecord(value) && typeof value.field === 'string' ? value.field : undefined;
+  return new AuthClientError(code, detail, status, field);
 }
 
 /** Cookie-based client. No token persistence, bootstrap requests or automatic retries. */
@@ -72,7 +76,7 @@ export function createAuthClient({fetchImpl, getCsrfToken, baseUrl = '/api/v1'}:
 
   async function request<T>(
     path: string, method: 'GET' | 'POST', read: (value: unknown) => T | undefined,
-    body?: unknown,
+    body?: unknown, signal?: AbortSignal,
   ): Promise<T> {
     const headers: Record<string, string> = {Accept: 'application/json'};
     if (method === 'POST') {
@@ -93,6 +97,7 @@ export function createAuthClient({fetchImpl, getCsrfToken, baseUrl = '/api/v1'}:
     try {
       response = await fetchImpl(`${base}/auth/${path}`, {
         method, headers, credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+        ...(signal ? {signal} : {}),
         ...(body === undefined ? {} : {body: JSON.stringify(body)}),
       });
     } catch {
@@ -116,8 +121,8 @@ export function createAuthClient({fetchImpl, getCsrfToken, baseUrl = '/api/v1'}:
   }
 
   return {
-    register: input => request('register', 'POST', readSession, input),
-    login: input => request('login', 'POST', readSession, input),
+    register: (input, signal) => request('register', 'POST', readSession, input, signal),
+    login: (input, signal) => request('login', 'POST', readSession, input, signal),
     me: () => request('me', 'GET', readMe),
     logout: () => request('logout', 'POST', readLogout),
   };

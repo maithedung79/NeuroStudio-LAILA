@@ -1,0 +1,37 @@
+[Unit]
+Description=LAILA isolated CPU broker
+After=docker.service
+Requires=docker.service
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=exec
+User=laila-broker
+Group=laila-workers
+SupplementaryGroups=docker
+RuntimeDirectory=laila-worker
+RuntimeDirectoryMode=0750
+UMask=0077
+ExecStart=/opt/laila/venv/bin/neurostudio-broker --socket /run/laila-worker/worker.sock --image neurostudio-worker:cpu --require-limits
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=90s
+KillMode=mixed
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/var/lib/neurostudio -/etc/neurostudio
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+MemoryMax=512M
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target

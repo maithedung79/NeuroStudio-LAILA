@@ -1,5 +1,7 @@
 # Neuro Studio — Đặc tả API Xác thực & Hợp đồng Giao diện Module
 
+> Luồng đang chạy, các API hồ sơ, lịch sử dự án và tệp ZIP được mô tả ở mục 6. Xem [cách chạy và chuyển dữ liệu](WEB_ACCOUNTS.md).
+>
 > Tài liệu này là **hợp đồng chung (contract)** cho các nhóm phát triển song song từ **Tuần 2 đến Tuần 5**.  
 > Mọi module (`auth_routes`, `user_repository`, `auth_service`, `ownership`, `read_routes`, `write_routes`, Frontend) phải tuân thủ chính xác chữ ký hàm, trường dữ liệu và mã lỗi dưới đây để có thể kiểm thử độc lập bằng `mock/fake` và ghép nối trơn tru khi tích hợp.
 
@@ -154,7 +156,7 @@
 | Chưa đăng nhập truy cập tài nguyên bảo vệ | `401` | `AUTH_REQUIRED` |
 | Đã đăng nhập nhưng truy cập/sửa/xóa tài nguyên của người khác | `403` | `FORBIDDEN_RESOURCE` |
 | Tài nguyên không tồn tại | `404` | `NOT_FOUND` |
-| Tài nguyên cũ chưa có `owner_id` (`NULL`) | Theo chính sách Core | Không tự gán chủ sở hữu ngẫu nhiên; chỉ đọc/xử lý theo quy tắc thống nhất với Core trong T4. |
+| Tài nguyên cũ có `owner_id = NULL` trong chế độ tài khoản | `403` | `FORBIDDEN_RESOURCE` |
 
 **Danh sách API ưu tiên áp dụng phân quyền (T5):**
 - **Nhóm đọc (`read_routes`):**
@@ -271,3 +273,74 @@ class OwnershipRepository(Protocol):
   - Hợp đồng giao diện và contract test dùng chung thuộc **Issue #6** (Văn Phong).
 - **Cookie & CSRF:** Sử dụng cookie `neuro_auth` tách biệt hoàn toàn với `neuro_session`; các request thay đổi trạng thái dùng cookie trên trình duyệt phải đi kèm cơ chế kiểm tra CSRF (header `X-NeuroStudio`).
 - **Hợp đồng phía Frontend:** Kiểu dữ liệu `AuthClient`, chuẩn hóa lỗi và CSRF callback phía Web được quy định và đồng bộ tại **Issue #16** (Thế Dũng).
+
+## 6. Luồng web đã tích hợp
+
+Các đường dẫn trong bảng dưới đây dùng tiền tố `/api/v1`. Xem [hướng dẫn vận hành](WEB_ACCOUNTS.md) để chọn chế độ chạy và nguồn HTTPS.
+
+### Khởi động và xác nhận phiên
+
+1. `GET /session` đặt cookie `neuro_session` và trả `{token, version, accounts, has_account_cookie, email_enabled}`. Giá trị `token` dùng cho CSRF, không xác định chủ tài khoản. `has_account_cookie` chỉ giúp trình duyệt biết khi nào cần gọi `GET /auth/me` để xác thực lại.
+2. Với trình duyệt, gửi cookie cùng nguồn và header `X-NeuroStudio` mang giá trị CSRF cho các yêu cầu ghi, kể cả đăng nhập và đăng ký. Sau đăng nhập hoặc đăng ký, xác nhận `GET /auth/me` trùng với người vừa đăng nhập trước khi tải dữ liệu. Giao diện không lưu `access_token` trong bộ nhớ trình duyệt lâu dài.
+3. Các yêu cầu trong workspace gửi thêm `X-Neuro-Account` chứa ID đã xác nhận để phát hiện tab cũ. Máy chủ luôn lấy quyền từ phiên. ID khác với phiên hiện tại trả `401 ACCOUNT_CHANGED`. Không tự phát lại thao tác ghi dưới tài khoản khác.
+4. Client HTTP độc lập có thể dùng `Authorization: Bearer <token>` trên các API tài khoản sau khi xác thực. Đăng nhập và đăng ký theo luồng bootstrap ở trên. Khi gửi cả cookie, yêu cầu ghi vẫn cần CSRF.
+
+| Thao tác | Dữ liệu gửi | Kết quả |
+|---|---|---|
+| `PATCH /auth/me` | `{"display_name":"Mai Anh"}` | Thông tin người dùng và `expires_at` như `GET /auth/me` |
+| `POST /auth/password` | `current_password`, `new_password` | `{"logged_out":true}`. Tăng phiên bản đăng nhập của tài khoản để kết thúc mọi phiên cũ |
+| `GET /projects/{id}/versions` | — | Danh sách `revision`, `name`, `created` theo thứ tự mới nhất trước |
+| `GET /projects/{id}/versions/{n}` | — | Bản ghi có cấu hình `project` tại phiên bản `n` |
+| `POST /projects/{id}/versions/{n}/restore` | `{"revision":4}` nếu bản hiện tại là 4 | Tạo phiên bản 5 từ bản `n`. Trả 409 nếu bản hiện tại đã thay đổi |
+| `POST /projects/{id}/clone` | Có thể gửi `{"name":"Bản thử"}` | Dự án mới thuộc phiên hiện tại, bắt đầu từ phiên bản 1 |
+| `GET /account/export` | — | ZIP gồm cấu hình mới nhất của các dự án đang dùng và tiến độ học của người gọi |
+| `POST /account/import` | Multipart với trường `file` chứa ZIP đã xuất | `created` là số dự án mới, `reconnect` là số dự án cần chọn lại dữ liệu. Chỉ ghi khi toàn bộ tệp hợp lệ |
+
+Các tuyến tài khoản chỉ được cài khi bật `accounts`. Chế độ `--local` giữ cookie phiên trình duyệt và kiểm tra CSRF, dùng các bản ghi `owner_id IS NULL`. Cả hai chế độ đều có API dự án và phiên bản.
+
+### Kết quả cần xử lý trên giao diện
+
+| HTTP | Mã | Phản hồi phía client |
+|---|---|---|
+| 401 | `SESSION_REQUIRED` | Khởi tạo lại phiên trình duyệt sau khi máy chủ khởi động lại |
+| 401 | `AUTH_REQUIRED`, `TOKEN_EXPIRED`, `TOKEN_INVALID` | Dỡ workspace cũ và yêu cầu đăng nhập |
+| 401 | `INVALID_CREDENTIALS` | Báo lỗi đăng nhập chung |
+| 403 | `CSRF_REJECTED`, `ORIGIN_REJECTED`, `HOST_REJECTED` | Kiểm tra phiên và URL của ứng dụng |
+| 403 | `FORBIDDEN_RESOURCE`, `LOCAL_ONLY` | Tài nguyên thuộc người khác hoặc thao tác dành cho người vận hành máy |
+| 403 | `EMAIL_VERIFICATION_REQUIRED` | Giữ phiên để xác minh, gửi lại thư hoặc sửa địa chỉ email |
+| 413 | `STORAGE_LIMIT` | Mở Tài khoản để xem số byte và số tệp, chọn nhóm muốn dọn |
+| 429 | `JOB_LIMIT_REACHED` | Xem hàng đợi, chờ hoặc hủy tác vụ của mình |
+| 503 | `WORKER_UNAVAILABLE` | Giữ dự án, kiểm tra trạng thái và gửi lại sau khi dịch vụ CPU sẵn sàng |
+| 404 | `NOT_FOUND` | Không tìm thấy bản ghi hoặc phiên bản đã chọn |
+| 409 | `REVISION_CONFLICT` | Tải lại bản mới hoặc lưu bản nháp thành bản sao |
+| 409 | `USER_ALREADY_EXISTS` | Hiển thị lỗi ở trường `username` hoặc `email` nếu phản hồi có `field` |
+| 422 | `VALIDATION_ERROR`, `INCORRECT_PASSWORD`, `PASSWORD_UNCHANGED` | Yêu cầu sửa dữ liệu nhập, ưu tiên trường được chỉ định |
+
+Máy chủ lọc dự án và lượt chạy trong SQLite trước khi xếp thứ tự và giới hạn. `GET /runs` trả tối đa 200 lượt gần nhất của người gọi. Bản ghi chi tiết, sự kiện SSE, CSV, tệp tải xuống, thao tác hủy, tiếp tục, đánh giá và xuất đều yêu cầu quyền của chủ lượt chạy. Dữ liệu học dùng khóa theo tài khoản và bài học.
+
+### Hạn mức tác vụ
+
+`GET /api/v1/system/status` trả thêm `queue` với dạng `{"active": 1, "limit": 3}` cho tài khoản hiện tại hoặc `null` khi chạy cục bộ. Số tác vụ tính cả yêu cầu hủy và dừng chưa kết thúc. Khi hết chỗ, yêu cầu tạo tác vụ trả HTTP 429 với `code=JOB_LIMIT_REACHED` và `detail`. Gửi lại cùng yêu cầu với cùng khóa idempotency hợp lệ vẫn trả về lượt chạy cũ. Chờ tác vụ kết thúc hoặc hủy trước khi gửi yêu cầu mới.
+
+### Giới hạn xác thực
+
+Chế độ tài khoản giới hạn trong cửa sổ trượt 60 giây theo địa chỉ máy khách mà ASGI nhận được. Mỗi địa chỉ có 5 lần đăng ký, 10 lần đăng nhập và 5 lần đổi mật khẩu. Tổng cộng tối đa 120 yêu cầu thuộc ba nhóm này cho mỗi tiến trình trong 60 giây. Tính cả yêu cầu hợp lệ và lỗi kiểm tra biểu mẫu. Khi bị giới hạn, máy chủ trả HTTP 429, `code=AUTH_RATE_LIMITED` và `Retry-After` theo giây. Trạng thái ở bộ nhớ, đặt lại khi khởi động.
+
+### Kích thước yêu cầu
+
+Với thao tác ghi, máy chủ kiểm tra `Content-Length` nếu có và đếm byte thực nhận trong khi xử lý. Giới hạn cho `/api/v1/auth/` là 16 KiB. Các yêu cầu ghi khác có giới hạn tổng 110 MiB, gồm cả thông tin phân tách và các trường của multipart. Các giới hạn riêng theo loại tệp vẫn áp dụng. Vượt giới hạn tổng trả HTTP 413 với `code=REQUEST_TOO_LARGE`. Chế độ tài khoản yêu cầu phiên hợp lệ trước khi đọc nội dung multipart.
+
+`GET /api/v1/system/status` có thêm `worker_mode` với giá trị `process` hoặc `docker-cpu`. Xem [hướng dẫn Docker CPU](DOCKER_CPU.md) về tác vụ và dữ liệu được hỗ trợ.
+
+### Email, tài khoản và dung lượng
+
+Khi `email_enabled` là true, đăng ký bắt đầu bước xác minh. Dùng `GET /auth/me` để đọc `user.email_verified`. Chỉ mở workspace khi đã xác minh. Các tuyến gửi lại, đổi địa chỉ, xác minh và đặt lại mật khẩu dùng liên kết một lần. Xem [payload, thời hạn và luồng xử lý](WEB_ACCOUNTS.md#email-và-khôi-phục). `POST /auth/sign-out-all` và `POST /auth/close-account` cũng có trong chế độ tài khoản khi không cấu hình SMTP.
+
+- `GET /account/storage` trả `bytes`, `files`, `limit_bytes`, `limit_files`, `reserved_bytes`, `reserved_files`, `categories`, `busy`, `pending` và `actions`. Mỗi nhóm dọn có `count` và `confirmation`.
+- `POST /account/cleanup` nhận `target` là `trash`, `runs` hoặc `unused` và `confirmation` từ báo cáo mới nhất của chính người dùng. Trả 409 khi tài khoản còn tác vụ hoặc danh sách cần dọn đã đổi. Sau khi thành công trả lại báo cáo mới. Luôn xác nhận với người dùng trước khi xóa.
+
+### Tình trạng vận hành
+
+`GET /api/v1/system/status` trả `worker_service=true` khi dùng broker riêng. `engine_ready` trong chế độ này phản ánh khả năng nhận tác vụ. Khi web `--production` mất broker, yêu cầu tính toán mới nhận HTTP 503 và `Retry-After: 10`. Vẫn có thể xem và lưu dự án.
+
+Hai probe nằm **ngoài** tiền tố `/api/v1`, dùng Host đã cấu hình, không tạo phiên. Mẫu Nginx chỉ cho phép gọi từ loopback. `GET /health/live` trả 200 nếu tiến trình phản hồi. `GET /health/ready` kiểm tra các phụ thuộc theo [tài liệu vận hành](PRODUCTION.md) và trả 200 `{"status":"ok"}` hoặc 503 `{"status":"unavailable"}`. Cả hai đặt `Cache-Control: no-store`.

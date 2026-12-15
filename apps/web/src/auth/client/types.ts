@@ -5,6 +5,7 @@ export type AuthUser = {
   email: string;
   display_name: string;
   created_at: number;
+  email_verified?: boolean;
 };
 
 export type AuthSession = {
@@ -24,8 +25,8 @@ export type RegisterInput = {
 export type LoginInput = {identifier: string; password: string};
 
 export interface AuthClient {
-  register(input: RegisterInput): Promise<AuthSession>;
-  login(input: LoginInput): Promise<AuthSession>;
+  register(input: RegisterInput, signal?: AbortSignal): Promise<AuthSession>;
+  login(input: LoginInput, signal?: AbortSignal): Promise<AuthSession>;
   me(): Promise<AuthMe>;
   logout(): Promise<{logged_out: true}>;
 }

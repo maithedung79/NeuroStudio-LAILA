@@ -54,3 +54,4 @@ Neuros_Studio_LAILA_Source_and_Preview.pdf
 !/.github/workflows/ci.yml
 /assets/*
 !/assets/screenshots/
+!/packaging/worker/

@@ -1,0 +1,223 @@
+# Kết quả kiểm thử web · 15/12/2026
+
+## Bàn giao trước khi gộp PR #42 · 15/12/2026
+
+Tại `08991ed`, [CI](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49444351263) đạt trên Ubuntu và Windows. Linux có image CPU mới và broker riêng đạt **190/190** bài trong 133,89 giây. Không đặt biến Docker, đạt 187 bài và bỏ qua 3 bài trong 25,38 giây. Có một cảnh báo AnyIO từ Starlette. Kiểm thử nâng cấp từ `a4f4b05` qua Nginx với bốn tài khoản giả đạt 256/256 yêu cầu trong 0,63 giây, P95 14,9 ms. Kiểm tra sai chủ, hạn mức, mất broker, khôi phục ZIP 90.155 byte, chạy lại CSV và đọc kho cũ qua --local đều đạt. Các giới hạn máy thử bên dưới vẫn áp dụng.
+
+## Tích hợp công việc nhóm sau `bb16102` · 15/12/2026
+
+Trước sửa #25, cả hai trường hợp ngắt giao dịch đều còn thay đổi bảng users hoặc chỉ mục. Sau sửa, 42 bài Python trong [nhóm kiểm thử tập trung](TEAM_ISSUES.md#kiểm-thử-tập-trung) đều đạt. Ruff toàn kho và uv lock đạt. 42 bài Node đạt, TypeScript và Vite tạo lại static không có diff. Cài wheel vào môi trường mới, uv pip check đạt. Chromium 156 chạy `auth_handoff.py` thành công với đăng ký thật, đối chiếu index và 6 tệp build. Dữ liệu và ảnh thử được tạo trong thư mục tạm riêng.
+
+## Cài lại, nâng cấp và phục hồi sau `3074371` · 15/12/2026
+
+Đã chạy theo [lệnh #46](#lệnh-chạy-lại-46) trên Linux, Python 3.12.14, Chromium 156, Nginx 1.26.3 và Docker 29.9.2. Chỉ dùng thư mục tạm mới, tài khoản giả, loopback và hộp thư thử. Mã ứng dụng của wheel ở `905cf46`. Commit `3074371` chỉ đổi bootstrap, CI và tài liệu.
+
+| Hạng mục | Kết quả lần này |
+|---|---|
+| Wheel | Bản cơ sở và bản kèm engine cài riêng, cả hai đạt `uv pip check`. SHA-256 wheel thử `3215fec01f8d6e82353813aeeee64a4ad898f8ffefcca2d5b4fd25a9e513fb8c`. Image CPU `sha256:aab7c537081eb04935abdb443be021f966112c72c5b264d48927d0a734e80098`. |
+| Python | `pytest -q -ra --durations=10` với hai biến Docker và broker đạt 187/187 trong 123,80 giây. Bài mất broker, hủy và khôi phục sau khi dừng đột ngột đều đạt. Bỏ hai biến, `pytest -q -rs` đạt 184 và bỏ qua đúng 3 bài trong 22,56 giây. Cả hai lần có một cảnh báo API AnyIO cũ từ Starlette TestClient. |
+| Nâng cấp | Dùng `git archive a4f4b05` để dựng wheel cũ. Quay lui được bằng bản sao trước nâng cấp. Bốn tài khoản mới không thấy dự án cũ. `--local` đọc đúng ID, lịch sử và tiến độ cũ. |
+| HTTPS | 4 tài khoản, 256/256 yêu cầu thành công trong 1,11 giây, 231,1 yêu cầu/giây. P50 13,7 ms, P95 45,3 ms, P99 63,0 ms. Các bộ kiểm thử khác cùng chạy trên máy. Đây là mẫu ngắn trên loopback, không dùng để định cỡ máy chủ. |
+| Cô lập | Web chạy qua bubblewrap không có Docker CLI hoặc socket runtime. Sai chủ nhận 403, vượt hạn mức nhận 413. Readiness 200 → 503 → 200 khi ngắt và nối lại broker. Huấn luyện Iris, gửi lại cùng khóa và tải ZIP qua broker thật đều đạt. |
+| Khôi phục | ZIP 90.182 byte, từ chối sai SHA và đích có sẵn. Khôi phục trong 0,12 giây. Đối chiếu tài khoản, lịch sử, tiến độ và ZIP từng byte, chạy lại CSV. [Thử hết đĩa](PRODUCTION.md#diễn-tập-hết-chỗ-khi-sao-lưu-và-phục-hồi) ghi trên tmpfs 1 MiB báo ENOSPC, dọn sạch cả hai đích, thử lại trên tmpfs 16 MiB đạt. |
+| Trình duyệt | Chromium, desktop 1440 px, điện thoại mô phỏng 390 và 320 px. Đã qua kiểm thử form, hàng đợi, SMTP STARTTLS và TLS trực tiếp với CA thử, xác minh, đặt lại, thay email, đăng xuất mọi phiên, đóng tài khoản, dọn dữ liệu và phục hồi nút chạy sau sự cố. |
+| Giới hạn | Cgroup v2 driver `none`. Probe trong container thực đọc CPU `400000 100000`, RAM `17179869184`, swap và PID `max`. Broker với `--require-limits` từ chối mở socket. Các bài Docker dùng broker thử riêng. PID 1 không phải systemd. Chưa thử hai UID dịch vụ thực, tên miền, thư thật, thiết bị vật lý hoặc máy đích. |
+
+## Kiểm tra bản cài và CI sau `905cf46`
+
+`ruff check .` trước sửa báo E702, E701 và E402 tại scripts/bootstrap.py. Sau sửa đạt. Chạy `bash start.sh --help` hai lần trong bản sao sạch có dấu cách trong đường dẫn đều thành công. Node 22 và 24 đạt 42/42, TypeScript và Vite đạt, static không đổi. `pytest -q tests/test_{auth_routes,project_writes,owner_guard,owned_lists,ownership_migration,week4_auth_integration}.py` đạt 34/34. Hai unit qua systemd-analyze verify trong bubblewrap với đường dẫn wheel tạm và docker.service mô phỏng.
+
+## Sao lưu ngoại tuyến sau `17495e1` · #46
+
+Trên Linux, tạo CSV giả trong `datasets/trial`, đặt quyền thư mục 000. Bản cũ xuất ZIP chỉ có DB và manifest. Sau sửa, lệnh thất bại và không để lại ZIP. Trả quyền 700 và thử lại, đọc được đúng byte CSV. Bài mô phỏng lỗi trên mọi nền tảng thất bại trước sửa và đạt sau sửa. `pytest -q tests/test_maintenance.py tests/test_storage_and_backup.py` đạt 10/10. Ruff src/tests và uv lock đạt.
+
+## Mốc mã nguồn `e11db86`
+
+- Linux với Docker và broker thử nghiệm riêng đạt **186/186** trong 173,40 giây. Lệnh dùng `NEUROSTUDIO_TEST_WORKER_IMAGE=neurostudio-worker:cpu NEUROSTUDIO_TEST_BROKER=/run/laila-test/worker.sock uv run --no-sync pytest -q -ra --durations=10`. Thay đường dẫn socket theo fixture. Bài mất broker, hủy và khôi phục sau khi dừng đột ngột đã qua.
+- Không đặt hai biến môi trường trên, `uv run --no-sync pytest -q -rs` đạt 183 bài trong 26,09 giây và bỏ qua 3 bài cần Docker. Cả hai lần có cùng một cảnh báo API cũ của AnyIO trong Starlette TestClient.
+- `uv lock --check` và `uv run --no-sync ruff check src tests` đạt. Wheel được cài vào hai môi trường riêng với và không có extra `engine`. `uv pip check` đạt cho cả hai. Lệnh `bash start.sh --help` từ bản sao nguồn sạch đã khởi tạo đủ 15 gói cơ sở.
+- Giao diện tại `95666cb` đạt 42 bài Node, kiểm tra kiểu và build Vite. Chromium chạy hết `web_journey.py` ở cả ba chế độ subprocess, Docker trực tiếp và broker riêng. Firefox và WebKit đã qua các kịch bản ghi ở bảng dưới. Không có thay đổi giao diện sau các lần chạy này.
+
+## Kiểm tra phát hành sau `cbe0ed0` · #43–#46
+
+Lần chạy ngày 14/12/2026 dùng Linux, Python 3.12.14, Chromium 156.0.8078.79, Nginx 1.26.3 và Docker 29.9.2. Máy chủ web cài wheel từ bản dựng Vite trong một môi trường mới chỉ có phụ thuộc cơ sở. Chạy Docker từ broker riêng. Python điều khiển trình duyệt và môi trường dùng `--local` tách biệt. Tất cả dữ liệu do kịch bản tạo, SMTP chỉ nhận địa chỉ `example.org` trong bộ nhớ. Không kết nối dịch vụ đang phục vụ người dùng.
+
+| Bài kiểm tra | Kết quả |
+|---|---|
+| Nâng cấp và quay lui | Cài wheel từ main `a4f4b05`, tạo dự án hai phiên bản và bài học. Phục hồi bản sao trước nâng cấp vào thư mục mới, mở lại được bằng wheel cũ. Sau nâng cấp, bốn tài khoản mới không thấy dự án đó, `--local` vẫn đọc được đúng ID, nội dung và tiến độ cũ. |
+| Quyền và giới hạn | Bốn tài khoản đã xác minh. Truy cập sai chủ nhận 403. Cấm sao lưu máy qua tài khoản và từ chối sao lưu khi web đang chạy. Mức thử 4 MiB và 96 tệp. Gửi tệp vượt dung lượng nhận 413, không phát sinh lượt chạy hoặc thay đổi mức dùng. Kiểm tra số tệp và ghi đồng thời ở `tests/test_account_storage.py`. |
+| Tải thử HTTPS | Bốn phiên song song, mỗi phiên 64 yêu cầu gồm dự án, lịch sử, tài nguyên, bài học, dữ liệu, dung lượng và hồ sơ. 256/256 thành công trong 0,86 giây, khoảng 298 yêu cầu/giây. P50 12,5 ms, P95 22,4 ms, P99 29,5 ms, tính theo thứ hạng gần nhất. Gồm 32 lượt ghi tiến độ. Không tính đăng nhập, SMTP hoặc thời gian huấn luyện. Mẫu ngắn trên loopback, không dùng để cam kết năng lực phục vụ. |
+| Sự cố và phục hồi | Tạm bỏ liên kết tới socket của riêng máy thử. Liveness 200, readiness từ 200 sang 503 rồi về 200. Gửi tác vụ nhận 503, không thêm công việc. Xem được dự án, giao diện tự bật lại nút chạy. Sau đó nhập CSV, train Iris, gửi lại cùng khóa và tải ZIP thành công. |
+| Sao lưu | Kiểm tra SHA-256 ngoài và từng tệp. Từ chối sai mã và đích đã có. ZIP mẫu 90.171 byte được khôi phục vào thư mục mới trong 0,06 giây. Đăng nhập hai người, đối chiếu lịch sử, bài học, quyền tải và từng byte của ZIP. Chạy lại phân tích CSV bằng Docker sau khôi phục. |
+| Giao diện và thư | Nginx kiểm tra cú pháp rồi chạy thật trên loopback. SMTP STARTTLS và TLS trực tiếp dùng CA tạm. Chromium kiểm tra email, đổi mật khẩu, xóa có xác nhận và thông báo [dịch vụ CPU tạm dừng](../assets/screenshots/accounts/cpu-offline-mobile.png). Kiểm tra các chiều rộng 1440, 390 và 320 px bằng viewport Chromium. |
+| Ranh giới dịch vụ | Bubblewrap ẩn Docker CLI và socket runtime khỏi web. Kiểm tra `systemd-analyze verify` với đường dẫn wheel cục bộ và unit Docker thay thế trong không gian tạm. Chưa chạy systemd thật hay tách hai UID trên máy triển khai. |
+| Tài nguyên thật | Docker rootless VFS, cgroup v2 driver `none`. Yêu cầu 2 CPU, RAM 2 GiB, swap 0, 128 PID. Trong container đọc được CPU `400000 100000`, RAM `17179869184`, swap và PID `max`. Kiểm tra `--require-limits` đã từ chối mở socket trên máy này. Các bài Docker còn lại dùng chế độ thử nghiệm. **Chưa đủ điều kiện phục vụ người dùng thật trên máy này.** |
+
+### Trình duyệt và sự cố broker
+
+Kịch bản tại `d7fe88f` dùng Playwright 1.62. Chromium dùng tệp thực thi hệ thống. Firefox và WebKit dùng bản Playwright cho Linux. Với WebKit, máy thử nạp các thư viện Debian tạm từ thư mục thử, kiểm tra liên kết động và chạy được MiniBrowser. Trên máy khác cài các phụ thuộc chuẩn của Playwright. Chưa thử Safari trên thiết bị Apple, GPU hoặc điện thoại vật lý.
+
+| Kịch bản | Chromium 156 | Firefox 153 | WebKit 26.5 |
+|---|---|---|---|
+| `web_journey.py` với wheel và engine CPU | Đạt | Đạt | Đạt |
+| `auth_handoff.py` chặn gửi trùng, bỏ kết quả cũ, xác nhận phiên | Đạt | Đạt | Đạt |
+| `queue_journey.py` hàng đợi 3 chỗ, đổi VI/EN và hủy | Đạt | Đạt | Đạt |
+| `account_lifecycle.py --production` qua HTTPS, web không có Docker, broker thật | Đạt STARTTLS và TLS trực tiếp | Đạt TLS trực tiếp | Đạt STARTTLS |
+
+`web_journey.py` còn đạt với Chromium dùng `--worker-socket` trên wheel chỉ cài phụ thuộc web. Đối chiếu index và 6 tài nguyên, chạy hai tài khoản, hai tab, desktop và mobile, huấn luyện, holdout, tải ZIP, phiên bản xung đột, dữ liệu cá nhân, khởi động lại, hết hạn và `--local`. Không ghi nhận lỗi JavaScript chưa xử lý hoặc 5xx trong các hành trình này.
+
+`tests/test_broker_recovery.py` dùng socket riêng và worker Docker thật. Một tác vụ chờ dữ liệu đã hết thời gian theo cấu hình. Broker mới dọn container của broker thử vừa dừng đột ngột trước khi nhận việc mới. Lần dừng có kiểm soát trả trạng thái `shutdown`. Hết bài không còn container nào của fixture. Lần chạy riêng mất 41,91 giây.
+
+```bash
+python3 -m playwright install chromium firefox webkit
+for browser in chromium firefox webkit; do
+  for script in auth_handoff queue_journey web_journey; do
+    python3 "tests/browser/$script.py" --browser "$browser" --python "$ENGINE_PYTHON"
+  done
+done
+NEUROSTUDIO_TEST_WORKER_IMAGE=neurostudio-worker:cpu uv run --no-sync pytest -q tests/test_broker_recovery.py
+```
+
+Đặt `ENGINE_PYTHON` trỏ tới đường dẫn Python tuyệt đối của môi trường cài wheel kèm extra `engine` và bỏ hai biến `NEUROSTUDIO_TEST_*` trước vòng lặp trình duyệt. Khi dùng Chromium của hệ thống có thể thay `--browser chromium` bằng `--chromium /usr/bin/chromium`. Lệnh email bên dưới nhận cùng tùy chọn trình duyệt.
+
+### Lệnh chạy lại #46
+
+Chuẩn bị wheel và image theo [hướng dẫn triển khai](PRODUCTION.md), thêm Nginx, OpenSSL, bubblewrap và Chromium vào máy thử Linux có hỗ trợ user namespace. Dùng Python điều khiển với `httpx==0.28.1` và `playwright==1.62.0`. Đặt đường dẫn tuyệt đối tới hai môi trường cài đặt. Tạo wheel cũ từ một thư mục riêng bằng `git archive a4f4b05`, cài vào môi trường `OLD`. Dùng `NEW` cho wheel hiện tại. Dùng broker mới chỉ dành cho thử nghiệm, trong thư mục riêng do broker sở hữu. Chạy từng kịch bản lần lượt để dành riêng một slot CPU.
+
+```bash
+export NEUROSTUDIO_TEST_BROKER=/run/laila-test/worker.sock
+OLD=/path/to/legacy/bin/python
+NEW=/path/to/current/bin/python
+python3 tests/browser/production_check.py --legacy-python "$OLD" --python "$NEW" --nginx /usr/sbin/nginx
+for mode in starttls ssl; do
+  python3 tests/browser/account_lifecycle.py --production --smtp "$mode" \
+    --python "$NEW" --nginx /usr/sbin/nginx --chromium /usr/bin/chromium
+done
+python3 tests/browser/web_journey.py --python "$NEW" --chromium /usr/bin/chromium
+NEUROSTUDIO_TEST_WORKER_IMAGE=neurostudio-worker:cpu uv run --no-sync pytest -q
+unset NEUROSTUDIO_TEST_BROKER
+```
+
+Không bỏ `--legacy-python` nếu cần kiểm tra nâng cấp. Không dùng socket đang phục vụ người khác. Bài tập thử lỗi đổi tên liên kết tạm trong thư mục của bài kiểm tra, giữ nguyên socket thật và dữ liệu ngoài thư mục đó. Xem [các bước cần xác nhận trên máy đích](PRODUCTION.md#trước-khi-mở-dịch-vụ).
+
+## Dịch vụ riêng sau mốc 7731c5c
+
+Kiểm tra trên Linux với Docker 29.9.2, trình điều khiển VFS, Debian Python 3.12 và image dựng lại bằng `bash packaging/worker/build.sh`. Chạy broker như [hướng dẫn](DOCKER_CPU.md), sau đó chạy các lệnh dưới đây.
+
+```bash
+NEUROSTUDIO_TEST_WORKER_IMAGE=neurostudio-worker:cpu NEUROSTUDIO_TEST_BROKER=/run/laila/worker.sock uv run --no-sync pytest -q
+```
+
+Đạt 143 bài, không bỏ qua bài nào, 110,59 giây. Có một cảnh báo Starlette/AnyIO. Lượt kiểm tra chức năng riêng qua socket chạy xong nhập CSV, phân tích dữ liệu, huấn luyện Iris, đánh giá holdout, dự đoán, kiểm tra chéo và xuất ZIP. Mỗi lượt mất khoảng 4–12 giây trên máy thử này. Có kiểm tra mất kết nối, hủy, từ chối chuyển sang chạy trực tiếp và xác nhận tài khoản thứ hai không tải được ZIP.
+
+## Dung lượng theo tài khoản (#44)
+
+Đã chạy lại lệnh ở trên với cả hai chế độ Docker, 150 bài đạt trong 121,31 giây. Có 7 bài mới về giao dịch SQLite đồng thời, nhập ZIP, đặt chỗ, hủy, dữ liệu liên quan bản sao và phiên bản cũ, bảo toàn tài khoản khác, xóa tệp bị hoãn và giới hạn kết quả trước khi nhận từ broker. `npm test --prefix apps/web` đạt 38 bài. `npm run build --prefix apps/web` thành công.
+
+## Xác minh, khôi phục và đóng tài khoản (#45)
+
+API sau `476d65b` đạt 94 bài tập trung. Bản web có 42 bài Node đạt. Chạy thử API với Nginx 1.26.3 qua HTTPS, SMTP STARTTLS và TLS trực tiếp. Tất cả chứng chỉ thử nghiệm chỉ áp dụng cho 127.0.0.1. Hộp thư trong bộ nhớ chỉ nhận địa chỉ example.org và không gửi ra bên ngoài. Không ghi liên kết vào log.
+
+Trên wheel mới, Chromium kiểm tra đăng ký, xác minh, quên mật khẩu, nhập sai xác nhận, đăng nhập bằng mật khẩu mới và cookie bảo mật. Tạo và chạy Iris qua broker, nhân bản dự án, hủy và xác nhận dọn thùng rác, xóa lịch sử nhưng giữ bản sao, đổi email sau khi mở thư, kết thúc mọi phiên và đóng tài khoản. Một lỗi giao diện giữ trạng thái đăng ký sau xác minh làm mất nút quên mật khẩu đã được sửa. Chạy lại trọn luồng đạt, không có lỗi JavaScript hay HTTP 5xx. Có kiểm tra độ rộng 320, 390 và 1440 px.
+
+```bash
+NEUROSTUDIO_TEST_BROKER=/run/laila/worker.sock python3 tests/browser/account_lifecycle.py \
+    --python /path/to/wheel/bin/python --nginx /usr/sbin/nginx \
+    --chromium /usr/bin/chromium --screenshots /tmp/laila-screens
+```
+
+Cần Python chạy Playwright riêng với Python đã cài wheel, OpenSSL và Nginx. Có thể dùng `--smtp ssl` để kiểm tra biến thể SMTP TLS trực tiếp. [Đăng nhập](../assets/screenshots/accounts/login-email-desktop.png) · [Xác minh](../assets/screenshots/accounts/verification-mobile.png) · [Khôi phục](../assets/screenshots/accounts/reset-desktop.png) · [Tài khoản](../assets/screenshots/accounts/account-desktop.png) · [Dung lượng](../assets/screenshots/accounts/storage-mobile.png).
+
+## Kết quả các đợt trước
+
+Kết quả mới hơn cho #3 và #24–#30 nằm ở [bàn giao nhóm](TEAM_ISSUES.md#kết-quả-tích-hợp). Bảng bên dưới ghi lại lần kiểm tra trước đó.
+
+Kiểm tra trên Linux x86-64, Python 3.12.14, Node.js 24.22.3, Playwright 1.62.0 và Chromium 156.0.8078.79. Backend ở `016ae97`, giao diện ở `fed75cf`. Kịch bản Chromium toàn bộ với Docker chạy ở `016ae97`. Sau đó đã chỉnh bố cục Quản lý tác vụ và kiểm tra riêng trên wheel mới. Các bài thử dùng tài khoản và dữ liệu giả. Máy kiểm thử dùng Docker Engine 29.9.2, Nginx 1.26.3 và chứng chỉ HTTPS tự ký chỉ trên loopback. Chưa thử GPU, Windows hay máy chủ Internet.
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Ruff và CLI | Đạt |
+| pytest với SQLite tạm, tài khoản độc lập và worker CPU | 127 đạt, bỏ qua 1 bài hủy Docker khi chưa đặt biến môi trường |
+| pytest với `NEUROSTUDIO_TEST_WORKER_IMAGE=neurostudio-worker:cpu` | 128 đạt, 0 bỏ qua, 0 lỗi |
+| Node với AuthClient, biểu mẫu và khởi tạo phiên | 38 đạt, 0 lỗi |
+| TypeScript, Vite và wheel | Đạt. `index.html` và cả 6 tệp JS/CSS của máy chủ đã cài trùng từng byte với bản build |
+| Chromium trên wheel | Đạt. Không có lỗi JavaScript chưa xử lý hoặc phản hồi HTTP 5xx |
+| Màn hình | Luồng chính chạy ở 1440×900 và 390×844. Có kiểm tra bổ sung ở chiều rộng 320 và 768 px |
+
+## Quản lý tác vụ trên thiết bị nhỏ
+
+Trên wheel mới, máy chủ dùng SQLite tạm với worker tạm dừng để giữ nguyên hàng đợi. Ba lượt đầu được nhận, lượt thứ tư bị từ chối. Kiểm tra giao diện VI/EN, không có thanh thông báo che hàng đợi và nút hủy nằm trong khung nhìn 320 và 390 px. Hủy lần lượt ba tác vụ, kiểm tra số chỗ tăng, danh sách trống và bộ lọc tất cả.
+
+## Kết quả bổ sung về máy chủ
+
+- Thử 4 tài khoản với 24 yêu cầu qua 8 luồng, hàng đợi nhận 12 và trả 429 cho 12. Bộ lập lịch lấy đúng 3 vòng, mỗi tài khoản một lượt mỗi vòng. Bài này kiểm tra xếp lịch trong SQLite, không đo tốc độ huấn luyện.
+- Kiểm tra cửa sổ giới hạn đăng nhập, đăng ký, đổi mật khẩu, phản hồi Retry-After và hết thời gian chờ. Kiểm tra giới hạn thân yêu cầu trên JSON và multipart khi không có kích thước khai báo, khai báo sai hoặc quá lớn.
+- Kiểm thử Docker thật đã nhập CSV, phân tích cột, huấn luyện Iris, đánh giá holdout và xuất ZIP. Tài khoản thứ hai không đọc được tệp. Một bài riêng hủy container đang chạy, kiểm tra container biến mất và chỗ trong hàng đợi được trả lại.
+- Nginx đã qua `nginx -t` với hai đường dẫn chứng chỉ thay bằng đường dẫn thử nghiệm. Kiểm tra đăng ký, cookie Secure/HttpOnly/SameSite, từ chối Origin khác và thiếu CSRF, huấn luyện Iris, nhận SSE, nhập CSV và đăng xuất qua HTTPS.
+- Khi chạy nhiều bản dựng trên ổ 7,9 GB dùng Docker VFS, máy thử từng hết dung lượng. Sau khi dọn image thử cũ và cache build, đã kiểm tra lại. Ứng dụng kiểm tra đĩa trước khi xếp hàng và khi thực hiện xuất ZIP. Chưa kiểm tra hạn mức đĩa ở cấp hệ thống tệp.
+
+## Kịch bản đã chạy
+
+- Thử mất kết nối khi khởi động và khi đăng nhập, thử lại thành công. Chuyển VI/EN, đổi sáng/tối/tương phản cao, tải lại trang và chuyển tab đăng ký bằng bàn phím. Lỗi nhập liệu và lỗi API đưa tiêu điểm về trường cần sửa. Đăng ký 201, đăng nhập 200, sai thông tin 401, trùng tài khoản 409, dữ liệu quá dài 422.
+- Trên cả máy tính và khung nhìn điện thoại, tạo Iris, đổi tên, mở mô hình, huấn luyện scikit-learn bằng worker thật, đánh giá holdout và tải gói Python. Kiểm tra tính toàn vẹn tệp ZIP và sự hiện diện của `model.py`, `train.py`, `evaluate.py`. Trả lời câu hỏi và lưu tiến độ học. Tìm tên tiếng Việt không dấu, nhân bản, chuyển vào thùng rác và khôi phục.
+- Tải JSON phiên bản 1. Tab khác vừa lưu phiên bản 3, yêu cầu khôi phục với phiên bản 2 bị từ chối 409. Tải lại lịch sử rồi khôi phục thành phiên bản 4. Giữ bản nháp xung đột dưới dạng bản sao.
+- Đổi tên hiển thị đồng bộ giữa hai tab. Tải ZIP tài khoản chứa 3 dự án và 1 bài học, nhập lại thành 3 dự án mới. Kiểm tra mật khẩu hiện tại và kết thúc các phiên sau đổi mật khẩu. Chuyển tài khoản ở một tab, cả hai tab đều rời dữ liệu cũ.
+- Tải lại trang, dừng và khởi động lại launcher với cùng thư mục, xác nhận dự án, kết quả holdout và tiến độ còn nguyên. Kiểm tra phiên ngắn 4 giây tự hết hạn. Mở lại bằng `--local` và kiểm tra danh sách cục bộ độc lập.
+- Kiểm thử backend còn kiểm tra chuyển đổi SQLite lặp lại và hoàn tác khi lỗi, dữ liệu NULL, 401/403/404/409, quyền xuất tệp, cookie và CSRF, nguồn HTTPS chính xác cùng thao tác bảo trì.
+
+## Chạy lại
+
+Từ thư mục gốc của repository, chuẩn bị môi trường theo [SETUP.md](SETUP.md). Chạy các lệnh sau.
+
+```bash
+uv sync --extra engine --extra dev --locked
+npm ci --prefix apps/web --no-audit --no-fund
+uv run --no-sync ruff check src tests
+uv run --no-sync pytest -q
+uv run --no-sync neurostudio --help
+npm test --prefix apps/web
+npm run build --prefix apps/web
+uv build --wheel
+```
+
+Dùng một môi trường Python riêng để cài wheel. Ví dụ Linux dưới đây giữ Playwright bên ngoài môi trường sản phẩm. Trên Windows, thay `.venv-wheel/bin/python` bằng `.venv-wheel\Scripts\python.exe`.
+
+```bash
+uv venv .venv-wheel --python 3.12
+uv export --locked --extra engine --no-dev --no-emit-project --no-hashes -o .venv-wheel/requirements.txt
+uv pip install --python .venv-wheel/bin/python -r .venv-wheel/requirements.txt dist/neurostudio-0.0.1b1-py3-none-any.whl
+uv run --no-project --with playwright==1.62.0 python -m playwright install chromium
+uv run --no-project --with playwright==1.62.0 python tests/browser/web_journey.py --python .venv-wheel/bin/python --screenshots .venv-wheel/screenshots
+```
+
+Lần chạy trên máy kiểm thử dùng Chromium có sẵn với tùy chọn `--chromium /usr/bin/chromium`. Nếu môi trường đã có Playwright, gọi trực tiếp `python3 tests/browser/web_journey.py --python .venv-wheel/bin/python --chromium /usr/bin/chromium`. Kịch bản tự tạo máy chủ trên loopback với cổng trống, dữ liệu tạm và hai tài khoản mẫu. Không cần dùng tài khoản thật hoặc dịch vụ đang chạy.
+
+Có hai cảnh báo từ thư viện phụ thuộc. Starlette sử dụng alias AnyIO đang bị loại bỏ dần và Vite bỏ qua chỉ thị `use client` của XYFlow. Cả hai bước đều hoàn tất. Chưa kiểm thử trên điện thoại vật lý, Safari, GPU, dịch vụ công khai hay máy chủ proxy thực tế. Máy chủ vẫn dùng chung hàng đợi và môi trường thực thi. Xem [phạm vi dùng thử riêng](WEB_ACCOUNTS.md).
+
+Kiểm tra riêng Quản lý tác vụ trên wheel đã cài với Chromium hệ thống.
+
+```bash
+python3 tests/browser/queue_journey.py --python .venv-wheel/bin/python --chromium /usr/bin/chromium --screenshots .venv-wheel/screenshots
+```
+
+## Chạy thêm chế độ Docker trên Linux
+
+Dùng tài khoản không phải root với Docker cục bộ và Python 3.12 có pip. Làm theo [hướng dẫn worker](DOCKER_CPU.md). Để tránh chồng các bản dựng trên máy ít đĩa, chạy lần lượt.
+
+```bash
+bash packaging/worker/build.sh
+NEUROSTUDIO_TEST_WORKER_IMAGE=neurostudio-worker:cpu uv run --no-sync pytest -q
+NEUROSTUDIO_TEST_WORKER_IMAGE=neurostudio-worker:cpu python3 tests/browser/web_journey.py --python .venv-wheel/bin/python --chromium /usr/bin/chromium
+```
+
+## Ảnh từ bản wheel
+
+| Máy tính | Điện thoại |
+|---|---|
+| [Hàng đợi VI](../assets/screenshots/accounts/queue-desktop.png) | [Hàng đợi EN](../assets/screenshots/accounts/queue-mobile.png) |
+| [Đăng nhập](../assets/screenshots/accounts/login-desktop.png) | [Đăng ký](../assets/screenshots/accounts/register-mobile.png) |
+| [Dự án gần đây](../assets/screenshots/accounts/projects-desktop.png) | [Tài khoản](../assets/screenshots/accounts/account-mobile.png) |
+| [Lịch sử phiên bản](../assets/screenshots/accounts/versions-desktop.png) | [Huấn luyện](../assets/screenshots/accounts/training-mobile.png) |
+| [Đánh giá](../assets/screenshots/accounts/evaluation-desktop.png) | [Bài học](../assets/screenshots/accounts/learning-mobile.png) |
+
+![Đăng nhập trên máy tính](../assets/screenshots/accounts/login-desktop.png)

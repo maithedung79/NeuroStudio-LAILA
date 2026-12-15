@@ -1,69 +1,214 @@
-"""Workspace snapshots exclude runtime environments/cache and never overwrite a workspace."""
-from pathlib import Path
+"""Checksummed workspace snapshots. Never replace an archive or a workspace."""
+
 from contextlib import closing
 import hashlib
 import json
 import os
+from pathlib import Path
+import secrets
+import shutil
 import sqlite3
+import stat
 import tempfile
 import zipfile
-from .util import atomic_json,file_hash,safe_child
+
+from .util import atomic_json, file_hash, safe_child
+from .workspace_lock import WorkspaceBusy, workspace_lock
+
+FOLDERS = ("datasets", "runs", "exports", "uploads")
+FORMAT = "neurostudio-workspace-v1"
 
 
-def backup_workspace(root,destination,control=lambda:None):
-    root=Path(root).resolve();destination=Path(destination);destination.parent.mkdir(parents=True,exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
-        db_path=Path(tmp)/'studio.db'
-        with closing(sqlite3.connect(root/'studio.db')) as source,closing(sqlite3.connect(db_path)) as dest:
-            with dest:source.backup(dest)
-        files=[(db_path,'studio.db')]
-        for folder in ['datasets','runs','exports']:
-            for p in (root/folder).rglob('*'):
-                if p.is_file() and not p.is_symlink() and root in p.resolve().parents:files.append((p,p.relative_to(root).as_posix()))
-        if (root/'settings.json').is_file():files.append((root/'settings.json','settings.json'))
-        hashes={};pending=destination.with_suffix('.pending')
+def check_database(db):
+    if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+        raise ValueError("WORKSPACE_DATABASE_CORRUPT")
+    if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
+        raise ValueError("WORKSPACE_BROKEN_REFERENCE")
+    if db.execute("SELECT value FROM meta WHERE key='schema'").fetchone() not in (
+        ("1",),
+        ("2",),
+    ):
+        raise ValueError("DATABASE_VERSION_UNSUPPORTED")
+
+
+def copy_checked(source, target, control):
+    digest = hashlib.sha256()
+    while block := source.read(1024**2):
+        control()
+        target.write(block)
+        digest.update(block)
+    return digest.hexdigest()
+
+
+def snapshot_files(root, database):
+    yield database, "studio.db"
+    # glob silently skips unreadable subdirectories. Only optional top-level
+    # entries may be absent. Propagate scan/stat errors before publishing a ZIP.
+    pending = []
+    for name in (*FOLDERS, "settings.json"):
+        path = root / name
         try:
-            with zipfile.ZipFile(pending,'w',zipfile.ZIP_DEFLATED) as archive:
-                for source,name in files:
-                    control();h=hashlib.sha256()
-                    with source.open('rb') as src,archive.open(name,'w') as dest:
-                        while block:=src.read(1024**2):control();dest.write(block);h.update(block)
-                    hashes[name]=h.hexdigest()
-                archive.writestr('BACKUP_MANIFEST.json',json.dumps(dict(format='neurostudio-workspace-v1',source_root=str(root),files=hashes)))
-            os.replace(pending,destination)
-        finally:
-            if pending.exists():pending.unlink()
-    return dict(path=str(destination),bytes=destination.stat().st_size,sha256=file_hash(destination))
+            mode = path.lstat().st_mode
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(mode) or path.is_junction():
+            continue
+        if name == "settings.json":
+            if stat.S_ISREG(mode):
+                yield path, name
+        elif stat.S_ISDIR(mode):
+            pending.append(path)
+        else:
+            raise NotADirectoryError(str(path))
+
+    while pending:
+        with os.scandir(pending.pop()) as entries:
+            for entry in entries:
+                path = Path(entry.path)
+                mode = entry.stat(follow_symlinks=False).st_mode
+                if stat.S_ISDIR(mode) and not entry.is_junction():
+                    pending.append(path)
+                elif stat.S_ISREG(mode) and root in path.resolve(strict=True).parents:
+                    yield path, path.relative_to(root).as_posix()
 
 
-def restore_workspace(archive,destination,expected_hash,control=lambda:None):
-    archive=Path(archive);destination=Path(destination)
-    if file_hash(archive)!=expected_hash:raise ValueError('BACKUP_CHECKSUM_MISMATCH')
-    if destination.exists():raise ValueError('RESTORE_DESTINATION_EXISTS: Không ghi đè workspace đang có.')
-    destination.mkdir(parents=True)
+def backup_workspace(root, destination, control=lambda: None):
+    root, destination = Path(root).resolve(), Path(destination)
+    if destination.exists() or destination.is_symlink():
+        raise ValueError("BACKUP_DESTINATION_EXISTS")
+    destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
+        database = Path(tmp) / "studio.db"
+        source_uri = (root / "studio.db").as_uri() + "?mode=ro"
+        with (
+            closing(sqlite3.connect(source_uri, uri=True)) as source,
+            closing(sqlite3.connect(database)) as dest,
+        ):
+            source.backup(dest)
+            check_database(dest)
+        hashes = {}
+        pending = Path(tmp) / "snapshot.zip"
+        with zipfile.ZipFile(pending, "x", zipfile.ZIP_DEFLATED) as archive:
+            for path, name in snapshot_files(root, database):
+                control()
+                with (
+                    path.open("rb") as src,
+                    archive.open(name, "w", force_zip64=True) as out,
+                ):
+                    hashes[name] = copy_checked(src, out, control)
+            archive.writestr(
+                "BACKUP_MANIFEST.json",
+                json.dumps(
+                    {"format": FORMAT, "source_root": str(root), "files": hashes}
+                ),
+            )
+        pending.chmod(0o600)
+        digest = file_hash(pending)
+        # Publish only a complete archive. link fails if another operator won the race.
+        os.link(pending, destination)
+    return dict(path=str(destination), bytes=destination.stat().st_size, sha256=digest)
+
+
+def extract_snapshot(archive, destination, control):
+    with zipfile.ZipFile(archive) as z:
+        manifest = json.loads(z.read("BACKUP_MANIFEST.json"))
+        if manifest["format"] != FORMAT:
+            raise ValueError("BACKUP_VERSION_UNSUPPORTED")
+        files = manifest["files"]
+        if not isinstance(files, dict) or "studio.db" not in files:
+            raise ValueError("BACKUP_DATABASE_MISSING")
+        if not isinstance(manifest["source_root"], str) or not manifest["source_root"]:
+            raise ValueError("BACKUP_SOURCE_MISSING")
+        for name, expected in files.items():
+            control()
+            parts = name.split("/")
+            if name not in ("studio.db", "settings.json") and (
+                parts[0] not in FOLDERS
+                or len(parts) < 2
+                or any(part in {"", ".", ".."} for part in parts)
+                or "\\" in name
+            ):
+                raise ValueError("BACKUP_UNKNOWN_FILE")
+            target = safe_child(destination, name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with z.open(name) as src, target.open("xb") as out:
+                if copy_checked(src, out, control) != expected:
+                    raise ValueError("BACKUP_FILE_CHECKSUM_MISMATCH")
+        return manifest["source_root"]
+
+
+def invalidate_sessions(db):
+    # A restored DB may be older than the latest logout. Do not reuse old
+    # versions, even on installations with a fixed external signing secret.
+    columns = {row[1] for row in db.execute("PRAGMA table_info(users)")}
+    if columns:
+        if "session_version" not in columns:
+            db.execute(
+                "ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0"
+            )
+        db.execute("UPDATE users SET session_version=?", (1 + secrets.randbits(52),))
+    if db.execute("PRAGMA table_info(email_actions)").fetchone():
+        db.execute("DELETE FROM email_actions")
+
+
+def remap_snapshot(destination, old):
+    new = str(destination.resolve())
+
+    def remap(value):
+        if isinstance(value, dict):
+            return {k: remap(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [remap(v) for v in value]
+        if isinstance(value, str) and (
+            value == old or value.startswith((old + "/", old + "\\"))
+        ):
+            return new + value[len(old) :].replace("\\", os.sep).replace("/", os.sep)
+        return value
+
+    with closing(sqlite3.connect(destination / "studio.db")) as db, db:
+        check_database(db)
+        for key, body in db.execute("SELECT id,body FROM datasets").fetchall():
+            db.execute(
+                "UPDATE datasets SET body=? WHERE id=?",
+                (json.dumps(remap(json.loads(body))), key),
+            )
+        for key, body in db.execute("SELECT id,spec FROM jobs").fetchall():
+            db.execute(
+                "UPDATE jobs SET spec=? WHERE id=?",
+                (json.dumps(remap(json.loads(body))), key),
+            )
+        db.execute(
+            "UPDATE jobs SET state='FAILED',error='Backup archives are not nested in workspace backups. Create a new backup.' WHERE kind='backup' AND state='COMPLETED'"
+        )
+        db.execute(
+            "UPDATE jobs SET state='INTERRUPTED',error='Restored from workspace backup' WHERE state NOT IN ('COMPLETED','FAILED','CANCELLED','INTERRUPTED')"
+        )
+        invalidate_sessions(db)
+        check_database(db)
+    for name in ("task.json", "result.json"):
+        for task in (destination / "runs").glob("*/" + name):
+            atomic_json(task, remap(json.loads(task.read_text(encoding="utf-8"))))
+
+
+def restore_workspace(archive, destination, expected_hash, control=lambda: None):
+    archive, destination = Path(archive), Path(destination)
+    if file_hash(archive) != expected_hash:
+        raise ValueError("BACKUP_CHECKSUM_MISMATCH")
+    if destination.exists() or destination.is_symlink():
+        raise ValueError("RESTORE_DESTINATION_EXISTS: Không ghi đè workspace đang có.")
+    destination.mkdir(mode=0o700, parents=True)
     try:
-        with zipfile.ZipFile(archive) as z:
-            manifest=json.loads(z.read('BACKUP_MANIFEST.json'))
-            if manifest['format']!='neurostudio-workspace-v1':raise ValueError('BACKUP_VERSION_UNSUPPORTED')
-            for name,expected in manifest['files'].items():
-                control();target=safe_child(destination,name);target.parent.mkdir(parents=True,exist_ok=True);h=hashlib.sha256()
-                with z.open(name) as src,target.open('wb') as out:
-                    while block:=src.read(1024**2):control();out.write(block);h.update(block)
-                if h.hexdigest()!=expected:raise ValueError('BACKUP_FILE_CHECKSUM_MISMATCH')
-        old=manifest['source_root'];new=str(destination.resolve())
-        def remap(value):
-            if isinstance(value,dict):return {k:remap(v) for k,v in value.items()}
-            if isinstance(value,list):return [remap(v) for v in value]
-            if isinstance(value,str) and (value==old or value.startswith(old+'/') or value.startswith(old+'\\')):return new+value[len(old):].replace('\\',os.sep).replace('/',os.sep)
-            return value
-        with closing(sqlite3.connect(destination/'studio.db')) as db,db:
-            for id,body in db.execute('SELECT id,body FROM datasets').fetchall():db.execute('UPDATE datasets SET body=? WHERE id=?',(json.dumps(remap(json.loads(body))),id))
-            for id,body in db.execute('SELECT id,spec FROM jobs').fetchall():db.execute('UPDATE jobs SET spec=? WHERE id=?',(json.dumps(remap(json.loads(body))),id))
-            db.execute("UPDATE jobs SET state='FAILED',error='Backup archives are not nested in workspace backups. Create a new backup.' WHERE kind='backup' AND state='COMPLETED'")
-            db.execute("UPDATE jobs SET state='INTERRUPTED',error='Restored from workspace backup' WHERE state NOT IN ('COMPLETED','FAILED','CANCELLED','INTERRUPTED')")
-        for name in ('task.json','result.json'):
-            for task in (destination/'runs').glob('*/'+name):atomic_json(task,remap(json.loads(task.read_text(encoding='utf-8'))))
-        return dict(directory=str(destination.resolve()),message='Workspace mới đã khôi phục. Dừng ứng dụng, mở launcher với --data-dir thư mục này; cài engine nếu cần.')
-    except Exception:
-        import shutil
-        shutil.rmtree(destination,ignore_errors=True);raise
+        with workspace_lock(destination):
+            old = extract_snapshot(archive, destination, control)
+            remap_snapshot(destination, old)
+        return dict(
+            directory=str(destination.resolve()),
+            message="Đã khôi phục vào thư mục mới. Khởi động với --data-dir trỏ tới thư mục này và đăng nhập lại.",
+        )
+    except WorkspaceBusy:
+        # Another launcher acquired the new directory before we could lock it.
+        raise
+    except BaseException:
+        # Only remove the new directory successfully created above.
+        shutil.rmtree(destination, ignore_errors=True)
+        raise
