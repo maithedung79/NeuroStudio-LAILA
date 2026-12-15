@@ -73,9 +73,28 @@ def run_a11y_suite(page, url: str, tmp_dir: Path) -> None:
         expect(page.locator("main")).to_contain_text(expected_text, timeout=15000)
         _assert_no_horizontal_overflow(page, f"{btn_name}-1440-vi")
 
-    # Verify breadcrumb on setup in VI local mode says "Cài đặt cục bộ"
+    # Verify breadcrumb on setup in VI local mode says "Cài đặt cục bộ" and check Local 8 setup panels
     _open_nav(page, "Máy & cài đặt")
     expect(page.locator(".breadcrumb")).to_contain_text("Cài đặt cục bộ")
+    readiness = page.locator(".offline-readiness")
+    expect(readiness).to_be_visible()
+    expect(readiness).to_contain_text("Dùng khi ngắt mạng")
+    readiness.get_by_role("button", name="Kiểm tra ngoại tuyến").click()
+    expect(readiness.locator("table")).to_be_visible(timeout=20000)
+    restore = page.locator(".restore-file")
+    expect(restore).to_be_visible()
+    expect(restore).to_contain_text("Khôi phục từ tệp")
+    _assert_no_horizontal_overflow(page, "setup-panels-1440-vi")
+
+    # Verify Local 7 dataset library panel on Home in VI at 1440px
+    _open_nav(page, "Dự án của tôi")
+    dataset_lib = page.locator("details.dataset-library")
+    expect(dataset_lib).to_be_visible()
+    dataset_lib.locator("summary").click()
+    expect(dataset_lib).to_contain_text("Tìm bộ dữ liệu")
+    _assert_no_horizontal_overflow(page, "dataset-library-1440-vi")
+    dataset_lib.locator("summary").click()
+    _open_nav(page, "Máy & cài đặt")
 
     # 3. Switch language to EN and verify localized headings + About LAILA + User Guide
     page.locator("button.language-toggle").click()
@@ -142,6 +161,21 @@ def run_a11y_suite(page, url: str, tmp_dir: Path) -> None:
     for btn_name in ["My projects", "Task Studio", "User guide", "About LAILA", "System & setup"]:
         _open_nav(page, btn_name)
         _assert_no_horizontal_overflow(page, f"{btn_name}-320-contrast")
+        if btn_name == "My projects":
+            dataset_lib = page.locator("details.dataset-library")
+            expect(dataset_lib).to_be_visible()
+            dataset_lib.locator("summary").click()
+            expect(dataset_lib).to_contain_text("Find a dataset")
+            _assert_no_horizontal_overflow(page, "dataset-library-320-contrast")
+            dataset_lib.locator("summary").click()
+        elif btn_name == "System & setup":
+            readiness = page.locator(".offline-readiness")
+            expect(readiness).to_contain_text("Offline readiness")
+            readiness.get_by_role("button", name="Check offline readiness").click()
+            expect(readiness.locator("table")).to_be_visible(timeout=20000)
+            restore = page.locator(".restore-file")
+            expect(restore).to_contain_text("Restore from file")
+            _assert_no_horizontal_overflow(page, "setup-panels-320-contrast")
 
     assert not auth_calls, f"Unexpected auth calls in local mode: {auth_calls}"
     assert not errors, f"Uncaught page errors: {errors}"
