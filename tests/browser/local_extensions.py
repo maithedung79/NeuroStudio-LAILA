@@ -61,6 +61,127 @@ def dataset_library(page, python, root):
     print("PASS #85 duplicate names, cancel, explore, reuse, hash and folder isolation")
 
 
+def run_selection(page, python, root):
+    """Hold real responses until a different run is already on screen."""
+    with studio(python, root, free_port(), local=True) as url:
+        api = LocalApi(page, url)
+        spec = api.get("templates").json()["iris"]
+        spec["classes"] = 2
+        project = None
+        runs = []
+        for prefix in "AB":
+            rows = "x,y,target\n" + "".join(
+                f"{i},{i % 7},{prefix}{i % 2}\n" for i in range(120)
+            )
+            uploaded = api.job(
+                "datasets/import",
+                multipart={
+                    "file": {
+                        "name": f"{prefix}.csv",
+                        "mimeType": "text/csv",
+                        "buffer": rows.encode(),
+                    }
+                },
+            )
+            spec["data"]["dataset_id"] = uploaded["result"]["dataset"]["id"]
+            if project:
+                project = api.write(
+                    "projects/" + project["id"],
+                    "PUT",
+                    data={"revision": project["revision"], "project": spec},
+                )
+            else:
+                project = api.write("projects", data=spec)
+            run = api.train(project)
+            assert run["manifest"]["labels"] == [prefix + "0", prefix + "1"]
+            runs.append(run)
+        a, b = runs
+        page.goto(url)
+        page.locator(".open-project").click()
+        nav(page, "Đánh giá")
+        picker = page.get_by_label("Chọn run đánh giá")
+        card = page.locator(".tabular-predict")
+        submit = card.locator("button[type=submit]")
+        expect(card).to_have_attribute("data-run", b["id"])
+
+        # The old inference finishes on the server while A is displayed.
+        held = []
+        path = "**/runs/" + b["id"] + "/inference"
+        page.route(path, lambda route: held.append(route), times=1)
+        with page.expect_request(path):
+            submit.click()
+        pending = held[0].fetch()
+        picker.select_option(a["id"])
+        expect(card).to_have_attribute("data-run", a["id"])
+        previous = api.wait_for_job(pending.json())
+        assert previous["parent_id"] == b["id"]
+        assert previous["result"][0]["label"] in b["manifest"]["labels"]
+        with page.expect_event(
+            "requestfinished", predicate=lambda r: r == held[0].request
+        ):
+            held[0].fulfill(response=pending)
+        expect(submit).to_be_enabled()
+        expect(card.locator(".prediction-row")).to_have_count(0)
+        card.get_by_label("x", exact=True).fill("17")
+        with page.expect_response("**/runs/" + a["id"] + "/inference") as sent:
+            submit.click()
+        current = api.wait_for_job(sent.value.json())
+        assert current["parent_id"] == a["id"]
+        prediction = current["result"][0]
+        expect(card.locator(".predicted-label")).to_have_text(
+            prediction["label"], timeout=30000
+        )
+        for i, label in enumerate(a["manifest"]["labels"]):
+            expect(card.locator("tbody tr").nth(i).locator("td")).to_have_text(
+                [label, f"{prediction['scores'][i]:.6f}"]
+            )
+        print("PASS #80 disjoint CSV labels, delayed response, parent IDs and scores")
+
+        # A different validation split gives us a third entry in both pickers.
+        spec["training"]["seed"] += 1
+        project = api.write(
+            "projects/" + project["id"],
+            "PUT",
+            data={"revision": project["revision"], "project": spec},
+        )
+        c = api.train(project)
+        assert c["manifest"]["split_hash"] != b["manifest"]["split_hash"]
+        picker.select_option(c["id"])
+        expect(card).to_have_attribute("data-run", c["id"])
+
+        def switch_before_response(select):
+            path = "**/runs/" + a["id"]
+            held = []
+            page.route(path, lambda route: held.append(route), times=1)
+            with page.expect_request(path):
+                select.select_option(a["id"])
+            select.select_option(b["id"])
+            expect(select).to_have_value(b["id"])
+            with page.expect_event(
+                "requestfinished", predicate=lambda r: r == held[0].request
+            ):
+                held[0].fulfill(json=a)
+            # Let React render the late response before reading the final choice.
+            page.evaluate(
+                "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+            )
+            expect(select).to_have_value(b["id"])
+
+        switch_before_response(page.get_by_label("Chọn run để so sánh"))
+        diff = page.locator(".experiment-diff")
+        expect(diff).to_contain_text(b["id"][:8])
+        expect(diff).to_contain_text("Seed")
+        expect(diff.get_by_role("alert")).to_be_visible()
+        nav(page, "Xuất dự án")
+        switch_before_response(page.get_by_label("Run để xuất"))
+        nav(page, "Đánh giá")
+        expect(card).to_have_attribute("data-run", b["id"])
+        expect(page.get_by_label("Chọn run để so sánh")).to_have_value("")
+        expect(diff).to_have_count(0)
+        page.goto("about:blank")
+    print("PASS #54 #86 late comparison and export loads respect the latest selection")
+
+
 def batch_csv(page, api, run, python, directory):
     import csv
     import json
@@ -309,6 +430,7 @@ def main():
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         dataset_library(page, python, Path(folder) / "Kho dữ liệu")
+        run_selection(page, python, Path(folder) / "run selection")
         notebook(page, python, Path(folder) / "notebook")
         offline_reports(page, python, Path(folder) / "reports")
         file_restore(page, python, Path(folder) / "A")
