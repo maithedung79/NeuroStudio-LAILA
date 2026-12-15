@@ -1,0 +1,147 @@
+import {useEffect,useRef,useState} from 'react';
+import {getLanguage} from './i18n';
+import {csvCell,maxBytes,maxRows,readCsv} from './csv';
+import type {StudioApi} from './auth/bootstrap/session';
+import {terminal} from './jobLabels';
+
+type Table=ReturnType<typeof readCsv>;
+type Prediction={label?:string;value?:number;scores?:number[];error?:string};
+const tr=(vi:string,en:string)=>getLanguage()==='en'?en:vi;
+const pause=()=>new Promise(resolve=>setTimeout(resolve,450));
+
+export function BatchPredict({api,run,offline}:{api:StudioApi;run:any;offline:boolean}){
+  const {features,feature_dtypes:types={},labels=[]}:{features:string[];feature_dtypes:Record<string,string>;labels:string[]}=run.manifest;
+  const target=run.spec.project.data.target;
+  const regression=run.spec.project.task==='regression';
+  const [table,setTable]=useState<Table|null>(null);
+  const [mapping,map]=useState<number[]>([]);
+  const [results,show]=useState<Prediction[]>([]);
+  const [include,includeSource]=useState(false);
+  const [state,setState]=useState<'ready'|'running'|'cancelled'|'failed'|'done'>('ready');
+  const [error,fail]=useState('');
+  const work=useRef(0);
+  const active=useRef<string|null>(null);
+  const busy=state==='running';
+  const missing=features.filter((_,i)=>mapping[i]<0);
+  const duplicate=new Set(mapping).size!==mapping.length;
+  const cancel=()=>{
+    work.current++;
+    if(active.current)void api('/runs/'+active.current+'/cancel',{}).catch(()=>{});
+    active.current=null;
+  };
+  useEffect(()=>()=>{cancel()},[]);
+  async function load(file?:File){
+    const token=++work.current;
+    show([]);fail('');setTable(null);includeSource(false);setState('ready');
+    if(!file)return;
+    if(file.size>maxBytes){fail(tr('Tệp vượt 2 MiB.','File exceeds 2 MiB.'));return}
+    try{
+      const parsed=readCsv(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()));
+      if(token!==work.current)return;
+      setTable(parsed);map(features.map(f=>parsed.headers.indexOf(f)));
+    }catch(e:any){
+      if(token!==work.current)return;
+      const errors:Record<string,string>={
+        ROWS:tr('Quá 2.000 dòng dữ liệu.','Over 2,000 data rows.'),
+        COLUMNS:tr('Quá 500 cột.','Over 500 columns.'),
+        EMPTY:tr('Cần tiêu đề và ít nhất một mẫu.','Include headers and at least one sample.'),
+        HEADER:tr('Tên cột trống hoặc trùng.','Empty or duplicate column names.'),
+      };
+      fail(errors[e.message]??(e.message.startsWith('QUOTE')?tr('Sai dấu nháy ở dòng ','Malformed quote on line ')+e.message.split(' ')[1]:tr('Hãy chọn CSV mã hóa UTF-8.','Choose a UTF-8 CSV.')));
+    }
+  }
+  async function predict(){
+    if(!table||busy||missing.length||duplicate||offline)return;
+    const token=++work.current;
+    const done:Prediction[]=[];
+    fail('');show([]);setState('running');
+    try{
+      for(let start=0;start<table.rows.length;start+=128){
+        if(work.current!==token)return;
+        const batch=table.rows.slice(start,start+128);
+        const valid:Record<string,unknown>[]=[];
+        const chunk:Prediction[]=batch.map(({cells})=>{
+          if(cells.length!==table.headers.length)return {error:tr('Sai số cột','Wrong column count')};
+          const row:Record<string,unknown>=Object.create(null);
+          for(const [i,f] of features.entries()){
+            const value=cells[mapping[i]];
+            if(!value.trim())return {error:tr('Thiếu giá trị','Missing value')+' · '+f};
+            if(types[f]==='numeric'){
+              if(!Number.isFinite(Number(value))||!/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(value.trim()))
+                return {error:tr('Cần số hữu hạn','Expected a finite number')+' · '+f};
+              row[f]=Number(value);
+            }else row[f]=value;
+          }
+          valid.push(row);
+          return {};
+        });
+        if(valid.length){
+          const job=await api('/runs/'+run.id+'/inference',{sample:valid});
+          if(work.current!==token){void api('/runs/'+job.id+'/cancel',{}).catch(()=>{});return}
+          active.current=job.id;
+          let status=job;
+          while(!terminal.includes(status.state)){
+            await pause();
+            if(work.current!==token)return;
+            status=await api('/runs/'+job.id);
+            if(work.current!==token)return;
+          }
+          active.current=null;
+          if(status.state!=='COMPLETED'||status.parent_id!==run.id||status.result?.length!==valid.length)
+            throw Error(status.error||tr('Kết quả lô không khớp.','Batch result mismatch.'));
+          let index=0;
+          for(const item of chunk)if(!item.error)Object.assign(item,status.result[index++]);
+        }
+        done.push(...chunk);show([...done]);
+      }
+      setState('done');
+    }catch(e:any){
+      if(work.current===token){fail(e.message);setState('failed')}
+    }
+  }
+  function download(){
+    if(!table||busy)return;
+    const header=['line','run_id','status','error',...(regression?['value']:['label',...labels.map(l=>'probability_'+l)]),...(include?table.headers:[])];
+    const output=results.map((r,i)=>[
+      table.rows[i].line,run.id,r.error?'error':'ok',r.error??'',
+      ...(regression?[r.value]:[r.label,...labels.map((_,k)=>r.scores?.[k])]),
+      ...(include?table.headers.map((_,k)=>table.rows[i].cells[k]):[]),
+    ]);
+    const csv=[header,...output].map(row=>row.map(csvCell).join(',')).join('\r\n');
+    const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
+    const link=document.createElement('a');link.href=url;
+    link.download='LAILA-'+run.id+(state==='done'?'':'-partial')+'.csv';link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  return <details className="card batch-predict">
+    <summary><strong>{tr('Dự đoán từ CSV','Predict from CSV')}</strong></summary>
+    <p>{run.spec.project.name} · v{run.spec.project_revision} · <code>{run.id}</code></p>
+    <p className="fine">{tr('CSV UTF-8, dấu phẩy, tối đa 2 MiB, 2.000 dòng và 500 cột. Chỉ cột đã ghép được gửi tới tác vụ cục bộ và lưu trong lịch sử, không nhập vào thư viện.','UTF-8 comma-separated CSV, up to 2 MiB, 2,000 rows and 500 columns. Only mapped fields go to local jobs and remain in job history, outside the dataset library.')}</p>
+    <input type="file" aria-label={tr('Tệp dự đoán','Prediction file')} accept=".csv" disabled={busy} onChange={e=>load(e.target.files?.[0])}/>
+    {error&&<p role="alert">{error}</p>}
+    {table&&<>
+      {table.headers.includes(target)&&<p role="status">{tr('Không cần cột đích','Target column not needed')} · {target}</p>}
+      <div className="form-grid">{features.map((f,i)=><label key={f}>{f}
+        <select value={mapping[i]} disabled={busy} onChange={e=>{
+          map(mapping.map((v,k)=>k===i?Number(e.target.value):v));show([]);setState('ready');fail('');
+        }}><option value={-1}>—</option>{table.headers.map((h,k)=><option key={k} value={k}>{h}</option>)}</select>
+      </label>)}</div>
+      {missing.length>0?<p role="alert">{tr('Thiếu cột','Missing columns')} · {missing.join(', ')}</p>:duplicate&&<p role="alert">{tr('Cột ghép bị trùng.','Duplicate mapping.')}</p>}
+      <div className="table-scroll"><table><thead><tr>{table.headers.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>
+        {table.rows.slice(0,5).map(row=><tr key={row.line}>{row.cells.map((value,k)=><td key={k}>{value}</td>)}</tr>)}
+      </tbody></table></div>
+      <div className="row spaced">
+        {busy?<button className="secondary" onClick={()=>{cancel();setState('cancelled')}}>{tr('Hủy dự đoán','Cancel predictions')}</button>:
+          <button className="primary" disabled={offline||!!missing.length||duplicate} onClick={predict}>{tr('Dự đoán theo lô','Predict batch')}</button>}
+        <p role="status">{state==='done'?tr('Hoàn tất','Complete'):busy?tr('Đang xử lý','Processing'):state==='ready'?tr('Xem trước','Preview'):tr('Chưa hoàn tất','Incomplete')} · {results.length}/{table.rows.length}</p>
+      </div>
+      {results.length>0&&<>
+        <label><input type="checkbox" checked={include} onChange={e=>includeSource(e.target.checked)}/>{tr('Kèm cột gốc','Include original fields')}</label>
+        <button className="secondary" disabled={busy} onClick={download}>{state==='done'?tr('Tải kết quả CSV','Download results CSV'):tr('Tải phần đã xử lý','Download partial results')}</button>
+        <div className="table-scroll" style={{maxHeight:300}}><table><thead><tr><th>{tr('Dòng','Line')}</th><th>{tr('Kết quả','Result')}</th></tr></thead><tbody>
+          {results.map((r,i)=><tr key={i}><td>{table.rows[i].line}</td><td>{r.error??r.value??r.label}</td></tr>)}
+        </tbody></table></div>
+      </>}
+    </>}
+  </details>
+}

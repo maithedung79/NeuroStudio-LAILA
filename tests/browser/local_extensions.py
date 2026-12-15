@@ -61,6 +61,71 @@ def dataset_library(page, python, root):
     print("PASS #85 duplicate names, cancel, explore, reuse, hash and folder isolation")
 
 
+def batch_csv(page, api, run, python, directory):
+    import csv
+    import json
+    import subprocess
+    from local_csv import check_export
+
+    panel = page.locator(".batch-predict")
+    panel.locator("summary").click()
+    picker = panel.locator("input[type=file]")
+
+    def load(content):
+        picker.set_input_files(
+            {
+                "name": "Dự đoán.csv",
+                "mimeType": "text/csv",
+                "buffer": content.encode("utf-8"),
+            }
+        )
+
+    load("x,x,y\n1,2,3")
+    expect(panel.get_by_role("alert")).to_contain_text("trùng")
+    load("x,y\n" + "1,2\n" * 2001)
+    expect(panel.get_by_role("alert")).to_contain_text("2.000")
+    load("x,y\n" + "1,2\n" * 400)
+    start = panel.get_by_role("button", name="Dự đoán theo lô")
+    start.click()
+    panel.get_by_role("button", name="Hủy dự đoán").click()
+    expect(panel).to_contain_text("Chưa hoàn tất")
+    data = [{"x": i, "y": i % 7} for i in range(100)]
+    data[40]["x"] = "lỗi"
+    load(
+        "\ufeffy,Tên,cột khác\r\n"
+        + "".join(f'{row["y"]},"Lớp, A",{row["x"]}\r\n' for row in data)
+    )
+    expect(panel.get_by_role("alert")).to_contain_text("Thiếu cột")
+    panel.locator("select").first.select_option(label="cột khác")
+    start.click()
+    expect(panel).to_contain_text("Hoàn tất · 100/100", timeout=30000)
+    with page.expect_download() as download:
+        panel.get_by_role("button", name="Tải kết quả CSV").click()
+    with download.value.path().open(encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) == 100 and "Tên" not in rows[0]
+    assert (
+        rows[40]["status"] == "error" and rows[40]["line"] == "42" and rows[40]["error"]
+    )
+    assert all(row["run_id"] == run["id"] for row in rows)
+    check_export(api, run, python, directory)
+    (directory / "input.json").write_text(
+        json.dumps(data[:40] + data[41:]), encoding="utf-8"
+    )
+    predictions = json.loads(
+        subprocess.check_output(
+            [python, "-E", "inference.py", "--input", "input.json"],
+            cwd=directory,
+            timeout=60,
+        )
+    )
+    for row, pred in zip(rows[:40] + rows[41:], predictions, strict=True):
+        assert row["label"] == str(pred["label"])
+        for label, score in zip(run["manifest"]["labels"], pred["scores"], strict=True):
+            assert abs(float(row["probability_" + str(label)]) - score) < 1e-5
+    print("PASS #87 BOM, mapping, cancellation, limits and CLI parity on 99 valid rows")
+
+
 def notebook(page, python, root):
     from local_csv import train_pair, compare
 
@@ -69,6 +134,7 @@ def notebook(page, python, root):
         project, runs = train_pair(api)
         page.goto(url)
         compare(page, runs)
+        batch_csv(page, api, runs[-1], python, root.parent / "export")
         card = page.locator(".experiments")
         expect(card.locator(".experiment-diff")).to_contain_text("0.25")
         card.get_by_label("Lịch sử thí nghiệm").select_option(runs[0]["id"])
