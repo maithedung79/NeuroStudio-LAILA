@@ -22,6 +22,7 @@ from neurostudio.engine.data import profile
 from neurostudio.engine.exploration import frame_data
 from neurostudio.engine.portable import (
     audit_duplicate_splits,
+    classification_result,
     evaluate_holdout,
     inference,
     tabular_data,
@@ -29,6 +30,17 @@ from neurostudio.engine.portable import (
 )
 from neurostudio.engine.split_import import build as build_splits
 from neurostudio.util import file_hash
+
+
+def test_89_class_names_cannot_be_replaced_by_summary_metrics():
+    labels = ["accuracy", "macro avg", "weighted avg", "0"]
+    result = classification_result([0, 1, 1, 2, 3], [0, 0, 1, 2, 0], labels)
+    assert result["accuracy"] == pytest.approx(3 / 5)
+    rows = [result["report"][label] for label in labels]
+    assert [row["support"] for row in rows] == [1, 2, 1, 1]
+    assert [row["precision"] for row in rows] == pytest.approx([1 / 3, 1, 1, 0])
+    assert [row["recall"] for row in rows] == [1, 0.5, 1, 0]
+    assert [row["f1-score"] for row in rows] == pytest.approx([0.5, 2 / 3, 1, 0])
 
 
 def test_85_diabetes_uses_the_previewed_target_in_training_and_export(tmp_path):

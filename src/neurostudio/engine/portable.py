@@ -223,9 +223,14 @@ def classification_result(y, pred, labels, scores=None, sample_ids=None):
     import numpy as np
     from sklearn.metrics import accuracy_score, f1_score, confusion_matrix, classification_report, roc_curve, auc, precision_recall_curve
     ids = list(range(len(y))) if sample_ids is None else sample_ids
+    # sklearn reserves keys such as "accuracy" and "macro avg" for its aggregates.
+    # Collect the indexed rows first so arbitrary CSV labels always get their own scores.
+    report = classification_report(y, pred, labels=list(range(len(labels))), output_dict=True, zero_division=0)
+    per_class = {name: report.pop(str(i)) for i, name in enumerate(labels)}
+    report.update(per_class)
     result = dict(accuracy=float(accuracy_score(y, pred)), macro_f1=float(f1_score(y, pred, average="macro", zero_division=0)),
         confusion_matrix=confusion_matrix(y,pred,labels=list(range(len(labels)))).tolist(), labels=labels,
-        report=classification_report(y,pred,labels=list(range(len(labels))),target_names=labels,output_dict=True,zero_division=0),
+        report=report,
         predictions=[dict(index=int(ids[i]),actual=labels[int(a)],predicted=labels[int(b)],correct=bool(a==b),
                      confidence=float(max(scores[i])) if scores is not None else None) for i,(a,b) in enumerate(zip(y,pred))])
     if scores is not None:
