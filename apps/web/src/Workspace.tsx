@@ -232,9 +232,40 @@ export default function Workspace(props: WorkspaceSession & Preferences){
   })
  }
  async function create(name:string){await act(async()=>{if(record)await save();const r=await api('/projects',{...templates[name],name:t(templates[name].name)});setProjects(p=>[r,...p]);open(r)})}
- async function select(id:string,targetLab?:number,targetRunId?:string){if(busy)return;await act(async()=>{if(record&&!conflict&&!splitInvalid)await save();const loaded=await api('/projects/'+id);const activeTrain=jobs.find(j=>j.kind==='train'&&j.project_id===id&&!terminal.includes(j.state));const stored=readStepStore('neurostudio-project-step:'+workspaceScope+':'+id);const remembered=projectLabsRef.current[id]??(typeof stored?.lab==='number'?stored.lab:0);const nextLab=targetLab!==undefined?targetLab:activeTrain?2:remembered;open(loaded,nextLab);const recentId=targetRunId||activeTrain?.id||jobs.find(j=>j.kind==='train'&&j.project_id===id)?.id;if(recentId){selectedRun.current=recentId;setRun(await api('/runs/'+recentId))}})}
+ async function select(id:string,targetLab?:number,targetRunId?:string){
+  if(busy)return;
+  // Opening another record clears the tab's recovery slot. Resolve unsaved edits first.
+  if(conflict||(dirty&&splitInvalid)){
+   navigate('studio');
+   if(splitInvalid){
+    setLab(0);
+    setError(langTxt('Chưa đổi dự án. Chỉnh tổng tỷ lệ chia tập về 100% rồi thử lại.','Project unchanged. Set the split total to 100% and try again.'));
+   }
+   return;
+  }
+  return act(async()=>{
+   const leaving=draftRef.current;
+   if(record)await save();
+   const loaded=await api('/projects/'+id);
+   // Inputs can still change while the save or fetch is in flight.
+   if(draftRef.current!==leaving)throw Error(langTxt('Bản nháp vừa thay đổi. Hãy thử mở dự án lại.','Draft changed. Try opening the project again.'));
+   const activeTrain=jobs.find(j=>j.kind==='train'&&j.project_id===id&&!terminal.includes(j.state));
+   const stored=readStepStore('neurostudio-project-step:'+workspaceScope+':'+id);
+   const remembered=projectLabsRef.current[id]??(typeof stored?.lab==='number'?stored.lab:0);
+   const nextLab=targetLab!==undefined?targetLab:activeTrain?2:remembered;
+   open(loaded,nextLab);
+   const recentId=targetRunId||activeTrain?.id||jobs.find(j=>j.kind==='train'&&j.project_id===id)?.id;
+   if(recentId){
+    selectedRun.current=recentId;
+    const detail=await api('/runs/'+recentId);
+    if(selectedRun.current!==recentId)return;
+    setRun(detail);
+   }
+   return loaded;
+  })
+ }
  async function train(resume?:string){if(trainSubmitting.current)return;const invalid=document.querySelector<HTMLInputElement>('main input:invalid,[aria-invalid="true"]');if(invalid){if('reportValidity' in invalid)invalid.reportValidity();setError(t('Kiểm tra giá trị tham số đang nhập trước khi chạy.'));return}trainSubmitting.current=true;try{await act(async()=>{const saved=await save();const sig=`${saved.id}:${saved.revision}:${resume||''}`;const key=pendingTrainKey.current?.sig===sig?pendingTrainKey.current.key:crypto.randomUUID();pendingTrainKey.current={sig,key};const j=await api('/runs',{project_id:saved.id,revision:saved.revision,idempotency_key:key,...(resume?{resume_from:resume}:{})});pendingTrainKey.current=null;selectedRun.current=j.id;setRun(j);setJobs(prev=>[j,...prev.filter(x=>x.id!==j.id)]);setLab(2)})}finally{trainSubmitting.current=false}}
- async function retryRunJob(job:Any){if(!job?.project_id)return;await select(job.project_id,2,job.id);await train()}
+ async function retryRunJob(job:Any){if(!job?.project_id)return;const loaded=await select(job.project_id,2,job.id);if(loaded?.id===job.project_id&&recordRef.current===loaded)await train()}
  async function inspectDataset(){await act(async()=>{setProfile(null);await api('/datasets/'+draft.data.dataset_id+'/profile',{target:draft.data.target})})}
  function buildImportedProject(image:boolean,task:'classification'|'regression',data:Any,preview:Any,preferredTarget?:string){
   const sourceTemplates=templatesRef.current;
@@ -364,7 +395,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
     {downloadDraft}
    </div>}
    {conflict&&<div className="banner warning save-conflict" role="alert">
-    <span>{txt('Chưa thể lưu bản nháp. Dự án gốc đã thay đổi hoặc đã được chuyển vào thùng rác.','Draft not saved. The original project changed or was moved to trash.')}
+    <span>{txt('Chưa thể lưu bản nháp. Dự án gốc đã thay đổi hoặc đã được chuyển vào thùng rác. Lưu bản sao hoặc tải lại bản mới trước khi đổi dự án.','Draft not saved. The original project changed or was moved to trash. Save a copy or reload the latest version before switching projects.')}
      {storageWarning&&<><br/>{storageWarning}</>}
     </span>
     <button className="secondary" disabled={busy} onClick={()=>recoverDraft(true)}>{txt('Lưu thành bản sao','Save as a copy')}</button>

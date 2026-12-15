@@ -94,6 +94,86 @@ def drafts(page, url):
     print("PASS draft download, retry, refresh, competing tabs and copy at 320px")
 
 
+def switch_with_draft(page, url):
+    trigger = page.get_by_role("combobox", name="Chọn dự án")
+    original = next(
+        p for p in projects(page) if p["project"]["name"] == trigger.inner_text()
+    )
+    other = next(p for p in projects(page) if p["id"] != original["id"])
+
+    def switch():
+        trigger.press("ArrowDown")
+        page.get_by_role("option", name=other["project"]["name"]).click()
+
+    peer = page.context.new_page()
+    peer.goto(url)
+    peer.locator(".open-project").filter(has_text=other["project"]["name"]).click()
+    expect(peer.locator(".studio")).to_be_visible()
+    nav(peer, "Huấn luyện")
+    peer.get_by_role("button", name="Bắt đầu huấn luyện").click()
+    expect(peer.locator(".run-status .pill")).to_have_text("Hoàn tất", timeout=60000)
+    nav(peer, "Dự án của tôi")
+    peer.locator(".open-project").filter(has_text=original["project"]["name"]).click()
+    rename(peer, "Phiên bản tab hai")
+    peer.close()
+    rename(page, "Cần giữ tab một", conflict=True)
+    before = {p["id"]: p for p in projects(page)}
+    assert before[original["id"]]["revision"] == original["revision"] + 1
+    assert before[original["id"]]["project"]["name"] == "Phiên bản tab hai"
+    assert before[other["id"]] == other
+    switch()
+    expect(page.locator(".saved")).to_have_text("Xung đột")
+    nav(page, "Dự án của tôi")
+    page.locator(".open-project").filter(has_text=other["project"]["name"]).click()
+    expect(page.locator(".saved")).to_have_text("Xung đột")
+    nav(page, "Quản lý tác vụ")
+    page.get_by_label("Lọc tác vụ").select_option("all")
+    page.locator(".task-manager").get_by_role("button", name="Mở", exact=True).click()
+    expect(page.locator(".saved")).to_have_text("Xung đột")
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    page.get_by_role("button", name="Tải lại bản mới").click()
+    assert (
+        download_draft(page, page.locator(".save-conflict"))["name"]
+        == "Cần giữ tab một"
+    )
+    page.reload()
+    recovery = page.get_by_role("dialog", name="Khôi phục bản nháp")
+    expect(recovery).to_contain_text("Cần giữ tab một")
+    recovery.get_by_role("button", name="Lưu thành bản sao").click()
+    expect(recovery).to_have_count(0)
+    copy_name = "Cần giữ tab một (bản sao)"
+    expect(trigger).to_have_text(copy_name)
+    saved = {p["id"]: p for p in projects(page)}
+    assert all(saved[key] == value for key, value in before.items())
+    (copy_id,) = saved.keys() - before.keys()
+    assert saved[copy_id]["project"]["name"] == copy_name
+
+    train = page.get_by_label("train %", exact=True)
+    initial = train.input_value()
+
+    # A delayed project read must not discard an edit made after selecting B.
+    def edit_during_read(route):
+        train.fill("51")
+        route.continue_()
+
+    page.route("**/api/v1/projects/" + other["id"], edit_during_read, times=1)
+    switch()
+    expect(page.get_by_text("Bản nháp vừa thay đổi.", exact=False)).to_be_visible()
+    switch()
+    expect(train).to_have_value("51")
+    expect(trigger).to_have_text(copy_name)
+    expect(page.locator(".saved")).to_have_text("Chưa lưu")
+    train.fill(initial)
+    switch()
+    expect(trigger).to_have_text(other["project"]["name"])
+    page.reload()
+    expect(page.locator(".open-project")).to_have_count(len(saved))
+    assert {p["id"]: p for p in projects(page)} == saved
+    page.locator(".open-project").filter(has_text=copy_name).click()
+    expect(trigger).to_have_text(copy_name)
+    print("PASS project switching preserves conflicting and invalid drafts")
+
+
 def duplicate_after_failed_save(page):
     before = projects(page)
     name = "Cấu hình mới chưa đồng bộ"
@@ -197,6 +277,9 @@ def storage_conflict(page, url):
         };
     }""")
     rename(page, "Bản nháp khi hết chỗ", conflict=True)
+    page.get_by_role("combobox", name="Chọn dự án").click()
+    page.locator('#project-options [aria-selected="false"]').first.click()
+    expect(page.locator(".saved")).to_have_text("Xung đột")
     warning = page.locator(".save-conflict")
     expect(warning).to_contain_text("Trình duyệt không giữ được bản nháp")
     fits(page)
@@ -255,6 +338,7 @@ def main():
             verify_assets(url)
             page.goto(url)
             drafts(page, url)
+            switch_with_draft(page, url)
             duplicate_after_failed_save(page)
             interrupted_recovery(page, url)
             storage_conflict(page, url)
