@@ -8,6 +8,7 @@ from pathlib import Path
 import secrets
 import shutil
 import sqlite3
+import stat
 import tempfile
 import zipfile
 
@@ -41,20 +42,34 @@ def copy_checked(source, target, control):
 
 def snapshot_files(root, database):
     yield database, "studio.db"
-    for folder in FOLDERS:
-        base = root / folder
-        if base.is_symlink():
+    # glob silently skips unreadable subdirectories. Only optional top-level
+    # entries may be absent. Propagate scan/stat errors before publishing a ZIP.
+    pending = []
+    for name in (*FOLDERS, "settings.json"):
+        path = root / name
+        try:
+            mode = path.lstat().st_mode
+        except FileNotFoundError:
             continue
-        for path in base.rglob("*"):
-            if (
-                path.is_file()
-                and not path.is_symlink()
-                and root in path.resolve().parents
-            ):
-                yield path, path.relative_to(root).as_posix()
-    settings = root / "settings.json"
-    if settings.is_file() and not settings.is_symlink():
-        yield settings, settings.name
+        if stat.S_ISLNK(mode) or path.is_junction():
+            continue
+        if name == "settings.json":
+            if stat.S_ISREG(mode):
+                yield path, name
+        elif stat.S_ISDIR(mode):
+            pending.append(path)
+        else:
+            raise NotADirectoryError(str(path))
+
+    while pending:
+        with os.scandir(pending.pop()) as entries:
+            for entry in entries:
+                path = Path(entry.path)
+                mode = entry.stat(follow_symlinks=False).st_mode
+                if stat.S_ISDIR(mode) and not entry.is_junction():
+                    pending.append(path)
+                elif stat.S_ISREG(mode) and root in path.resolve(strict=True).parents:
+                    yield path, path.relative_to(root).as_posix()
 
 
 def backup_workspace(root, destination, control=lambda: None):

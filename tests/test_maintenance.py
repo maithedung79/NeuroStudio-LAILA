@@ -38,6 +38,30 @@ def test_only_stopped_existing_workspaces_and_new_archives(tmp_path):
     assert not (root / "snapshot.zip").exists()
 
 
+def test_unreadable_subdirectory_aborts_snapshot(tmp_path, monkeypatch):
+    root, archive = tmp_path / "live", tmp_path / "snapshot.zip"
+    Store(root)
+    folder = root / "datasets" / "trial"
+    folder.mkdir(parents=True)
+    sample = folder / "sample.csv"
+    sample.write_bytes(b"a,b")
+    scan = os.scandir
+
+    def denied(path):
+        if not isinstance(path, int) and Path(path) == folder:
+            raise PermissionError("unreadable dataset")
+        return scan(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "scandir", denied)
+        with pytest.raises(PermissionError, match="unreadable dataset"):
+            snapshot(root, archive)
+    assert list(tmp_path.iterdir()) == [root]
+    snapshot(root, archive)
+    with zipfile.ZipFile(archive) as saved:
+        assert saved.read("datasets/trial/sample.csv") == sample.read_bytes()
+
+
 def test_cancelled_snapshot_has_no_partial_output(tmp_path):
     root, archive = tmp_path / "live", tmp_path / "snapshot.zip"
     Store(root)

@@ -1,5 +1,9 @@
 # Kết quả kiểm thử web · 15/12/2026
 
+## Sao lưu ngoại tuyến sau `17495e1` · #46
+
+Trên Linux, tạo CSV giả trong `datasets/trial`, đặt quyền thư mục 000. Bản cũ xuất ZIP chỉ có DB và manifest. Sau sửa, lệnh thất bại và không để lại ZIP. Trả quyền 700 và thử lại, đọc được đúng byte CSV. Bài mô phỏng lỗi trên mọi nền tảng thất bại trước sửa và đạt sau sửa. `pytest -q tests/test_maintenance.py tests/test_storage_and_backup.py` đạt 10/10. Ruff src/tests và uv lock đạt.
+
 ## Mốc mã nguồn `e11db86`
 
 - Linux với Docker và broker thử nghiệm riêng đạt **186/186** trong 173,40 giây. Lệnh dùng `NEUROSTUDIO_TEST_WORKER_IMAGE=neurostudio-worker:cpu NEUROSTUDIO_TEST_BROKER=/run/laila-test/worker.sock uv run --no-sync pytest -q -ra --durations=10`. Thay đường dẫn socket theo fixture. Bài mất broker, hủy và khôi phục sau khi dừng đột ngột đã qua.

@@ -4,6 +4,10 @@
 
 **Tiếp tục ở nhánh [`feat/38-codex-account-workspace`](https://github.com/maithedung79/NeuroStudio-LAILA/tree/feat/38-codex-account-workspace).** Nhánh tích hợp dựa trên `d3691a6` của [PR #40](https://github.com/maithedung79/NeuroStudio-LAILA/pull/40), có cùng lịch sử với `main` tại `a4f4b05`. Mã của PR #40 đã có trong lịch sử nhánh. Không cần chép lại hoặc sửa nhánh của người khác.
 
+## Sao lưu ngoại tuyến sau `17495e1` · #46
+
+Đã sửa lỗi ZIP báo thành công dù không đọc được thư mục con. Khi lệnh báo lỗi quyền, kiểm tra quyền đọc và đi xuyên thư mục của UID sao lưu, sau đó chạy lại khi kho đã dừng. Với ZIP cũ, đối chiếu danh sách tệp với nguồn trước khi dùng để phục hồi. SHA-256 chỉ xác nhận nội dung đã đóng gói.
+
 ## Đọc trước khi tiếp tục
 
 - **Chỉ một nhánh cho công việc của Codex**. Chủ dự án chọn giữ `feat/38-codex-account-workspace` cùng [PR #42](https://github.com/maithedung79/NeuroStudio-LAILA/pull/42). Bản sao `token` trùng hoàn toàn tại `31ef263` đã được bỏ theo yêu cầu. Không tạo lại. Mọi ghi chú, prompt và commit mới đều nằm cùng mã nguồn.
