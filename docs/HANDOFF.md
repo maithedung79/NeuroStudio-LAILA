@@ -2,15 +2,11 @@
 
 **[Prompt sao chép cho agent tiếp theo](NEXT_AGENT_PROMPT.md)** · [Hướng dẫn từng bước](HUONG_DAN_TIEP_QUAN.md) · [Bảng đối chiếu issue](TEAM_ISSUES.md) · [Kiểm thử](WEB_TEST_REPORT.md). Luôn lấy đầu nhánh hiện tại. Phần “Ghi chú bàn giao trước đây” bên dưới chỉ là lịch sử.
 
-**Bản cá nhân [feat/local-studio](https://github.com/maithedung79/NeuroStudio-LAILA/tree/feat/local-studio)** xuất phát từ `706cfdd` sau khi [PR #42](https://github.com/maithedung79/NeuroStudio-LAILA/pull/42) đã gộp vào main. Chỉ dùng loopback. Xem [cách cài](LOCAL.md). Các mốc về nhánh tài khoản bên dưới là lịch sử.
+## Bản cá nhân sau PR #47
 
-## Kế hoạch sau PR #47
+[PR #47](https://github.com/maithedung79/NeuroStudio-LAILA/pull/47) đã gộp vào main ở `7d0bfe2`. [PR #48](https://github.com/maithedung79/NeuroStudio-LAILA/pull/48) trên nhánh `feat/local-beta-checks` bổ sung tải JSON khi hết chỗ lưu và kiểm tra cả ba mục của kế hoạch trước trên Windows và Ubuntu. Xem [báo cáo](WEB_TEST_REPORT.md) và [cách cài](LOCAL.md). Chỉ chạy bản cá nhân trên loopback.
 
-Mốc `c5604d1` sửa lỗi mất bản nháp khi nhân bản từ bước Xuất. Xem [cách kiểm tra lại](WEB_TEST_REPORT.md#nhân-bản-sau-khi-lưu-thất-bại). Trước khi làm tiếp, kiểm tra trạng thái [PR #47](https://github.com/maithedung79/NeuroStudio-LAILA/pull/47) và CI của commit mới nhất.
-
-1. **Bảo vệ bản nháp.** Đưa `tests/browser/local_journey.py` vào CI Ubuntu với Chromium và wheel vừa tạo. Thử thêm khi tab khác lưu trong lúc hộp thoại khôi phục đang mở và khi trình duyệt hết chỗ. Cho tải JSON trực tiếp từ cảnh báo xung đột trên màn hình 320 px.
-2. **Kiểm tra gói ngoại tuyến.** Tạo ZIP riêng cho Windows x64 và Linux x86-64. Chạy `tests/ops/local_launch.py --bundle` với thư mục giải nén có dấu và khoảng trắng, xác nhận huấn luyện Iris và mở lại kết quả khi không có mạng.
-3. **Nghiệm thu với CSV.** Dùng CSV mẫu, huấn luyện hai cấu hình, so sánh trên cùng tập validation và xuất Python. Khôi phục ZIP sao lưu sang kho mới, đối chiếu hai kết quả và chạy lại CSV mà không sửa kho gốc.
+Trước khi gộp, kiểm tra CI của đúng commit cuối và các phê duyệt bắt buộc. Sau khi gộp, kiểm tra lại workflow trên main. Chưa phát hành ZIP công khai.
 
 ## Cài đặt Windows và khôi phục bản nháp
 

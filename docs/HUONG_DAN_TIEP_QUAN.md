@@ -2,8 +2,8 @@
 
 ## Bắt đầu trong một phút
 
-1. Mở [nhánh Codex](https://github.com/maithedung79/NeuroStudio-LAILA/tree/feat/local-studio). Sao chép khối trong [NEXT_AGENT_PROMPT.md](NEXT_AGENT_PROMPT.md) vào phiên mới có kết nối GitHub.
-2. Đọc [tiến độ gần nhất](HANDOFF.md) và [bảng đối chiếu công việc nhóm](TEAM_ISSUES.md). PR #42 đã gộp. Xem PR của feat/local-studio, so sánh với main trước khi sửa.
+1. Mở [nhánh Codex](https://github.com/maithedung79/NeuroStudio-LAILA/tree/feat/local-beta-checks). Sao chép khối trong [NEXT_AGENT_PROMPT.md](NEXT_AGENT_PROMPT.md) vào phiên mới có kết nối GitHub.
+2. Đọc [tiến độ gần nhất](HANDOFF.md) và [bảng đối chiếu công việc nhóm](TEAM_ISSUES.md). PR #47 đã gộp. Kiểm tra PR #48 trước khi dùng các lệnh bên dưới. Nếu đã gộp, chuyển sang đọc main và xác nhận nhánh mới trước khi sửa.
 3. Xem [kiểm thử](WEB_TEST_REPORT.md) để phân biệt phần đã chạy thực tế với phần cần máy chủ đích. Nếu phiên trước dừng giữa chừng, kiểm tra CI của SHA mới nhất trước khi tiếp tục.
 
 ## Lấy mã nguồn
@@ -11,7 +11,7 @@
 Lần đầu trong thư mục mới, dùng Git đã kết nối với đúng tài khoản có quyền đọc kho.
 
 ```bash
-git clone --branch feat/local-studio https://github.com/maithedung79/NeuroStudio-LAILA.git
+git clone --branch feat/local-beta-checks https://github.com/maithedung79/NeuroStudio-LAILA.git
 cd NeuroStudio-LAILA
 ```
 
@@ -22,11 +22,11 @@ git status -sb
 git worktree list
 git fetch origin
 git log -6 --oneline --decorate
-git rev-list --left-right --count HEAD...origin/feat/local-studio
-git log --oneline origin/main..origin/feat/local-studio
+git rev-list --left-right --count HEAD...origin/feat/local-beta-checks
+git log --oneline origin/main..origin/feat/local-beta-checks
 ```
 
-Hai số của `rev-list` là số commit chỉ có ở bên trái và chỉ có ở bên phải. Khi thư mục sạch, đang ở nhánh tích hợp và chỉ thiếu commit mới, dùng `git merge --ff-only origin/feat/local-studio`. Khi hai phía đều có commit riêng, đọc diff, bảo toàn các thay đổi từng bên và kiểm tra lại sau khi tích hợp. Không dùng reset để bỏ công việc đang có. Nếu PR bản cá nhân đã được gộp, đối chiếu lịch sử trên main và PR mới trước khi chọn nhánh tiếp theo.
+Hai số của `rev-list` là số commit chỉ có ở bên trái và chỉ có ở bên phải. Khi thư mục sạch, đang ở nhánh tích hợp và chỉ thiếu commit mới, dùng `git merge --ff-only origin/feat/local-beta-checks`. Khi hai phía đều có commit riêng, đọc diff, bảo toàn các thay đổi từng bên và kiểm tra lại sau khi tích hợp. Không dùng reset để bỏ công việc đang có. Nếu PR bản cá nhân đã được gộp, đối chiếu lịch sử trên main và PR mới trước khi chọn nhánh tiếp theo.
 
 ## Mở website trên máy cá nhân
 
@@ -79,12 +79,12 @@ Bộ thử mặc định có thể bỏ qua bài cần Docker. Xem [lệnh đầ
 3. Mã và tài liệu bàn giao được lưu cùng trên nhánh Codex của bản cá nhân. Chuỗi lệnh dưới chỉ đẩy khi đang ở đúng nhánh và đã có lịch sử mới nhất từ xa.
 
 ```bash
-test "$(git branch --show-current)" = "feat/local-studio" &&
+test "$(git branch --show-current)" = "feat/local-beta-checks" &&
 git fetch origin &&
-git merge-base --is-ancestor origin/feat/local-studio HEAD &&
-git push origin HEAD:refs/heads/feat/local-studio
+git merge-base --is-ancestor origin/feat/local-beta-checks HEAD &&
+git push origin HEAD:refs/heads/feat/local-beta-checks
 git rev-parse HEAD
-git ls-remote --heads origin feat/local-studio
+git ls-remote --heads origin feat/local-beta-checks
 git status -sb
 ```
 

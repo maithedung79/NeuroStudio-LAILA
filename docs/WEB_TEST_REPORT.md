@@ -1,5 +1,15 @@
 # Kết quả kiểm thử web · 15/12/2026
 
+## PR #48 · Kiểm thử bản cá nhân trên Windows và Ubuntu
+
+[Application checks](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49458851676) của [`b711d39`](https://github.com/maithedung79/NeuroStudio-LAILA/commit/b711d39) đạt trên cả `windows-latest` và `ubuntu-latest`. Bước Chromium trên Windows đã qua sau khi mã thử dùng UTF-8 cho dữ liệu trong môi trường cô lập.
+
+- **Bản nháp.** Kiểm tra mất phản hồi sau khi ghi và trường hợp tab khác lưu khi hộp thoại khôi phục đang mở. Khi hết chỗ lưu, người dùng vẫn tải được JSON từ cảnh báo ở chiều rộng 320 px mà không ghi đè phiên bản mới hơn.
+- **CSV.** Huấn luyện hai cấu hình trên dữ liệu giả, so sánh kết quả, chạy suy luận bằng mã Python đã xuất, kiểm tra SHA-256 của bản sao lưu và huấn luyện lại sau khi khôi phục vào kho mới.
+- **Cài đặt.** Chạy Chromium với wheel đã cài, kiểm tra ZIP tải từ giao diện và cấu hình của từng gói. Thử trình khởi động trong đường dẫn có dấu và khoảng trắng, huấn luyện Iris rồi mở lại với cache riêng và uv ở chế độ ngoại tuyến.
+
+Theo [báo cáo Linux của PR #48](https://github.com/maithedung79/NeuroStudio-LAILA/pull/48), 187 bài Python và 42 bài Node đạt, 3 bài cần Docker hoặc broker được bỏ qua. Chế độ ngoại tuyến của uv chưa chứng minh toàn bộ máy bị ngắt mạng. Lần chạy trên chỉ xác nhận `b711d39`. So sánh SHA của các lần chạy sau với đầu PR trước khi gộp.
+
 ## Nhân bản sau khi lưu thất bại
 
 Trên `f8be60a`, sau khi đổi tên và ngắt PUT, nút **Xuất dự án → Nhân bản dự án** gửi POST tạo bản sao từ tên cũ rồi xóa bản nháp. Bài thử hồi quy thất bại ở bước kiểm tra PUT phải đi trước POST.
