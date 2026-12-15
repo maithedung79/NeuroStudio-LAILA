@@ -10,6 +10,7 @@ import {t, getLanguage} from './i18n';
 import {WorkspaceNav, WorkspaceHeader, Environment} from './WorkspaceNav';
 import {AccountSettings} from './auth/AccountSettings';
 import {AccountMode} from './auth/AccountMode';
+import {DatasetLibrary} from './DatasetLibrary';
 import {ProjectLibrary, RenameProject, TrashProject, VersionHistory} from './projects/ProjectLibrary';
 import {LocalDraftRecovery, useLocalDraft} from './projects/LocalDraft';
 import type {SavedProject} from './projects/ProjectLibrary';
@@ -39,6 +40,7 @@ const clone=(x:Any)=>structuredClone(x);
 export default function Workspace(props: WorkspaceSession & Preferences){
  const {user,api,theme,setTheme,language}=props;
  const [historySource,setHistorySource]=useState<SavedProject|null>(null);
+ const [explorationStart,setExplorationStart]=useState<{id:string;target:string}>();
  const [conflict,setConflict]=useState(false);
  const [retry,setRetry]=useState(0);
  const [deleteTarget,setDeleteTarget]=useState<Any>(null),[trashed,setTrashed]=useState<Any[]>([]);
@@ -160,7 +162,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
     if(job.kind==='explain')setExplanation(detail.result);
     if(job.kind==='feature_maps')setFeatureMaps(detail.result);
     if(job.kind==='restore')setNotice(detail.result.directory+' · '+detail.result.message);
-    if(job.kind==='profile'&&detail.spec.dataset.id===draftRef.current?.data.dataset_id&&detail.spec.target===draftRef.current?.data.target){setProfile(detail.result);if(draftRef.current.task!=='regression'&&detail.result.classes>1&&draftRef.current.classes!==detail.result.classes)edit(p=>{p.classes=detail.result.classes})}
+    if(job.kind==='profile'&&!detail.spec.library&&detail.spec.dataset.id===draftRef.current?.data.dataset_id&&detail.spec.target===draftRef.current?.data.target){setProfile(detail.result);if(draftRef.current.task!=='regression'&&detail.result.classes>1&&draftRef.current.classes!==detail.result.classes)edit(p=>{p.classes=detail.result.classes})}
     if(importingData){
      const context=importContext.current.get(job.id);
      importContext.current.delete(job.id);
@@ -531,6 +533,18 @@ export default function Workspace(props: WorkspaceSession & Preferences){
      <Cpu size={18}/><span>{txt('Bạn có thể tạo dự án ngay. Cần cài thêm thư viện trước khi huấn luyện.','You can create projects now. Training needs an engine installed on the server.')}</span>
      <button className="secondary" onClick={()=>navigate('setup')}>{txt('Xem môi trường','View environment')}</button>
     </div>}
+    {!user&&<DatasetLibrary api={api} datasets={datasets} projects={projects} jobs={jobs} disabled={busy||dirty||saving||conflict}
+      explore={(id,target)=>{setExplorationStart({id,target});navigate('exploration')}}
+      create={(data,preview,target,task)=>act(async()=>{
+       const leaving=draftRef.current;
+       await api('/datasets/'+data.id+'/verify');
+       if(leaving!==draftRef.current||pageRef.current!=='home')return;
+       const config=buildImportedProject(false,task==='regression'?'regression':'classification',data,preview,target);
+       config.name=Array.from(String(data.name)).slice(0,120).join('');
+       const saved=await api('/projects',config);
+       if(leaving!==draftRef.current||pageRef.current!=='home'){setProjects(prev=>[saved,...prev]);return}
+       addAndOpen(saved);setProfile(preview)
+      })}/>}
     <ProjectLibrary projects={projects} trash={trashed} busy={busy} select={select}
       remove={confirmDelete} restore={restoreProject} duplicate={duplicate} history={showHistory}
       importProject={()=>projectImport.current?.click()} />
@@ -543,7 +557,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
     <p className="subtitle">{txt('Chọn mẫu Iris, Diabetes hoặc nhập CSV để huấn luyện bằng CPU.','Choose Iris, Diabetes or a CSV file to train on CPU.')}</p>
     <button className="primary" onClick={()=>navigate('home')}>{txt('Về dự án của tôi','My projects')}</button>
    </section>}
-   {!tabularOnly&&page==='exploration'&&<ExplorationStudio api={api} datasets={datasets} jobs={jobs} onError={alertError} onSetup={()=>setPage('setup')}/>}
+   {!tabularOnly&&page==='exploration'&&<ExplorationStudio initial={explorationStart} api={api} datasets={datasets} jobs={jobs} onError={alertError} onSetup={()=>setPage('setup')}/>}
    {!tabularOnly&&page==='tasks'&&<TaskStudio key={taskPreset} initialTask={taskPreset} api={api} jobs={jobs} onError={alertError} onSetup={()=>setPage('setup')}/>}
    {page==='studio'&&draft&&<>
     <div className="project-bar"><ProjectSwitcher projects={projects} value={record.id} onChange={select} disabled={busy||saving}/><button className="icon-btn" aria-label={t("Đổi tên dự án")} disabled={busy} onClick={()=>setRenaming(true)}><Settings2 size={14}/></button><button className="icon-btn" aria-label={txt('Lịch sử phiên bản','Version history')} title={txt('Lịch sử phiên bản','Version history')} disabled={busy} onClick={()=>showHistory(record)}><History size={17}/></button><button className="icon-btn danger" aria-label={t("Xóa dự án hiện tại")} disabled={busy} onClick={()=>confirmDelete(record)}><Trash2 size={15}/></button><span className="saved" role="status">{conflict?<><AlertCircle size={13}/>{txt('Xung đột','Conflict')}</>:saveFailed?<><AlertCircle size={13}/>{txt('Lỗi lưu','Save error')}</>:saving?<><LoaderCircle size={13} className="spin"/>{t("Đang lưu")}</>:dirty?<><Save size={13}/>{t("Chưa lưu")}</>:<><Check size={13}/>{t("Đã lưu")}</>}</span><div className="grow"/><button className={'mode '+(!advanced?'active':'')} onClick={()=>setAdvanced(false)}>{txt('Cơ bản','Guided')}</button><button className={'mode '+(advanced?'active':'')} onClick={()=>setAdvanced(true)}>{txt('Nâng cao','Advanced')}</button><button className={'learning-toggle '+(learning?'on':'')} aria-label={txt('Gợi ý học tập','Learning hints')} title={txt('Gợi ý học tập','Learning hints')} onClick={()=>setLearning(!learning)}><BookOpen size={15}/>{txt('Gợi ý','Hints')}</button></div>

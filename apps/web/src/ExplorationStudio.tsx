@@ -42,16 +42,17 @@ type Props = {
   datasets: any[];
   jobs: any[];
   onError: (e: any) => void;
+  initial?: {id:string;target:string};
   onSetup?: () => void;
 };
 
-export function ExplorationStudio({ api, datasets, jobs, onError, onSetup }: Props) {
+export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initial }: Props) {
   const en = getLanguage() === 'en';
   const txt = (vi: string, english: string) => (en ? english : vi);
 
   const [config, setConfig] = useState<any>({
-    dataset_id: 'iris',
-    target: 'target',
+    dataset_id: initial?.id ?? 'iris',
+    target: initial?.target ?? 'target',
     features: [] as string[],
     method: 'kmeans',
     projection: 'pca',
@@ -94,7 +95,7 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup }: Pro
       (j) =>
         (j.kind === 'import' || j.kind === 'profile') &&
         j.state === 'COMPLETED' &&
-        (j.dataset_id === id || !j.dataset_id),
+        j.dataset_id === id,
     );
     if (!match) {
       setColumns([]);

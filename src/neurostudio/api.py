@@ -464,9 +464,20 @@ def create_app(
     @workspace.get('/api/v1/datasets')
     def datasets(store: CurrentWorkspace):
         return [store.dataset('iris'), store.dataset('diabetes')] + store.datasets()
+    @workspace.get('/api/v1/datasets/{id}/verify')
+    def verify_dataset(store: CurrentWorkspace, id: str):
+        desc = store.dataset(id)
+        if desc['kind'] == 'csv':
+            path = Path(desc['path'])
+            if not path.is_file() or file_hash(path) != desc.get('hash'):
+                raise ValueError('DATASET_CHANGED: Kiểm tra tệp hoặc nhập lại dữ liệu.')
+        elif desc['kind'] not in ('iris', 'diabetes'):
+            raise ValueError('TABULAR_DATASET_REQUIRED')
+        return {'id': id, 'hash': desc['hash']}
+
     @workspace.post('/api/v1/datasets/{id}/profile')
     async def dataset_profile(store: CurrentWorkspace, id:str,request:Request):
-        body=await request.json();return enqueue(store, 'profile',dict(dataset=store.dataset(id),target=body.get('target','target')))
+        body=await request.json();return enqueue(store, 'profile',dict(dataset=store.dataset(id),target=body.get('target','target'),library=body.get('library') is True))
     @workspace.post('/api/v1/datasets/import-splits')
     async def import_splits(store: CurrentWorkspace, request:Request):
         async with request.form(max_files=3,max_fields=8) as form:
@@ -606,6 +617,8 @@ def create_app(
         for job in store.jobs():
             summary = {key: value for key, value in job.items() if key != "spec"}
             spec = job.get("spec") or {}
+            if job["kind"] in ("profile", "import"):
+                summary["dataset_id"] = (spec.get("dataset") or {}).get("id") or (spec.get("split_import") or {}).get("dataset_id")
             if job["kind"] == "task_train":
                 summary["name"] = spec["config"]["name"]
             elif job["kind"] == "offline_bundle":

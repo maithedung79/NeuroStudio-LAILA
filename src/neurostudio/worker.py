@@ -111,7 +111,11 @@ def main(directory=None, *, on_event=None):
                 inventory={str(p.relative_to(desc['path'])):file_hash(p) for p in Path(desc['path']).glob('*/*') if p.is_file()}
                 inventory_path=Path(desc['path']).parent/'inventory.json';atomic_json(inventory_path,inventory)
                 desc['inventory_path']=str(inventory_path);desc['inventory_hash']=file_hash(inventory_path)
-            result=profile(desc,task.get('target','target'));atomic_json(out/'result.json',dict(dataset=desc,profile=result))
+            result=profile(desc,task.get('target','target'))
+            if desc['kind']=='csv':
+                desc['rows']=result['rows']
+                if task.get('target'):desc['target']=task['target']
+            atomic_json(out/'result.json',dict(dataset=desc,profile=result))
         elif kind=='download':
             from torchvision.datasets import CIFAR10
             emit('log',dict(message='Tải CIFAR-10 (~170 MB) từ nguồn torchvision; có thể mất vài phút.'))
