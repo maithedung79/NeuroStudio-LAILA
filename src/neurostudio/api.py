@@ -231,9 +231,10 @@ def create_app(
         if torch_version is None and str(executable)==sys.executable:
             try:torch_version=metadata.version('torch')
             except metadata.PackageNotFoundError:pass
-        engine_nlp = installed('transformers') and installed('peft')
+        engine_nlp = installed('transformers')
+        engine_peft = installed('peft')
         profile = read_json(store.root/'engine.json',{}).get('profile')
-        return dict(version=__version__,progress=progress,torch_version=torch_version,engine_profile=profile,engine_ready=engine_ready,engine_torch=engine_torch,engine_nlp=engine_nlp,data_directory=None if accounts else str(store.root),engine_python=None if accounts else supervisor.engine_python,
+        return dict(version=__version__,progress=progress,torch_version=torch_version,engine_profile=profile,engine_ready=engine_ready,engine_torch=engine_torch,engine_nlp=engine_nlp,engine_peft=engine_peft,data_directory=None if accounts else str(store.root),engine_python=None if accounts else supervisor.engine_python,
                     worker_mode="process",worker_service=False,queue=store.queue_usage(),active_job=active,disk_free_gb=round(shutil.disk_usage(store.root).free/1024**3,2),setup={'state':'IDLE'} if accounts else read_json(store.root/'setup.json',{'state':'IDLE'}))
     @maintenance.post('/api/v1/system/offline-bundle')
     def offline_bundle(store: CurrentWorkspace, body:dict):
@@ -306,7 +307,7 @@ def create_app(
         from .task_datasets import catalog,benchmark_root
         capabilities=system_status(store)
         images = [d for d in store.datasets() if d.get('kind')=='images']
-        return dict(models=TASK_MODELS,datasets=catalog(store),images=images,benchmark_directory=None if accounts else str(benchmark_root(store.root)),capabilities={key:capabilities[key] for key in ['engine_torch','engine_nlp']},benchmarks=[] if accounts else [dict(id='penn-fudan',name='Penn-Fudan · ảnh + mask + bbox',size_mb=51,tasks=['segmentation','detection'],terms='Dữ liệu nghiên cứu; giữ attribution gốc.'),dict(id='spoken-digits',name='Spoken Digits · WAV',size_mb=16,tasks=['audio_classification'],terms='CC-BY-SA-4.0'),dict(id='ag-news',name='AG News · văn bản',size_mb=30,tasks=['text_classification'],terms='Nguồn gốc giới hạn nghiên cứu / phi thương mại; xem README đi kèm.')])
+        return dict(models=TASK_MODELS,datasets=catalog(store),images=images,benchmark_directory=None if accounts else str(benchmark_root(store.root)),capabilities={key:capabilities.get(key,False) for key in ['engine_torch','engine_nlp','engine_peft']},benchmarks=[] if accounts else [dict(id='penn-fudan',name='Penn-Fudan · ảnh + mask + bbox',size_mb=51,tasks=['segmentation','detection'],terms='Dữ liệu nghiên cứu; giữ attribution gốc.'),dict(id='spoken-digits',name='Spoken Digits · WAV',size_mb=16,tasks=['audio_classification'],terms='CC-BY-SA-4.0'),dict(id='ag-news',name='AG News · văn bản',size_mb=30,tasks=['text_classification'],terms='Nguồn gốc giới hạn nghiên cứu / phi thương mại; xem README đi kèm.')])
     @maintenance.post('/api/v1/tasks/benchmarks/{name}/download')
     def benchmark_download(store: CurrentWorkspace, name:str):
         from .task_datasets import benchmark_root
@@ -372,7 +373,8 @@ def create_app(
         if not dataset:store.dataset(config['dataset_id'])
         capabilities=system_status(store)
         if not capabilities['engine_torch']:raise ValueError('PYTORCH_REQUIRED: Mở Máy & cài đặt để cài PyTorch tự động.')
-        if config['model'] in ['bert_tiny','bert_tiny_lora','bert_base','distilbert','deberta','hf_classifier','gpt2','distilgpt2','hf_causal'] and not capabilities['engine_nlp']:raise ValueError('NLP_REQUIRED: Mở Máy & cài đặt và chọn Cài môi trường NLP + GPU / CPU.')
+        if config['model'] in ['bert_tiny','bert_tiny_lora','bert_base','distilbert','deberta','hf_classifier','gpt2','distilgpt2','hf_causal'] and not capabilities['engine_nlp']:raise ValueError('NLP_REQUIRED: Mở Máy & cài đặt và chọn Cài môi trường NLP + GPU / CPU (hoặc dùng BiGRU / Transformer / Causal GRU offline).')
+        if config['model']=='bert_tiny_lora' and not capabilities.get('engine_peft'):raise ValueError('PEFT_REQUIRED: Mô hình LoRA cần thêm gói peft (Cài môi trường NLP + GPU / CPU trong Máy & cài đặt).')
         if not dataset:raise ValueError('DATASET_MISSING: Chọn dataset trước khi train.')
         if dataset['task']!=config['task']:raise ValueError('DATASET_TASK: Dataset và bài toán không tương thích.')
         if shutil.disk_usage(store.root).free<1024**3:raise ValueError('DISK_FULL: Cần ít nhất 1 GB trống.')
@@ -387,6 +389,7 @@ def create_app(
         if not dataset:store.dataset(first.dataset_id)
         if not capabilities['engine_torch']:raise ValueError('PYTORCH_REQUIRED')
         if any(c.model in ['bert_tiny','bert_tiny_lora','bert_base','distilbert','deberta','hf_classifier','gpt2','distilgpt2','hf_causal'] for c in study.candidates) and not capabilities['engine_nlp']:raise ValueError('NLP_REQUIRED')
+        if any(c.model=='bert_tiny_lora' for c in study.candidates) and not capabilities.get('engine_peft'):raise ValueError('PEFT_REQUIRED: LoRA cần gói peft.')
         if not dataset or dataset['task']!=first.task:raise ValueError('DATASET_TASK: Chọn dữ liệu phù hợp.')
         return enqueue(store, 'task_study',dict(candidates=[c.model_dump() for c in study.candidates],dataset=dataset,timeout_seconds=min(86400,sum(c.timeout_seconds for c in study.candidates))))
     @workspace.post('/api/v1/tasks/{id}/evaluate')
@@ -398,16 +401,18 @@ def create_app(
     def task_predict(store: CurrentWorkspace, id:str,body:dict):
         job=store.job(id)
         if job['kind']!='task_train' or job['state']!='COMPLETED':raise Conflict('Chọn lần train đã hoàn tất.')
-        text=body.get('text')
-        if job['spec']['config']['task'] not in ['text_classification','text_generation','time_series'] or not isinstance(text,str) or not text.strip() or len(text)>100000:raise ValueError('PREDICT_TEXT: Cần văn bản hợp lệ cho model văn bản.')
+        text=body.get('text');task_kind=job['spec']['config']['task']
+        if task_kind not in ['text_classification','text_generation','time_series'] or not isinstance(text,str) or not text.strip() or len(text)>100000:
+            raise ValueError('SERIES_INPUT: Nhập mảng JSON gồm các giá trị số bằng độ dài cửa sổ.' if task_kind=='time_series' else 'PREDICT_TEXT: Cần văn bản hợp lệ cho model văn bản.')
         return enqueue(store, 'task_predict',dict(run_directory=str(supervisor.directory(id)),sample=text),parent=id)
     @workspace.post('/api/v1/tasks/{id}/predict-file')
     async def task_predict_file(store: CurrentWorkspace, id:str,file:UploadFile=File(...)):
         job=store.job(id)
         if job['kind']!='task_train' or job['state']!='COMPLETED':raise Conflict('Chọn lần train đã hoàn tất.')
-        if job['spec']['config']['task'] in ['text_classification','text_generation']:raise ValueError('PREDICT_TEXT: Dùng ô văn bản để dự đoán.')
-        ext=Path(file.filename or '').suffix.lower();audio=job['spec']['config']['task']=='audio_classification'
-        if ext not in ({'.wav'} if audio else {'.png','.jpg','.jpeg'}):raise ValueError('PREDICT_FILE: Cần WAV cho audio hoặc PNG/JPG cho ảnh.')
+        task_kind=job['spec']['config']['task']
+        if task_kind in ['text_classification','text_generation','time_series']:raise ValueError('SERIES_INPUT: Nhập mảng JSON vào ô dự báo thay vì tải tệp.' if task_kind=='time_series' else 'PREDICT_TEXT: Dùng ô văn bản để dự đoán.')
+        ext=Path(file.filename or '').suffix.lower();audio=task_kind=='audio_classification'
+        if ext not in ({'.wav'} if audio else {'.png','.jpg','.jpeg','.bmp','.webp'}):raise ValueError('PREDICT_FILE: Cần WAV cho audio hoặc PNG/JPG/BMP/WEBP cho ảnh.')
         await check_upload(store, [file])
         folder=store.root/'uploads';folder.mkdir(exist_ok=True);path=folder/(uuid.uuid4().hex+ext);size=0
         try:
@@ -520,7 +525,7 @@ def create_app(
     def explain(store: CurrentWorkspace):return enqueue(store, 'explain',{})
     @workspace.post('/api/v1/datasets/cifar10/download')
     def download_cifar(store: CurrentWorkspace):
-        if read_json(store.root/'engine.json',{}).get('profile')=='tabular':raise ValueError('PYTORCH_REQUIRED: Cài PyTorch trước khi tải CIFAR-10.')
+        if not system_status(store)['engine_torch']:raise ValueError('PYTORCH_REQUIRED: Cài PyTorch trước khi tải CIFAR-10.')
         return enqueue(store, 'download',dict(dataset=dict(id='cifar10',kind='cifar10',name='CIFAR-10',hash='cifar10-official-torchvision-md5',path=str(store.root/'datasets'/(store.owner_id or '')/'cifar10'))))
     @workspace.get('/api/v1/datasets/{id}/image')
     def dataset_image(store: CurrentWorkspace, id:str,name:str):
@@ -535,16 +540,22 @@ def create_app(
         if read_json(store.root/'setup.json',{}).get('state')=='RUNNING':raise Conflict('Đang cài môi trường, vui lòng chờ.')
         saved=store.project(body['project_id'])
         if saved['revision']!=body['revision']:raise Conflict('Phiên bản project đã thay đổi. Lưu/tải lại trước khi train.')
-        project=Project.model_validate(saved['project']);resolved=resolve(project);desc=project_dataset(store, project)
-        if project.backend=='torch' and read_json(store.root/'engine.json',{}).get('profile')=='tabular':raise ValueError('PYTORCH_REQUIRED: Mở Máy & cài đặt để bổ sung PyTorch (Auto GPU/CPU).')
+        project=Project.model_validate(saved['project']);resolved=resolve(project)
+        if project.backend=='torch' and not system_status(store)['engine_torch']:raise ValueError('PYTORCH_REQUIRED: Mở Máy & cài đặt để bổ sung PyTorch (Auto GPU/CPU).')
+        desc=project_dataset(store, project)
         if shutil.disk_usage(store.root).free<250*1024**2:raise ValueError('DISK_FULL: Cần tối thiểu 250 MB trống để chạy.')
         spec=dict(project=resolved,dataset=desc,project_revision=saved['revision'])
         parent=body.get('resume_from')
         if parent:
+            if project.backend!='torch':raise ValueError('RESUME_UNSUPPORTED: Mô hình scikit-learn huấn luyện một bước và không hỗ trợ tiếp tục từ checkpoint.')
             previous=store.job(parent)
             if previous['kind']!='train' or previous['project_id']!=saved['id']:
                 raise Conflict('Lượt chạy không thuộc dự án này.')
             if previous['state'] not in {'FAILED','INTERRUPTED','CANCELLED','COMPLETED'}:raise Conflict('Run trước chưa dừng.')
+            prev_cfg=read_json(supervisor.directory(parent)/'config.json',{}) or {}
+            prev_epochs=prev_cfg.get('training',{}).get('epochs')
+            if previous['state']=='COMPLETED' and isinstance(prev_epochs,int) and project.training.epochs<=prev_epochs:
+                raise ValueError(f'RESUME_COMPLETED: Lần chạy trước đã hoàn tất {prev_epochs} epoch. Hãy tăng số epochs lớn hơn {prev_epochs} hoặc tạo lần chạy mới.')
             checkpoint=supervisor.directory(parent)/'last.pt'
             if not checkpoint.is_file():raise ValueError('NO_CHECKPOINT: Chưa có checkpoint epoch để resume.')
             spec.update(resume=str(checkpoint),resume_hash=file_hash(checkpoint))

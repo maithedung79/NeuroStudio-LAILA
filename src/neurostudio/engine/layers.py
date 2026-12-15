@@ -79,7 +79,7 @@ register('Unsqueeze',None,'Shape','Insert a singleton non-batch dimension.',dict
 register('Squeeze',None,'Shape','Remove singleton non-batch dimensions; null removes all of them.',dict(dim=parameter(None,-8,8,types=['int','NoneType'])))
 register('Unflatten','Unflatten','Shape','Split one non-batch dimension into a shape; one -1 is allowed.',dict(dim=parameter(1,-8,8),unflattened_size=parameter([3,32,32],types=['list'])))
 for name in ['ReduceMean','ReduceSum','ReduceMax']:
-    register(name,None,'Shape','Reduce selected non-batch dimensions.',dict(dim=parameter(1,-8,8,types=['int','list']),keepdim=parameter(False)))
+    register(name,None,'Shape','Reduce selected non-batch dimensions.',dict(dim=parameter(1,-8,8,types=['int','list'],item_minimum=-8),keepdim=parameter(False)))
 for name in ['Upsample','Interpolate']:
     register(name,None,'Resampling','Resize spatial axes. Choose size OR scale_factor, not both.',dict(size=spatial(None,nullable=True),scale_factor=parameter(2.,.000001,4096,types=['float','int','list','NoneType'],item_minimum=.000001),mode=parameter('nearest',options=['nearest','linear','bilinear','bicubic','trilinear','area','nearest-exact']),align_corners=parameter(None,types=['bool','NoneType']),recompute_scale_factor=parameter(None,types=['bool','NoneType']),**({'antialias':parameter(False)} if name=='Interpolate' else {})))
 for name,key in [('PixelShuffle','upscale_factor'),('PixelUnshuffle','downscale_factor'),('ChannelShuffle','groups')]:register(name,name,'Resampling','Rearrange channels and spatial samples without interpolation.',{key:parameter(2,1,1024)})

@@ -229,6 +229,18 @@ def remap_snapshot(destination, old, target_root=None):
             atomic_json(task, remap(json.loads(task.read_text(encoding="utf-8"))))
 
 
+def _replace_retry(src: Path, dst: Path) -> None:
+    """Retry directory/file replace briefly on transient Windows locks."""
+    for attempt in range(20):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.05)
+
+
 def restore_workspace(archive, destination, expected_hash, control=lambda: None):
     archive, destination = Path(archive), Path(destination)
     if not archive.is_file():
@@ -251,7 +263,7 @@ def restore_workspace(archive, destination, expected_hash, control=lambda: None)
             # Publish assets/runs first and studio.db last so a crash cannot leave
             # destination with studio.db before its supporting directories exist.
             for entry in sorted(stage.iterdir(), key=lambda p: p.name == "studio.db"):
-                os.replace(entry, destination / entry.name)
+                _replace_retry(entry, destination / entry.name)
         return dict(
             directory=str(destination.resolve()),
             message="Đã khôi phục vào thư mục mới. Khởi động lại với --data-dir trỏ tới thư mục này (chế độ tài khoản cần đăng nhập lại).",

@@ -66,7 +66,9 @@ def compatible_execution(previous,current):
     node_defaults.update({'LogisticRegression':dict(solver='lbfgs',tol=1e-4,fit_intercept=True,class_weight='none'),'KNN':dict(algorithm='auto',leaf_size=30,p=2,weights='uniform'),'Imputer':dict(strategy='median'),'StandardScaler':dict(with_mean=True,with_std=True),'MinMaxScaler':dict(clip=False),'OneHotEncoder':dict(handle_unknown='ignore',min_frequency=1)})
     def normalize(spec):
         value=copy.deepcopy(spec);value.setdefault('task','classification')
-        value['training']={**training_defaults,**value['training']};value['training'].pop('gpu_memory_fraction',None)
+        value['training']={**training_defaults,**value['training']}
+        value['training'].pop('gpu_memory_fraction',None)
+        value['training'].pop('epochs',None)
         for graph in value['graphs']:
             for node in graph['nodes']:node['params']={**node_defaults.get(node['type'],{}),**node['params']}
         return execution_digest(value)
@@ -448,6 +450,8 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
         try:
             loss_fn(model(x0.to(device)),y0.to(device)).backward()
             if device.type=="cuda":torch.cuda.synchronize(device)
+        except MemoryError as e:
+            raise ValueError("MEMORY_BUDGET: Không đủ RAM cho cấu hình mạng và batch size hiện tại. Hãy giảm batch size, image size hoặc số kênh.") from e
         except torch.cuda.OutOfMemoryError:raise RuntimeError("CUDA_OOM: Giảm batch size hoặc chọn CPU.")
         except RuntimeError as e:
             device_failures=("no kernel image", "invalid device function", "cuda driver", "cudnn_status_not_supported", "cuda error: initialization error")
@@ -501,6 +505,8 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
             if scheduler:scheduler.load_state_dict(state["scheduler"])
             if amp and state["scaler"]:scaler.load_state_dict(state["scaler"])
             start_epoch=state["epoch"];best=state["best"];bad=state["bad"]
+            if start_epoch >= t["epochs"]:
+                raise ValueError(f"RESUME_COMPLETED: Checkpoint đã chạy đủ {start_epoch}/{t['epochs']} epoch. Tăng số epochs lớn hơn {start_epoch} hoặc bắt đầu lần chạy mới.")
             generator.set_state(state["loader_rng"].cpu());torch.set_rng_state(state["torch_rng"].cpu());np.random.set_state(state["numpy_rng"]);random.setstate(state["python_rng"])
             if device.type=="cuda" and state.get("cuda_rng"):torch.cuda.set_rng_state_all(state["cuda_rng"][:torch.cuda.device_count()])
         # workers=0 provides epoch-boundary replay; multi-worker seeds follow DataLoader generator.
@@ -509,27 +515,30 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
         train_loader=DataLoader(Subset(train_ds,splits["train"]),shuffle=True,generator=generator,drop_last=t.get('drop_last',False),**kwargs)
         val_loader=DataLoader(Subset(ds,splits["validation"]),shuffle=False,**kwargs)
         emit("status",dict(state="RUNNING"))
-        for epoch in range(start_epoch,t["epochs"]):
-            control();tick=time.monotonic()
-            tr=_epoch(model,train_loader,device,loss_fn,optimizer,scaler,amp,t["grad_clip"],control,config=t)
-            va=_epoch(model,val_loader,device,loss_fn,amp=amp,control=control,config=t)
-            lr=optimizer.param_groups[0]["lr"]
-            if scheduler:
-                if t['scheduler']=='ReduceLROnPlateau':scheduler.step(va['loss'])
-                else:scheduler.step()
-            score=primary_score(va,t,'classification');improved=score>best
-            if improved:best=score;bad=0
-            else:bad+=1
-            state=dict(backend_version=torch.__version__,model=model.state_dict(),optimizer=optimizer.state_dict(),scheduler=scheduler.state_dict() if scheduler else None,scaler=scaler.state_dict(),epoch=epoch+1,best=best,bad=bad,
-                torch_rng=torch.get_rng_state(),cuda_rng=torch.cuda.get_rng_state_all() if device.type=="cuda" else None,numpy_rng=np.random.get_state(),python_rng=random.getstate(),loader_rng=generator.get_state(),
-                spec_hash=digest(spec),execution_hash=execution_digest(spec),dataset_hash=descriptor.get("hash"),split_hash=digest(splits))
-            atomic_torch_save(out/"last.pt",state)
-            if improved:atomic_torch_save(out/"best.pt",state)
-            emit("metric",dict(epoch=epoch+1,train_loss=tr["loss"],train_accuracy=tr["accuracy"],val_loss=va["loss"],val_accuracy=va["accuracy"],train_metrics=tr,validation=va,primary_metric=t.get("primary_metric") or "accuracy",lr=lr,
-                elapsed=time.monotonic()-started,epoch_seconds=time.monotonic()-tick,samples_per_second=tr["samples"]/max(time.monotonic()-tick,0.001),
-                ram_mb=process_ram(),vram_mb=torch.cuda.max_memory_allocated(device)/1024**2 if device.type=="cuda" else None))
-            if stop_requested():raise Stopped("Đã lưu checkpoint tại cuối epoch.")
-            if bad>=t["patience"]:emit("log",dict(message="Early stopping based on the primary validation metric."));break
+        try:
+            for epoch in range(start_epoch,t["epochs"]):
+                control();tick=time.monotonic()
+                tr=_epoch(model,train_loader,device,loss_fn,optimizer,scaler,amp,t["grad_clip"],control,config=t)
+                va=_epoch(model,val_loader,device,loss_fn,amp=amp,control=control,config=t)
+                lr=optimizer.param_groups[0]["lr"]
+                if scheduler:
+                    if t['scheduler']=='ReduceLROnPlateau':scheduler.step(va['loss'])
+                    else:scheduler.step()
+                score=primary_score(va,t,'classification');improved=score>best
+                if improved:best=score;bad=0
+                else:bad+=1
+                state=dict(backend_version=torch.__version__,model=model.state_dict(),optimizer=optimizer.state_dict(),scheduler=scheduler.state_dict() if scheduler else None,scaler=scaler.state_dict(),epoch=epoch+1,best=best,bad=bad,
+                    torch_rng=torch.get_rng_state(),cuda_rng=torch.cuda.get_rng_state_all() if device.type=="cuda" else None,numpy_rng=np.random.get_state(),python_rng=random.getstate(),loader_rng=generator.get_state(),
+                    spec_hash=digest(spec),execution_hash=execution_digest(spec),dataset_hash=descriptor.get("hash"),split_hash=digest(splits))
+                atomic_torch_save(out/"last.pt",state)
+                if improved:atomic_torch_save(out/"best.pt",state)
+                emit("metric",dict(epoch=epoch+1,train_loss=tr["loss"],train_accuracy=tr["accuracy"],val_loss=va["loss"],val_accuracy=va["accuracy"],train_metrics=tr,validation=va,primary_metric=t.get("primary_metric") or "accuracy",lr=lr,
+                    elapsed=time.monotonic()-started,epoch_seconds=time.monotonic()-tick,samples_per_second=tr["samples"]/max(time.monotonic()-tick,0.001),
+                    ram_mb=process_ram(),vram_mb=torch.cuda.max_memory_allocated(device)/1024**2 if device.type=="cuda" else None))
+                if stop_requested():raise Stopped("Đã lưu checkpoint tại cuối epoch.")
+                if bad>=t["patience"]:emit("log",dict(message="Early stopping based on the primary validation metric."));break
+        except MemoryError as e:
+            raise ValueError("MEMORY_BUDGET: Không đủ RAM trong khi huấn luyện PyTorch CPU. Giảm batch size, image size hoặc dùng mạng nhỏ hơn.") from e
         if not (out/"best.pt").exists() and resume:
             # Preserve the best model of the parent attempt when no new epoch improved.
             import shutil

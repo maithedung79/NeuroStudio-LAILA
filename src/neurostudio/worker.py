@@ -177,6 +177,8 @@ def main(directory=None, *, on_event=None):
                     import torch
                     properties=torch.cuda.get_device_properties(d)
                     result.update(device_name=properties.name,vram_total_mb=round(properties.total_memory/1024**2),cuda_runtime=torch.version.cuda)
+            except ImportError:
+                result.update(device='cpu',reason='PyTorch chưa được cài trong môi trường này. Dữ liệu bảng (Iris, Diabetes, CSV) vẫn chạy bình thường bằng CPU; mở Máy & cài đặt để cài PyTorch.')
             except Exception as e:result.update(device='cpu',reason=str(e))
             atomic_json(out/'result.json',result)
         else:raise ValueError('UNKNOWN_TASK')

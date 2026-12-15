@@ -12,6 +12,7 @@ from pathlib import Path
 import random
 import re
 import time
+import unicodedata
 import wave
 
 
@@ -47,7 +48,7 @@ def load_dataset(path,task=None,control=lambda:None):
     if task and data['task']!=task:raise ValueError('DATASET_TASK: Dataset và bài toán không tương thích.')
     labels=data.get('labels',[])
     if not isinstance(labels,list) or not all(isinstance(label,str) and label.strip() for label in labels) or not (1 if data['task']=='time_series' else 2)<=len(labels)<=1000 or len(set(labels))!=len(labels):raise ValueError('DATASET_LABELS: Cần 2–1000 nhãn duy nhất.')
-    seen={};counts={};hashes={}
+    seen={};counts={};hashes={};series_window=None;audio_rates=set();audio_channels=set();audio_durations=[]
     for split in ['test','validation','train']:
         rows=data.get('splits',{}).get(split,[])
         if not rows or len(rows)>1000000:raise ValueError('DATASET_SPLIT: Cần train/validation/test riêng, tối đa 1 triệu mẫu mỗi tập.')
@@ -59,6 +60,8 @@ def load_dataset(path,task=None,control=lambda:None):
             if data['task']=='time_series':
                 values=row.get('values',[]);target=row.get('target')
                 if not isinstance(values,list) or not 2<=len(values)<=256 or any(type(v) not in [int,float] or not math.isfinite(v) for v in values) or type(target) not in [int,float] or not math.isfinite(target):raise ValueError('SERIES_VALUES: Need 2-256 finite input values and one finite target.')
+                if series_window is None:series_window=len(values)
+                elif len(values)!=series_window:raise ValueError(f'SERIES_WINDOW: Tất cả cửa sổ chuỗi thời gian phải cùng độ dài ({series_window}, gặp {len(values)}).')
                 identity=hashlib.sha256(json.dumps([values,target,row.get('source_start'),row.get('source_end')]).encode()).hexdigest()
             elif data['task'] in ['text_classification','text_generation']:
                 text=row.get('text')
@@ -67,25 +70,73 @@ def load_dataset(path,task=None,control=lambda:None):
                 identity=hashlib.sha256(' '.join(text.split()).lower().encode()).hexdigest()
             else:
                 key='audio' if data['task']=='audio_classification' else 'image'
+                if not isinstance(row.get(key),str) or not row[key].strip():raise ValueError(f'DATASET_PATH: Thiếu đường dẫn {key} trong manifest.')
                 file=child(root,row[key]);relative=str(file.relative_to(root.resolve()))
                 hashes.setdefault(relative,digest(file));identity=hashes[relative]
                 if file.stat().st_size>30*1024**2:raise ValueError('DATASET_FILE_SIZE: Mỗi file tối đa 30 MB.')
+                if data['task']=='audio_classification':
+                    try:
+                        with wave.open(str(file),'rb') as wf:
+                            if wf.getcomptype()!='NONE' or wf.getsampwidth()!=2 or wf.getnchannels() not in [1,2]:
+                                raise ValueError(f'AUDIO_FORMAT: Tệp {relative} cần WAV PCM 16-bit mono/stereo (dùng ffmpeg/soundfile chuyển về PCM s16).')
+                            rate=wf.getframerate();ch=wf.getnchannels();nframes=wf.getnframes();dur=nframes/max(rate,1)
+                            if not 4000<=rate<=96000 or not 0<dur<=30:
+                                raise ValueError(f'AUDIO_LENGTH: Tệp {relative} dài {dur:.2f}s (cần >0 và ≤30 giây, sample rate 4–96 kHz). Hãy cắt hoặc resample tệp WAV.')
+                            audio_rates.add(rate);audio_channels.add(ch);audio_durations.append(dur)
+                    except wave.Error as e:
+                        raise ValueError(f'AUDIO_FORMAT: Không đọc được tệp WAV {relative} ({e}). Cần WAV PCM 16-bit không nén.') from e
+                    except EOFError as e:
+                        raise ValueError(f'AUDIO_FORMAT: Tệp WAV {relative} bị rỗng hoặc thiếu header PCM.') from e
+                else:
+                    from PIL import Image,UnidentifiedImageError
+                    try:
+                        with Image.open(file) as im:
+                            width,height=im.size
+                            if width*height>50_000_000 or width<1 or height<1:raise ValueError(f'IMAGE_SIZE: Ảnh {relative} vượt giới hạn hoặc rỗng.')
+                            im.verify()
+                    except (UnidentifiedImageError,OSError,ValueError) as e:
+                        if isinstance(e,ValueError) and str(e).startswith('IMAGE_SIZE:'):raise
+                        raise ValueError(f'IMAGE_CORRUPT: Tệp ảnh không hợp lệ hoặc bị hỏng ({relative}).') from e
                 if data['task']=='segmentation':
-                    mask=child(root,row['mask']);hashes[str(mask.relative_to(root.resolve()))]=digest(mask)
+                    if not isinstance(row.get('mask'),str) or not row['mask'].strip():raise ValueError('DATASET_PATH: Thiếu đường dẫn mask trong manifest.')
+                    mask=child(root,row['mask']);mask_rel=str(mask.relative_to(root.resolve()))
+                    hashes[mask_rel]=digest(mask)
+                    try:
+                        with Image.open(mask) as mf:
+                            mf.verify()
+                        with Image.open(mask) as mf:
+                            mw,mh=mf.size;mmode=mf.mode;extrema=mf.getextrema()
+                    except (UnidentifiedImageError,OSError,ValueError,RuntimeError) as e:
+                        raise ValueError(f'MASK_CORRUPT: Tệp mask không hợp lệ ({mask_rel}).') from e
+                    if (mw,mh)!=(width,height):raise ValueError(f'MASK_SIZE: Mask {mask_rel} ({mw}x{mh}) phải khớp kích thước ảnh ({width}x{height}).')
+                    if len(labels)>2:
+                        if mmode not in {'L','P','1','I'} or (isinstance(extrema,tuple) and isinstance(extrema[0],tuple)) or (isinstance(extrema,tuple) and extrema[1]>=len(labels)):
+                            raise ValueError(f'MASK_CLASSES: Dataset có {len(labels)} lớp; mask {mask_rel} phải là grayscale indexed (0..{len(labels)-1}).')
                 if data['task']=='detection':
                     if not isinstance(row.get('boxes'),list):raise ValueError('DATASET_BOXES: Thiếu bbox xyxy.')
                     box_labels=row.get('box_labels',[label]*len(row['boxes']))
                     if not isinstance(box_labels,list) or len(box_labels)!=len(row['boxes']) or any(type(v) is not int or not 1<=v<len(labels) for v in box_labels):raise ValueError('DATASET_BOX_LABEL: Mỗi bbox cần một label hợp lệ ≥ 1.')
                     if row['boxes'] and label==0 and 'box_labels' not in row:raise ValueError('DATASET_BOX_LABEL: Đối tượng phải có label ≥ 1; 0 là background.')
                     for box in row['boxes']:
-                        if len(box)!=4 or any(not isinstance(v,(int,float)) or not math.isfinite(v) for v in box) or not (0<=box[0]<box[2] and 0<=box[1]<box[3]):raise ValueError('DATASET_BOX: bbox phải là x1,y1,x2,y2 hữu hạn, kích thước dương.')
+                        if not isinstance(box,(list,tuple)) or len(box)!=4 or any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) for v in box):
+                            raise ValueError('DATASET_BOX: bbox phải là [x1,y1,x2,y2] gồm 4 số hữu hạn.')
+                        if not (0<=box[0]<box[2] and 0<=box[1]<box[3]):
+                            raise ValueError('DATASET_BOX: bbox phải có x1 < x2, y1 < y2 và không âm.')
+                        if box[2]>width or box[3]>height:
+                            raise ValueError(f'BBOX_BOUNDS: Bbox {box} vượt ngoài kích thước ảnh ({width}x{height}).')
             if identity in seen and seen[identity]!=split:raise ValueError('DATASET_LEAKAGE: Mẫu giống nhau nằm trong nhiều tập.')
             seen[identity]=split
+        if split=='train' and data['task'] in ['image_classification','text_classification','audio_classification']:
+            train_classes={r['label'] for r in rows}
+            if len(train_classes)<2:
+                raise ValueError('DATASET_CLASSES: Tập train cần ít nhất 2 lớp khác nhau để huấn luyện phân loại.')
     data['root']=str(root.resolve());data['manifest_hash']=digest(path);data['file_hashes']=hashes;data['counts']=counts
+    if audio_durations:
+        data['audio_audit']=dict(sample_rates_hz=sorted(audio_rates),channels=sorted(audio_channels),min_duration_seconds=round(min(audio_durations),3),max_duration_seconds=round(max(audio_durations),3),used_seconds=1.0,resampled_hz=8000,mono_policy='average_channels_when_stereo')
     return data
 
 
-def tokens(text):return re.findall(r"\w+|[^\w\s]",text.lower(),flags=re.UNICODE)
+def tokens(text):return re.findall(r"\w+|[^\w\s]",unicodedata.normalize('NFC',text).lower(),flags=re.UNICODE)
 
 
 def vocabulary(rows,maximum):
@@ -94,19 +145,25 @@ def vocabulary(rows,maximum):
     return {'<pad>':0,'<unk>':1,'<bos>':2,'<eos>':3,**{word:i+4 for i,(word,_) in enumerate(count.most_common(maximum-4)) if word not in ['<pad>','<unk>','<bos>','<eos>']}}
 
 
-def waveform(path):
+def waveform(path,with_meta=False):
     import numpy as np
     import torch
-    with wave.open(str(path),'rb') as f:
-        if f.getcomptype()!='NONE' or f.getsampwidth()!=2 or f.getnchannels() not in [1,2]:raise ValueError('AUDIO_FORMAT: Cần WAV PCM 16-bit mono/stereo.')
-        rate=f.getframerate();channels=f.getnchannels()
-        if not 4000<=rate<=96000 or not 0<f.getnframes()/rate<=30:raise ValueError('AUDIO_LENGTH: WAV tối đa 30 giây; sample rate 4–96 kHz.')
-        raw=np.frombuffer(f.readframes(f.getnframes()),dtype='<i2').astype('float32')/32768
+    try:
+        with wave.open(str(path),'rb') as f:
+            if f.getcomptype()!='NONE' or f.getsampwidth()!=2 or f.getnchannels() not in [1,2]:raise ValueError('AUDIO_FORMAT: Cần WAV PCM 16-bit mono/stereo.')
+            rate=f.getframerate();channels=f.getnchannels();nframes=f.getnframes();duration=nframes/max(rate,1)
+            if not 4000<=rate<=96000 or not 0<duration<=30:raise ValueError('AUDIO_LENGTH: WAV tối đa 30 giây; sample rate 4–96 kHz.')
+            raw=np.frombuffer(f.readframes(nframes),dtype='<i2').astype('float32')/32768
+    except (wave.Error,EOFError) as e:
+        raise ValueError(f'AUDIO_FORMAT: Tệp WAV bị rỗng hoặc sai định dạng ({e}). Cần WAV PCM 16-bit mono/stereo.') from e
     signal=torch.from_numpy(raw.reshape(-1,channels).mean(1)).view(1,1,-1)
     signal=torch.nn.functional.interpolate(signal,size=max(1,round(signal.numel()*8000/rate)),mode='linear',align_corners=False).flatten()
     signal=signal[:8000];signal=torch.nn.functional.pad(signal,(0,max(0,8000-len(signal))))
     spec=torch.stft(signal,n_fft=256,hop_length=80,window=torch.hann_window(256),return_complex=True).abs().log1p()
-    return spec.unsqueeze(0)
+    tensor=spec.unsqueeze(0)
+    if with_meta:
+        return tensor,dict(sample_rate_hz=rate,channels=channels,duration_seconds=round(duration,3),used_seconds=round(min(duration,1.0),3),resampled_hz=8000,converted_to_mono=channels==2)
+    return tensor
 
 
 def get_item(row,data,config,vocab=None,tokenizer=None):
@@ -154,7 +211,12 @@ def get_item(row,data,config,vocab=None,tokenizer=None):
                     if array.ndim!=2 or int(array.max())>=len(data['labels']):raise ValueError('MASK_CLASSES: Mask indexed grayscale cần giá trị 0..classes-1, không phải RGB hoặc 255.')
                     y=torch.from_numpy(array.astype('int64'))
                 else:
-                    foreground=(array[:,:,:3]>0).any(2) if array.ndim==3 else array>0
+                    if mask.mode=='LA' or (array.ndim==3 and array.shape[2]==2):
+                        foreground=array[:,:,0]>0
+                    elif array.ndim==3:
+                        foreground=(array[:,:,:3]>0).any(2)
+                    else:
+                        foreground=array>0
                     y=torch.from_numpy(foreground.astype('float32')).unsqueeze(0)
             return x,y
         if task=='detection':
@@ -182,11 +244,15 @@ def make_model(config,classes,folder,vocab=None,initialize=False):
     elif name in ['conv_autoencoder','vae']:
         class Autoencoder(nn.Module):
             def __init__(self):
-                super().__init__();size=config['image_size'];self.size=size;self.variational=name=='vae';self.encoder=nn.Sequential(nn.Conv2d(3,16,3,stride=2,padding=1),nn.ReLU(),nn.Conv2d(16,32,3,stride=2,padding=1),nn.ReLU(),nn.AdaptiveAvgPool2d(4),nn.Flatten());self.mean=nn.Linear(512,config['latent_size']);self.log_variance=nn.Linear(512,config['latent_size']);self.decoder=nn.Sequential(nn.Linear(config['latent_size'],512),nn.ReLU(),nn.Unflatten(1,(32,4,4)),nn.ConvTranspose2d(32,16,4,stride=2,padding=1),nn.ReLU(),nn.ConvTranspose2d(16,3,4,stride=2,padding=1))
+                super().__init__();size=config['image_size'];self.size=size;self.variational=name=='vae';self.encoder=nn.Sequential(nn.Conv2d(3,16,3,stride=2,padding=1),nn.ReLU(),nn.Conv2d(16,32,3,stride=2,padding=1),nn.ReLU(),nn.AdaptiveAvgPool2d(4),nn.Flatten());self.mean=nn.Linear(512,config['latent_size']);self.log_variance=nn.Linear(512,config['latent_size']) if self.variational else None;self.decoder=nn.Sequential(nn.Linear(config['latent_size'],512),nn.ReLU(),nn.Unflatten(1,(32,4,4)),nn.ConvTranspose2d(32,16,4,stride=2,padding=1),nn.ReLU(),nn.ConvTranspose2d(16,3,4,stride=2,padding=1))
             def decode(self,z):return nn.functional.interpolate(self.decoder(z),size=(self.size,self.size),mode='bilinear',align_corners=False).sigmoid()
             def forward(self,x):
-                h=self.encoder(x);mean=self.mean(h);logvar=self.log_variance(h).clamp(-10,10)
-                z=mean+torch.randn_like(mean)*torch.exp(.5*logvar) if self.variational and self.training else mean
+                h=self.encoder(x);mean=self.mean(h)
+                if self.variational:
+                    logvar=self.log_variance(h).clamp(-10,10)
+                    z=mean+torch.randn_like(mean)*torch.exp(.5*logvar) if self.training else mean
+                else:
+                    logvar=torch.zeros_like(mean);z=mean
                 return self.decode(z),mean,logvar
         model=Autoencoder()
     elif name in ['causal_gru','seq2seq_gru']:
@@ -201,8 +267,13 @@ def make_model(config,classes,folder,vocab=None,initialize=False):
         model=LanguageModel()
     elif config['task']=='image_classification':
         from torchvision.models import get_model,get_model_weights
-        weights=get_model_weights(name).DEFAULT if initialize and config['pretrained'] and not config.get('pretrained_path') else None
-        model=get_model(name,weights=weights)
+        try:
+            weights=get_model_weights(name).DEFAULT if initialize and config['pretrained'] and not config.get('pretrained_path') else None
+            model=get_model(name,weights=weights)
+        except Exception as e:
+            if initialize and config['pretrained'] and not config.get('pretrained_path'):
+                raise RuntimeError(f'PRETRAINED_UNAVAILABLE: Không tải được trọng số pretrained cho {name} (cần mạng lần đầu hoặc chọn Tệp trọng số cục bộ). Chi tiết: {e}') from e
+            raise
         if initialize and config.get('pretrained_path'):
             path=Path(config['pretrained_path']).expanduser()
             if path.suffix=='.safetensors':
@@ -228,12 +299,6 @@ def make_model(config,classes,folder,vocab=None,initialize=False):
         elif hasattr(model,'head'):model.head=nn.Linear(model.head.in_features,classes)
         else:raise ValueError('MODEL_HEAD: Unsupported classification head.')
         if name=='vit_b_16' and config['image_size']!=224:raise ValueError('MODEL_IMAGE_SIZE: ViT-B/16 requires image size 224.')
-    elif name=='resnet18':
-        from torchvision.models import resnet18,ResNet18_Weights
-        model=resnet18(weights=ResNet18_Weights.DEFAULT if initialize and config['pretrained'] else None)
-        if config['freeze_backbone']:
-            for p in model.parameters():p.requires_grad=False
-        model.fc=nn.Linear(model.fc.in_features,classes)
     elif name=='unet':
         def block(a,b):return nn.Sequential(nn.Conv2d(a,b,3,padding=1),nn.ReLU(),nn.Conv2d(b,b,3,padding=1),nn.ReLU())
         class UNet(nn.Module):
@@ -282,10 +347,13 @@ def make_model(config,classes,folder,vocab=None,initialize=False):
             sources={'bert_tiny':'prajjwal1/bert-tiny','bert_tiny_lora':'prajjwal1/bert-tiny','bert_base':'google-bert/bert-base-uncased','distilbert':'distilbert/distilbert-base-uncased','deberta':'microsoft/deberta-base','gpt2':'openai-community/gpt2','distilgpt2':'distilbert/distilgpt2'}
             source=config.get('hf_model') or sources.get(name);revision=config.get('model_revision') or config.get('hf_revision','main')
             if not source:raise ValueError('HF_MODEL: Enter a Hugging Face model ID or local model folder.')
-            tokenizer=AutoTokenizer.from_pretrained(source,revision=revision)
-            causal=config['task']=='text_generation'
-            if tokenizer.pad_token_id is None:tokenizer.pad_token=tokenizer.eos_token
-            model=AutoModelForCausalLM.from_pretrained(source,revision=revision) if causal else AutoModelForSequenceClassification.from_pretrained(source,revision=revision,num_labels=classes,ignore_mismatched_sizes=True)
+            try:
+                tokenizer=AutoTokenizer.from_pretrained(source,revision=revision)
+                causal=config['task']=='text_generation'
+                if tokenizer.pad_token_id is None:tokenizer.pad_token=tokenizer.eos_token
+                model=AutoModelForCausalLM.from_pretrained(source,revision=revision) if causal else AutoModelForSequenceClassification.from_pretrained(source,revision=revision,num_labels=classes,ignore_mismatched_sizes=True)
+            except Exception as e:
+                raise RuntimeError(f'PRETRAINED_UNAVAILABLE: Không tải được mô hình Hugging Face "{source}" (cần Internet lần đầu hoặc dùng BiGRU/Transformer/GRU offline). Chi tiết: {e}') from e
             model.config.pad_token_id=tokenizer.pad_token_id
             tokenizer.save_pretrained(folder/'tokenizer');model.config.save_pretrained(folder/'bert-config')
             save_json(folder/'pretrained-source.json',dict(model=source,revision=getattr(model.config,'_commit_hash',revision)))
@@ -528,13 +596,16 @@ def train(config,dataset_path,out,emit=lambda *args:None,control=lambda:None):
     rows=limited(rows,config.get('train_limit'));validation=limited(validation,config.get('validation_limit'))
     if config['task']=='time_series':
         values=np.asarray([r['values'] for r in rows],dtype=float)
-        config={**config,'series_scaler':dict(mean=float(values.mean()),std=max(float(values.std()),1e-8),window=values.shape[1])}
+        horizon=int(data.get('source',{}).get('horizon',1) or 1)
+        config={**config,'series_scaler':dict(mean=float(values.mean()),std=max(float(values.std()),1e-8),window=values.shape[1],horizon=horizon)}
     device,reason=select_device(config['device'],config['memory_fraction'])
     if device.type=='cuda':torch.cuda.reset_peak_memory_stats(device)
     vocab=vocabulary(rows,config['max_vocab']) if config['model'] in ['bigru','transformer','causal_gru','seq2seq_gru'] else None
     if vocab:save_json(out/'vocabulary.json',vocab)
     save_json(out/'config.json',config);save_json(out/'labels.json',data['labels'])
-    save_json(out/'data-audit.json',dict(manifest_hash=data['manifest_hash'],file_hashes=data['file_hashes'],source_counts=data['counts'],used_train=len(rows),used_validation=len(validation),test_used_for_training=False))
+    audit=dict(manifest_hash=data['manifest_hash'],file_hashes=data['file_hashes'],source_counts=data['counts'],used_train=len(rows),used_validation=len(validation),test_used_for_training=False)
+    if data.get('audio_audit'):audit['audio']=data['audio_audit']
+    save_json(out/'data-audit.json',audit)
     model,tokenizer=make_model(config,len(data['labels']),out,vocab,initialize=True);model=model.to(device)
     if (out/'pretrained-source.json').is_file():
         config['model_revision']=json.loads((out/'pretrained-source.json').read_text(encoding='utf-8'))['revision'];save_json(out/'config.json',config)
@@ -543,36 +614,40 @@ def train(config,dataset_path,out,emit=lambda *args:None,control=lambda:None):
     if config['optimizer']=='SGD':options['momentum']=config['momentum']
     optimizer=getattr(torch.optim,config['optimizer'])(parameters,**options)
     manifest=dict(completed=False,task=config['task'],labels=data['labels'],model=config['model'],effective_device=str(device),fallback_reason=reason,memory_fraction=config['memory_fraction'],trainable_parameters=sum(p.numel() for p in parameters),total_parameters=sum(p.numel() for p in model.parameters()),dataset_hash=data['manifest_hash'],versions={name:importlib.metadata.version(name) for name in ['torch','torchvision','safetensors','scikit-learn']},subset=bool(config.get('train_limit') or config.get('validation_limit')))
-    version_names=['numpy','pillow']+(['transformers','tokenizers','huggingface-hub','accelerate','peft'] if config['model'] in ['bert_tiny','bert_tiny_lora','bert_base','distilbert','deberta','hf_classifier','gpt2','distilgpt2','hf_causal'] else [])
+    if data.get('audio_audit'):manifest['audio_audit']=data['audio_audit']
+    version_names=['numpy','pillow']+(['transformers','tokenizers','huggingface-hub','accelerate'] if config['model'] in ['bert_tiny','bert_tiny_lora','bert_base','distilbert','deberta','hf_classifier','gpt2','distilgpt2','hf_causal'] else [])+(['peft'] if config['model']=='bert_tiny_lora' else [])
     manifest['versions'].update({name:importlib.metadata.version(name) for name in version_names})
     save_json(out/'manifest.json',manifest);emit('status',dict(state='RUNNING'));best=-math.inf;waiting=0;history=[]
-    for epoch in range(1,config['epochs']+1):
-        control();model.train()
-        if config['task']=='image_classification' and config['freeze_backbone']:
-            model.eval()
-            for name,module in model.named_modules():
-                if any(p.requires_grad for p in module.parameters(recurse=False)):module.train()
-        training_loss=0.;samples=0
-        for x,y in batches(rows,data,config,vocab,tokenizer,shuffle=True):
-            control();x=to_device(x,device);y=to_device(y,device);optimizer.zero_grad(set_to_none=True)
-            if config['task']=='detection':loss=sum(model(x,y).values())
-            else:
-                logits=forward(model,x)
-                loss=loss_value(logits,y,config,'time_series') if config['task']=='time_series' else reconstruction_loss(logits,y,config) if config['task']=='image_reconstruction' else loss_value(logits,y,config,'text_generation') if config['task']=='text_generation' else segmentation_loss(logits,y,config) if config['task']=='segmentation' else loss_value(logits,y,config,config['task'])
-            if not torch.isfinite(loss):raise RuntimeError('NONFINITE_LOSS: Hãy giảm learning rate và kiểm tra dữ liệu.')
-            loss.backward();torch.nn.utils.clip_grad_norm_(parameters,config['grad_clip']);optimizer.step()
-            n=len(y);training_loss+=loss.item()*n;samples+=n
-        metrics,preview=evaluate(model,validation,data,config,vocab,tokenizer,device,control)
-        score=primary_score(metrics,config,config['task'])
-        event=dict(epoch=epoch,train_loss=training_loss/max(1,samples),validation=metrics,elapsed_seconds=time.monotonic()-start,peak_vram_mb=torch.cuda.max_memory_allocated(device)/1024**2 if device.type=='cuda' else 0)
-        history.append(event);save_json(out/'history.json',history);emit('metrics',event)
-        if score>best:
-            best=score;waiting=0
-            # Cloning removes shared storage aliases (e.g. PEFT modules_to_save).
-            save_file({k:v.detach().cpu().clone().contiguous() for k,v in model.state_dict().items()},str(out/'model.safetensors.pending'));os.replace(out/'model.safetensors.pending',out/'model.safetensors')
-            save_json(out/'evaluation.json',metrics);save_json(out/'predictions.json',preview);manifest['best_epoch']=epoch
-        else:waiting+=1
-        if waiting>=config['patience']:break
+    try:
+        for epoch in range(1,config['epochs']+1):
+            control();model.train()
+            if config['task']=='image_classification' and config['freeze_backbone']:
+                model.eval()
+                for name,module in model.named_modules():
+                    if any(p.requires_grad for p in module.parameters(recurse=False)):module.train()
+            training_loss=0.;samples=0
+            for x,y in batches(rows,data,config,vocab,tokenizer,shuffle=True):
+                control();x=to_device(x,device);y=to_device(y,device);optimizer.zero_grad(set_to_none=True)
+                if config['task']=='detection':loss=sum(model(x,y).values())
+                else:
+                    logits=forward(model,x)
+                    loss=loss_value(logits,y,config,'time_series') if config['task']=='time_series' else reconstruction_loss(logits,y,config) if config['task']=='image_reconstruction' else loss_value(logits,y,config,'text_generation') if config['task']=='text_generation' else segmentation_loss(logits,y,config) if config['task']=='segmentation' else loss_value(logits,y,config,config['task'])
+                if not torch.isfinite(loss):raise RuntimeError('NONFINITE_LOSS: Hãy giảm learning rate và kiểm tra dữ liệu.')
+                loss.backward();torch.nn.utils.clip_grad_norm_(parameters,config['grad_clip']);optimizer.step()
+                n=len(y);training_loss+=loss.item()*n;samples+=n
+            metrics,preview=evaluate(model,validation,data,config,vocab,tokenizer,device,control)
+            score=primary_score(metrics,config,config['task'])
+            event=dict(epoch=epoch,train_loss=training_loss/max(1,samples),validation=metrics,elapsed_seconds=time.monotonic()-start,peak_vram_mb=torch.cuda.max_memory_allocated(device)/1024**2 if device.type=='cuda' else 0)
+            history.append(event);save_json(out/'history.json',history);emit('metrics',event)
+            if score>best:
+                best=score;waiting=0
+                # Cloning removes shared storage aliases (e.g. PEFT modules_to_save).
+                save_file({k:v.detach().cpu().clone().contiguous() for k,v in model.state_dict().items()},str(out/'model.safetensors.pending'));os.replace(out/'model.safetensors.pending',out/'model.safetensors')
+                save_json(out/'evaluation.json',metrics);save_json(out/'predictions.json',preview);manifest['best_epoch']=epoch
+            else:waiting+=1
+            if waiting>=config['patience']:break
+    except (MemoryError,torch.cuda.OutOfMemoryError) as e:
+        raise RuntimeError('MEMORY_BUDGET: Không đủ bộ nhớ RAM/VRAM để huấn luyện cấu hình này. Hãy giảm batch_size, image_size, hidden_size hoặc bật train_limit.') from e
     manifest.update(completed=True,epochs_completed=len(history),elapsed_seconds=time.monotonic()-start,peak_vram_mb=history[-1]['peak_vram_mb'],weights_sha256=digest(out/'model.safetensors'))
     save_json(out/'manifest.json',manifest)
     return manifest
@@ -602,29 +677,58 @@ def predict(out,sample):
     model,tokenizer,vocab,config,labels=restore(out)
     task=config['task']
     if task=='time_series':
-        values=json.loads(sample) if isinstance(sample,str) else sample
-        if not isinstance(values,list) or len(values)!=config['series_scaler']['window'] or any(type(v) not in [int,float] or not math.isfinite(v) for v in values):raise ValueError('SERIES_INPUT: Input must be a finite numeric array matching the training window.')
+        expected=config['series_scaler']['window']
+        try:values=json.loads(sample) if isinstance(sample,str) else sample
+        except json.JSONDecodeError as e:raise ValueError(f'SERIES_INPUT: Cần mảng JSON gồm đúng {expected} giá trị số (ví dụ: [1.0, 2.0, ...]).') from e
+        if not isinstance(values,list):raise ValueError(f'SERIES_INPUT: Cần mảng JSON gồm đúng {expected} số hữu hạn.')
+        if len(values)!=expected:raise ValueError(f'SERIES_INPUT: Mô hình cần đúng {expected} điểm đầu vào (đã nhận {len(values)} điểm). Hãy nhập đủ {expected} giá trị.')
+        if any(isinstance(v,bool) or type(v) not in [int,float] or not math.isfinite(v) for v in values):raise ValueError(f'SERIES_INPUT: Cả {expected} phần tử phải là số hữu hạn.')
         x,_=get_item(dict(values=values,target=0),{'root':'.'},config)
         with torch.inference_mode():value=float(model(x[None])[0])
-        return dict(prediction=value,window=len(values))
+        if not math.isfinite(value):raise RuntimeError('SERIES_OUTPUT: Giá trị dự báo không hữu hạn.')
+        return dict(prediction=value,window=len(values),horizon=config['series_scaler'].get('horizon',1))
     key='text' if task in ['text_classification','text_generation'] else 'audio' if task=='audio_classification' else 'image'
+    orig_size=None
     if key=='text':row=dict(text=sample,label=0);data={'root':'.'}
     else:
         path=Path(sample).resolve();row={key:path.name,'label':0};data={'root':str(path.parent)}
+        if key=='image':
+            from PIL import Image
+            with Image.open(path) as im:orig_size=im.size
     if task=='text_generation':return generate_text(model,config,vocab,sample,tokenizer)
     # Segmentation/detection inference doesn't require ground truth annotation.
     input_config={**config,'task':'image_classification','annotation_coordinates':True} if task in ['segmentation','detection'] else config
-    x,_=get_item(row,data,input_config,vocab,tokenizer)
+    audio_meta=None
+    if task=='audio_classification':
+        x_audio,audio_meta=waveform(Path(sample).resolve(),with_meta=True)
+        x=x_audio
+    else:
+        x,_=get_item(row,data,input_config,vocab,tokenizer)
     if task in ['segmentation','detection']:
         x=x*torch.tensor([.229,.224,.225])[:,None,None]+torch.tensor([.485,.456,.406])[:,None,None]
     x={k:v[None] for k,v in x.items()} if isinstance(x,dict) else x[None]
     with torch.inference_mode():
         output=forward(model,[x[0]] if task=='detection' else x)
-    if task=='image_reconstruction':return dict(reconstruction=image_preview(output[0][0]),mse=float(torch.nn.functional.mse_loss(output[0],x)))
-    if task=='detection':return {k:v.cpu().tolist() for k,v in output[0].items()}
+    if task=='image_reconstruction':
+        rec=output[0]
+        if not torch.isfinite(rec).all():raise RuntimeError('NONFINITE_OUTPUT: Ảnh tái tạo chứa giá trị không hữu hạn.')
+        mse=float(torch.nn.functional.mse_loss(rec,x))
+        mae=float(torch.nn.functional.l1_loss(rec,x))
+        psnr=-10*math.log10(max(mse,1e-12))
+        return dict(reconstruction=image_preview(rec[0]),mse=mse,mae=mae,psnr=psnr,output_shape=list(rec[0].shape))
+    if task=='detection':
+        res={k:v.cpu().tolist() for k,v in output[0].items()}
+        if orig_size and orig_size[0]>0 and orig_size[1]>0:
+            sx,sy=orig_size[0]/config['image_size'],orig_size[1]/config['image_size']
+            res['original_size']=list(orig_size)
+            res['original_boxes']=[[b[0]*sx,b[1]*sy,b[2]*sx,b[3]*sy] for b in res['boxes']]
+        res['label_names']=[labels[idx] if 0<=idx<len(labels) else str(idx) for idx in res.get('labels',[])]
+        return res
     if task=='segmentation' and config.get('segmentation_mode')=='multiclass':return dict(mask=output[0].argmax(0).to(torch.int64).tolist(),labels=labels)
     if task=='segmentation':return dict(mask=(output[0,0].sigmoid()>=.5).to(torch.uint8).tolist())
-    scores=output.softmax(1)[0].tolist();return dict(label=labels[max(range(len(scores)),key=scores.__getitem__)],scores=scores)
+    scores=output.softmax(1)[0].tolist();result=dict(label=labels[max(range(len(scores)),key=scores.__getitem__)],scores=scores,labels=labels)
+    if audio_meta:result['audio']=audio_meta
+    return result
 
 
 def study(candidates,dataset_path,out,emit=lambda *args:None,control=lambda:None):
@@ -655,15 +759,18 @@ def generate_text(model,config,vocab,sample,tokenizer=None):
     if tokenizer:
         device=next(model.parameters()).device;inputs=tokenizer(sample,return_tensors='pt',truncation=True,max_length=config['max_length'])
         inputs={k:v.to(device) for k,v in inputs.items()};length=inputs['input_ids'].shape[1]
-        with torch.inference_mode():output=model.generate(**inputs,max_new_tokens=config['max_length'],do_sample=False,pad_token_id=tokenizer.pad_token_id)
-        ids=output[0,length:].tolist();return dict(text=tokenizer.decode(ids,skip_special_tokens=True),tokens=ids,decoding='greedy',maximum_tokens=config['max_length'])
+        with torch.inference_mode():output=model.generate(**inputs,max_new_tokens=config['max_length'],min_new_tokens=1,do_sample=False,pad_token_id=tokenizer.pad_token_id)
+        ids=output[0,length:].tolist();return dict(prompt=sample,text=tokenizer.decode(ids,skip_special_tokens=True),tokens=ids,decoding='greedy',maximum_tokens=config['max_length'])
     maximum=config['max_length'];ids=[vocab.get(t,1) for t in tokens(sample)][:maximum-1];inverse={v:k for k,v in vocab.items()};generated=[]
     device=next(model.parameters()).device;source=torch.tensor([ids+[3]+[0]*(maximum-len(ids)-1)],device=device)
     context=[2] if config['model']=='seq2seq_gru' else [2]+ids
+    steps=maximum if config['model']=='seq2seq_gru' else max(1,maximum-len(ids))
     with torch.inference_mode():
-        for _ in range(maximum-len(context)+1):
+        for step in range(steps):
             inputs={'source':source,'teacher':torch.tensor([context],device=device)} if config['model']=='seq2seq_gru' else torch.tensor([context],device=device)
-            logits=forward(model,inputs)[0,-1].clone();logits[[0,2]]=-torch.inf;index=int(logits.argmax())
+            logits=forward(model,inputs)[0,-1].clone();logits[[0,2]]=-torch.inf
+            if step==0:logits[3]=-torch.inf
+            index=int(logits.argmax())
             if index==3:break
             generated.append(index);context.append(index)
-    return dict(text=' '.join(inverse.get(i,'<unk>') for i in generated),tokens=generated,decoding='greedy',maximum_tokens=maximum)
+    return dict(prompt=sample,text=' '.join(inverse.get(i,'<unk>') for i in generated),tokens=generated,decoding='greedy',maximum_tokens=maximum)

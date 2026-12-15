@@ -24,16 +24,18 @@ def build_offline(destination,profile='tabular',control=lambda:None,emit=lambda 
     target=dest.with_suffix('.zip');pending=target.with_suffix('.zip.pending')
     try:
         wheels=dest/'wheels';wheels.mkdir(exist_ok=True);tools=dest/'tools';tools.mkdir(exist_ok=True);shutil.copy2(uv,tools/('uv.exe' if os.name=='nt' else 'uv'))
-        locks=[package/'core-runtime.lock',package/'engine-base.lock']
-        if profile=='analysis':locks.append(package/'engine-analysis.lock')
-        if profile=='cpu':locks.append(package/'torch-cpu.lock')
+        base_locks=[package/'core-runtime.lock',package/'engine-base.lock']
+        if profile=='cpu':base_locks.append(package/'torch-cpu.lock')
+        locks=[*base_locks,*([package/'engine-analysis.lock'] if profile=='analysis' else [])]
         requirements='\n'.join(local_requirements(p.read_text(encoding='utf-8')) for p in locks);(dest/'requirements.lock').write_text(requirements, encoding='utf-8')
         def command(args):
             control();emit('log',dict(message='Preparing offline dependency files. This may take several minutes.'))
             subprocess.run(args,check=True);control()
         download=[str(uv),'run','--no-project','--python','3.12','--with','pip==25.1.1','python','-m','pip','download','--only-binary=:all:','--require-hashes','--dest',str(wheels)]
-        for lock in locks:download+=['-r',str(lock)]
+        for lock in base_locks:download+=['-r',str(lock)]
         command(download)
+        if profile=='analysis':
+            command([str(uv),'run','--no-project','--python','3.12','--with','pip==25.1.1','python','-m','pip','download','--no-deps','--only-binary=:all:','--require-hashes','--dest',str(wheels),'-r',str(package/'engine-analysis.lock')])
         # Recent uv versions also publish interpreter links in the user's PATH.
         # The pinned 0.7 launcher predates both this behaviour and --no-bin.
         install = [str(uv), "python", "install"]
@@ -74,7 +76,9 @@ if not python.exists() or not marker.exists():
 env=dict(os.environ);env.update(UV_OFFLINE='1',UV_PYTHON_DOWNLOADS='never',UV_NO_INDEX='1',UV_FIND_LINKS=str(root/'wheels'))
 if not python.exists():subprocess.run([str(uv),'venv',str(root/'.venv'),'--python',sys.executable],env=env,check=True)
 if not marker.exists():
-    subprocess.run([str(uv),'pip','install','--python',str(python),'--no-index','--find-links',str(root/'wheels'),'-r',str(root/'requirements.lock'),'--require-hashes'],env=env,check=True)
+    install_cmd=[str(uv),'pip','install','--python',str(python),'--no-index','--find-links',str(root/'wheels'),'-r',str(root/'requirements.lock'),'--require-hashes']
+    if manifest.get('profile')=='analysis':install_cmd.append('--no-deps')
+    subprocess.run(install_cmd,env=env,check=True)
     marker.write_text('ready',encoding='utf-8')
 env['PYTHONPATH']=str(root/'app');env['NEUROSTUDIO_ENGINE_PYTHON']=str(python);env['NEUROSTUDIO_UV']=str(uv)
 raise SystemExit(subprocess.call([str(python),'-m','neurostudio.launcher',*sys.argv[1:]],env=env))
