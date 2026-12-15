@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, ValidationError
-from . import account_data, operations, personal_data, project_routes, quota
+from . import experiments, account_data, operations, personal_data, project_routes, quota
 from .body_limit import BodyLimit
 from .auth.bootstrap import configure_accounts
 from .auth.contracts import AuthError
@@ -856,6 +856,7 @@ def create_app(
         payload=dict(version=__version__,jobs=[dict(id=j['id'],kind=j['kind'],state=j['state'],created=j['created']) for j in store.jobs()],setup=read_json(store.root/'setup.json',{}),redacted=True)
         return sanitize_diagnostics(payload,store.root)
     app.include_router(workspace)
+    maintenance.include_router(experiments.router)
     app.include_router(maintenance)
     static=Path(__file__).with_name('static')
     if static.exists():app.mount('/',StaticFiles(directory=static,html=True),name='web')

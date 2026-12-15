@@ -395,6 +395,8 @@ class Store(Workspace):
             CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,kind TEXT,state TEXT,spec TEXT,project_id TEXT,parent_id TEXT,created REAL,updated REAL,idempotency TEXT UNIQUE,error TEXT);
             CREATE TABLE IF NOT EXISTS datasets(id TEXT PRIMARY KEY,body TEXT);
             CREATE TABLE IF NOT EXISTS progress(id TEXT PRIMARY KEY,body TEXT);
+            CREATE TABLE IF NOT EXISTS experiment_notes(run_id TEXT PRIMARY KEY,title TEXT,note TEXT,revision INTEGER);
+            CREATE TABLE IF NOT EXISTS experiment_choices(project_id TEXT PRIMARY KEY,run_id TEXT);
             CREATE TABLE IF NOT EXISTS pending_removals(path TEXT PRIMARY KEY, owner_id TEXT NOT NULL);
             """)
         migrate_ownership(self.root / "studio.db")
