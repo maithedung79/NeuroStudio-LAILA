@@ -1,4 +1,4 @@
-# Bàn giao Neuro Studio · 14/12/2026
+# Bàn giao Neuro Studio · 15/12/2026
 
 **[Prompt sao chép cho agent tiếp theo](NEXT_AGENT_PROMPT.md)** · [Hướng dẫn từng bước](HUONG_DAN_TIEP_QUAN.md) · [Bảng đối chiếu issue](TEAM_ISSUES.md) · [Kiểm thử](WEB_TEST_REPORT.md). Luôn lấy đầu nhánh hiện tại. Phần “Ghi chú bàn giao trước đây” bên dưới chỉ là lịch sử.
 
@@ -6,14 +6,14 @@
 
 ## Đọc trước khi tiếp tục
 
-- Nhánh `token` lưu **toàn bộ mã nguồn và tài liệu**. Trong mỗi lần bàn giao, nhánh này và nhánh phát triển của PR #42 trỏ đến cùng một commit. Chỉ cần gửi cho phiên sau [đường dẫn này](https://github.com/maithedung79/NeuroStudio-LAILA/tree/token). Xem SHA mới nhất bằng lệnh trong [hướng dẫn](HUONG_DAN_TIEP_QUAN.md).
+- **Chỉ một nhánh cho công việc của Codex**. Chủ dự án chọn giữ `feat/38-codex-account-workspace` cùng [PR #42](https://github.com/maithedung79/NeuroStudio-LAILA/pull/42). Bản sao `token` trùng hoàn toàn tại `31ef263` đã được bỏ theo yêu cầu. Không tạo lại. Mọi ghi chú, prompt và commit mới đều nằm cùng mã nguồn.
+- **Mốc mã `e11db86`** xử lý hủy khi container đang khởi động và giữ nguyên thư mục được launcher khác khóa lúc phục hồi. Kết quả từ 14–15/12/2026 gồm 186 bài Python đạt khi bật cả hai chế độ Docker, 42 bài Node, Ruff, Vite và wheel. Khi không cấu hình Docker, 183 bài Python đạt và 3 bài được bỏ qua. Xem [báo cáo](WEB_TEST_REPORT.md).
+- Đã đối chiếu lại [15 issue](TEAM_ISSUES.md), PR #40 và #42. [CI của `31ef263`](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49325249697) đạt trên Ubuntu và Windows. Kiểm tra tab Checks của PR #42 để biết kết quả ở SHA mới nhất.
 - Tại `f3347bb`, [CI Ubuntu và Windows](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49323276214) đã đạt. Mốc `d7fe88f` bổ sung kiểm tra mất broker có container thật và tùy chọn trình duyệt. Đã qua các hành trình chính trên Chromium 156, Firefox 153, WebKit 26.5. `a71821b` cập nhật tài liệu API, sơ đồ kiến trúc và địa chỉ kho trong wheel.
 - Bước đầu tiên của phiên sau là kiểm tra lại SHA mới nhất, CI, review và issue mới. Nếu không phát sinh lỗi, ưu tiên diễn tập trên máy thử có cgroup v2 thực sự áp hạn mức, hai UID dịch vụ, TLS và SMTP được xác nhận. Kiểm tra thiết bị thật và chính sách lưu giữ dữ liệu trước khi mở dịch vụ. Tiếp tục dùng dữ liệu tổng hợp khi chưa có đích được ủy quyền.
 - Không tự gộp PR, đóng issue hay đổi phân công. Không có dữ liệu người dùng thật trong bộ thử. Thao tác phát hành công khai vẫn cần máy đích và quyền triển khai.
 
 ## Mốc tiếp nối từ `cbe0ed0` · PR #42
-
-[Nhánh `token`](https://github.com/maithedung79/NeuroStudio-LAILA/tree/token) giữ bản bàn giao theo yêu cầu chủ dự án. Đọc ghi chú ở đó khi đổi phiên. Phát triển trên đầu nhánh tích hợp mới nhất của [PR #42](https://github.com/maithedung79/NeuroStudio-LAILA/pull/42), kiểm tra lại cả hai SHA trước khi làm. Chỉ cập nhật `token` bằng fast-forward từ các mốc đã lưu nếu nhánh chưa phân kỳ.
 
 - Đã rà đủ 15 issue mở, gồm phần của các thành viên khác. Mã #3, #24–#30, #38, #39, #41, #43–#45 đã có trên nhánh. Đầu đợt kiểm tra lại đạt 158 bài Python với Docker và broker thật, 42 bài Node và build Vite. Xem [bảng đối chiếu](TEAM_ISSUES.md).
 - **#43 và #46** đã có chế độ web `--production`, hai probe, broker kiểm tra image, từ chối tác vụ mới khi mất dịch vụ và giữ hàng chờ. Xem [mẫu triển khai](PRODUCTION.md), kiểm thử `tests/test_production.py` và `tests/browser/account_lifecycle.py --production`. Web cài từ wheel cơ sở không có thư viện engine, không thấy CLI hay socket Docker. Đã kiểm tra Nginx, SMTP STARTTLS cục bộ, đóng tài khoản và huấn luyện Iris bằng Docker.

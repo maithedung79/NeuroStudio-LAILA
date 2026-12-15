@@ -1,15 +1,15 @@
 # Prompt cho agent tiếp theo
 
-Sao chép nguyên khối sau vào phiên có kết nối GitHub. Không cần chép tệp dữ liệu, khóa, mật khẩu hay biến môi trường của phiên cũ.
+Sao chép khối dưới đây vào phiên có kết nối GitHub. Mã nguồn và tài liệu bàn giao cùng nằm trên [nhánh Codex](https://github.com/maithedung79/NeuroStudio-LAILA/tree/feat/38-codex-account-workspace) của [PR #42](https://github.com/maithedung79/NeuroStudio-LAILA/pull/42).
 
 ```text
-Tiếp tục dự án LAILA Neuro Studio trên GitHub maithedung79/NeuroStudio-LAILA. Trả lời bằng tiếng Việt. Đọc docs/HANDOFF.md, docs/HUONG_DAN_TIEP_QUAN.md và docs/TEAM_ISSUES.md trên nhánh token, sau đó đối chiếu với đầu nhánh tích hợp feat/38-codex-account-workspace của PR #42. Nhánh token là mốc bàn giao. Ưu tiên mã mới nhất đã kiểm tra, không reset về một SHA cũ.
+Tiếp tục LAILA Neuro Studio tại GitHub maithedung79/NeuroStudio-LAILA. Trả lời bằng tiếng Việt. Chủ dự án đã chọn duy nhất nhánh feat/38-codex-account-workspace (PR #42) cho mã nguồn và bàn giao. Không tạo lại nhánh token.
 
-1. Xem git status -sb, git worktree list, fetch origin, so sánh main, nhánh tích hợp và token, lịch sử PR #40, các PR mới, CI và review. Giữ mọi thay đổi đang có. Nếu PR #42 đã gộp hoặc nhánh đã đổi, xác định lại nhánh làm việc với lịch sử mới nhất.
-2. Rà tất cả issue mở, kể cả việc được giao cho người khác. Đối chiếu #3, #24–#30, #38, #39, #41, #43–#46 với mã, kiểm thử và kết quả ghi trong docs/WEB_TEST_REPORT.md. Đừng làm lại phần đã đạt. Sửa lỗi tái hiện được, hoàn thiện phần thiếu và giữ ghi nhận tác giả.
-3. Dùng dữ liệu giả trong thư mục mới. Kiểm tra Ruff, pytest, npm test, build Vite, wheel cài mới, luồng desktop/mobile, phân quyền hai tài khoản, Docker CPU, HTTPS, SMTP thử, giới hạn, tải, nâng cấp, sao lưu và khôi phục. Khi sửa giao diện, cập nhật cả src/neurostudio/static. Đọc docs/PRODUCTION.md trước khi thử chế độ máy chủ. Không cấp quyền Docker cho web, không chạy tác vụ cách ly bằng tiến trình cục bộ khi broker hỏng. Giữ dữ liệu NULL trong --local.
-4. Máy thử cũ chưa áp được giới hạn cgroup v2. Trên máy đích được phép, xác minh --require-limits, hai danh tính systemd, chứng chỉ, SMTP, dung lượng và quy trình phục hồi. Nếu chưa có đích, tiếp tục phần làm được bằng môi trường cô lập. Không tự mở Internet, gửi thư thật, chạm dữ liệu đang phục vụ, thay người phụ trách, đóng issue, gộp main, ghi đè nhánh người khác hoặc force push.
-5. Sau từng mốc đã kiểm tra và trước khi hết ngữ cảnh, cập nhật docs/HANDOFF.md, docs/TEAM_ISSUES.md, docs/WEB_TEST_REPORT.md và prompt này. Commit từng nhóm thay đổi. Push nhánh tích hợp và cập nhật token bằng fast-forward theo hướng dẫn. Kiểm tra SHA từ xa và theo dõi CI. Cuối phiên gửi link PR, nhánh token, kết quả thực tế, giới hạn, việc còn lại và prompt sao chép cho phiên sau.
+1. Kiểm tra git status -sb, git worktree list, git fetch origin và so sánh HEAD với nhánh tích hợp trên GitHub. Giữ thay đổi đang có. Đọc docs/HANDOFF.md, docs/HUONG_DAN_TIEP_QUAN.md, docs/TEAM_ISSUES.md và docs/WEB_TEST_REPORT.md từ đầu nhánh mới nhất. Nếu PR #42 đã gộp, kiểm tra main và hỏi chủ dự án về nhánh kế tiếp trước khi ghi.
+2. Xem CI, review, PR mới và mọi issue mở, kể cả phần việc của người khác. Đối chiếu #3, #24–#30, #38, #39, #41, #43–#46 với mã và kiểm thử. PR #40 đã có trong lịch sử. Sửa lỗi tái hiện được và hoàn thiện các tiêu chí còn thiếu.
+3. Dùng dữ liệu giả trong thư mục mới. Kiểm tra Ruff, pytest, npm test, build Vite, wheel cài mới, desktop/mobile, phân quyền, Docker CPU, HTTPS, SMTP thử, tải, nâng cấp và phục hồi. Nếu đổi giao diện, cập nhật cả src/neurostudio/static. Giữ dữ liệu cũ trong --local. Không cấp Docker cho web hoặc tự chuyển tác vụ sang chạy cục bộ khi broker hỏng.
+4. Xem docs/PRODUCTION.md. Máy thử cũ không áp đủ cgroup v2. Nếu có máy đích được phép, ưu tiên kiểm tra --require-limits, hai UID systemd, TLS, SMTP, ổ đĩa và khôi phục. Nếu chưa có máy đích, tiếp tục phần kiểm tra cô lập. Không tự mở Internet, gửi thư thật, chạm dữ liệu đang phục vụ, merge main, đóng issue, đổi phân công hay ghi đè nhánh người khác.
+5. Sau mỗi mốc và trước khi hết ngữ cảnh, cập nhật docs/HANDOFF.md, docs/TEAM_ISSUES.md, docs/WEB_TEST_REPORT.md và docs/NEXT_AGENT_PROMPT.md. Commit theo nhóm, push đúng nhánh Codex, xác minh SHA và theo dõi CI. Gửi link PR, kết quả, giới hạn và prompt cho phiên kế tiếp.
 ```
 
-[Hướng dẫn từng bước](HUONG_DAN_TIEP_QUAN.md) · [Tiến độ đã lưu](HANDOFF.md) · [15 issue](TEAM_ISSUES.md) · [PR #42](https://github.com/maithedung79/NeuroStudio-LAILA/pull/42)
+[Hướng dẫn từng bước](HUONG_DAN_TIEP_QUAN.md) · [Tiến độ đã lưu](HANDOFF.md) · [Đối chiếu issue](TEAM_ISSUES.md) · [Kết quả thử](WEB_TEST_REPORT.md)

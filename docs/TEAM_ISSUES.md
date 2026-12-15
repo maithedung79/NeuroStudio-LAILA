@@ -1,8 +1,12 @@
-# Bàn giao công việc nhóm LAILA · 14/12/2026
+# Bàn giao công việc nhóm LAILA · 15/12/2026
 
-Nhánh tích hợp `feat/38-codex-account-workspace` của [PR #42](https://github.com/maithedung79/NeuroStudio-LAILA/pull/42). Nhánh `token` lưu mốc bàn giao. Từ `cbe0ed0` đã đối chiếu đủ 15 issue mở trên GitHub. Trạng thái mở khác với mức độ hoàn thành trên nhánh. Không đóng issue, không thay người phụ trách, không push nhánh cá nhân hoặc merge main.
+Nhánh tích hợp `feat/38-codex-account-workspace` của [PR #42](https://github.com/maithedung79/NeuroStudio-LAILA/pull/42). Đây cũng là nhánh duy nhất lưu các mốc bàn giao của Codex. Từ `cbe0ed0` đã đối chiếu đủ 15 issue mở trên GitHub. Trạng thái mở khác với mức độ hoàn thành trên nhánh. Không đóng issue, không thay người phụ trách, không push nhánh cá nhân hoặc merge main.
 
-## Kiểm tra lại ngày 14/12/2026
+## Kiểm tra lại ngày 15/12/2026
+
+Cả 15 issue trong bảng vẫn mở để chờ duyệt. Mốc `e11db86` đã có kiểm thử cho trường hợp hủy khi đang khởi động và chặn phục hồi vào thư mục vừa được ứng dụng khác mở. Đã chạy 186 bài Python trên Linux có Docker và broker thật. [Hướng dẫn bàn giao](HUONG_DAN_TIEP_QUAN.md) và [prompt sao chép](NEXT_AGENT_PROMPT.md) dùng cùng nhánh với PR #42.
+
+## Kiểm tra ngày 14/12/2026
 
 Đã kiểm tra 15 issue mở, PR #40 và #42. [Bản kiểm tra CI tại `f3347bb`](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49323276214) đạt trên Ubuntu và Windows. Chạy lại 34 bài Python tập trung cho phần việc của nhóm, 42 bài Node và Vite. Chromium, Firefox và WebKit đã qua `auth_handoff.py`, `queue_journey.py`, `web_journey.py` và `account_lifecycle.py --production`. Xem [báo cáo](WEB_TEST_REPORT.md). Các bài cần Docker được chạy riêng trên Linux.
 

@@ -12,7 +12,7 @@
 
 Neuro Studio is a **visual machine learning workspace with individual accounts** by **LAILA Technical Team**. Its website helps you import data, assemble models, tune training, inspect results and export independent Python projects. Computation runs in real Python, scikit-learn and PyTorch. PyTorch prefers a working GPU and falls back to CPU when the initial GPU probe cannot run.
 
-> **Chuyển phiên làm việc** · [Prompt để sao chép](docs/NEXT_AGENT_PROMPT.md) · [Hướng dẫn tiếp quản](docs/HUONG_DAN_TIEP_QUAN.md) · [Tiến độ 15 issue](docs/TEAM_ISSUES.md). Nhánh `token` lưu cùng mốc với nhánh tích hợp của [PR #42](https://github.com/maithedung79/NeuroStudio-LAILA/pull/42) mỗi lần bàn giao.
+> **Chuyển phiên làm việc** · [Prompt để sao chép](docs/NEXT_AGENT_PROMPT.md) · [Hướng dẫn tiếp quản](docs/HUONG_DAN_TIEP_QUAN.md) · [Tiến độ 15 issue](docs/TEAM_ISSUES.md). Mã nguồn và tài liệu bàn giao dùng chung [nhánh Codex](https://github.com/maithedung79/NeuroStudio-LAILA/tree/feat/38-codex-account-workspace) của [PR #42](https://github.com/maithedung79/NeuroStudio-LAILA/pull/42).
 
 ## Run the current website
 

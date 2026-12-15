@@ -1,4 +1,11 @@
-# Kết quả kiểm thử web · 14/12/2026
+# Kết quả kiểm thử web · 15/12/2026
+
+## Mốc mã nguồn `e11db86`
+
+- Linux với Docker và broker thử nghiệm riêng đạt **186/186** trong 173,40 giây. Lệnh dùng `NEUROSTUDIO_TEST_WORKER_IMAGE=neurostudio-worker:cpu NEUROSTUDIO_TEST_BROKER=/run/laila-test/worker.sock uv run --no-sync pytest -q -ra --durations=10`. Thay đường dẫn socket theo fixture. Bài mất broker, hủy và khôi phục sau khi dừng đột ngột đã qua.
+- Không đặt hai biến môi trường trên, `uv run --no-sync pytest -q -rs` đạt 183 bài trong 26,09 giây và bỏ qua 3 bài cần Docker. Cả hai lần có cùng một cảnh báo API cũ của AnyIO trong Starlette TestClient.
+- `uv lock --check` và `uv run --no-sync ruff check src tests` đạt. Wheel được cài vào hai môi trường riêng với và không có extra `engine`. `uv pip check` đạt cho cả hai. Lệnh `bash start.sh --help` từ bản sao nguồn sạch đã khởi tạo đủ 15 gói cơ sở.
+- Giao diện tại `95666cb` đạt 42 bài Node, kiểm tra kiểu và build Vite. Chromium chạy hết `web_journey.py` ở cả ba chế độ subprocess, Docker trực tiếp và broker riêng. Firefox và WebKit đã qua các kịch bản ghi ở bảng dưới. Không có thay đổi giao diện sau các lần chạy này.
 
 ## Kiểm tra phát hành sau `cbe0ed0` · #43–#46
 
