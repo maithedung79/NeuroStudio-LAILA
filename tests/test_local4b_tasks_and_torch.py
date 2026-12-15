@@ -419,7 +419,7 @@ def test_60_to_65_api_torch_fallback_and_resume_guards(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_60_torch_graph_layers_resume_and_export(tmp_path: Path) -> None:
+def test_60_torch_graph_layers_resume_and_export(tmp_path: Path, monkeypatch) -> None:
     torch = pytest.importorskip("torch")
     from neurostudio.engine.layers import make_layer
 
@@ -432,10 +432,11 @@ def test_60_torch_graph_layers_resume_and_export(tmp_path: Path) -> None:
         ("Upsample", {"size": None, "scale_factor": 2.0, "mode": "nearest", "align_corners": None, "recompute_scale_factor": None}, (2, 3, 4, 4)),
     ]
     for name, params, in_shape in layer_cases:
-        expected_shape, _ = infer_layer(name, params, [["B", *in_shape[1:]]])
+        expected_shape, expected_count = infer_layer(name, params, [["B", *in_shape[1:]]])
         mod = make_layer(name, params)
         out = mod(torch.zeros(*in_shape))
         assert ["B", *out.shape[1:]] == expected_shape
+        assert sum(p.numel() for p in mod.parameters() if p.requires_grad) == expected_count, name
 
     # Synthetic 2-class image folder for PyTorch CNN train -> stop/resume -> export parity
     img_root = tmp_path / "img_cls"
@@ -456,6 +457,19 @@ def test_60_torch_graph_layers_resume_and_export(tmp_path: Path) -> None:
     # Interrupt cleanly at epoch 1 so we can resume to epoch 3
     run1 = tmp_path / "run1"
     spec1 = compile_project(proj, run1 / "compiled-project")
+    # Explicit GPU selection must never silently run on CPU. Simulate limited RAM
+    # through the preflight reading so the test cannot exhaust the host.
+    from types import SimpleNamespace
+    with monkeypatch.context() as patch:
+        patch.setattr(torch.cuda, "is_available", lambda: False)
+        with pytest.raises(RuntimeError, match="GPU_UNAVAILABLE"):
+            portable.choose_device("cuda:0")
+        device, reason = portable.choose_device("auto")
+        assert device.type == "cpu" and reason
+        patch.setattr("psutil.virtual_memory", lambda: SimpleNamespace(available=1024))
+        with pytest.raises(ValueError, match="MEMORY_BUDGET.*batch size"):
+            portable.train(spec1, desc, tmp_path / "low-ram")
+        assert not (tmp_path / "low-ram" / "last.pt").exists()
     seen_epochs = []
     with pytest.raises(portable.Stopped):
         portable.train(
@@ -496,6 +510,10 @@ def test_60_torch_graph_layers_resume_and_export(tmp_path: Path) -> None:
     next(n for n in mg_bad.nodes if n.type == "Linear").params["in_features"] = 8
     spec_bad = compile_project(proj_bad, tmp_path / "compiled_bad")
     assert portable.compatible_execution(spec2, spec_bad) is False
+    with pytest.raises(ValueError, match="RESUME_INCOMPATIBLE"):
+        portable.train(spec_bad, desc, tmp_path / "wrong-model", resume=run1 / "last.pt")
+    with pytest.raises(ValueError, match="RESUME_INCOMPATIBLE"):
+        portable.train(spec2, {**desc, "hash": "different"}, tmp_path / "wrong-data", resume=run1 / "last.pt")
 
     # Standalone export parity
     archive = export_run(run2, tmp_path / "export_cnn")
