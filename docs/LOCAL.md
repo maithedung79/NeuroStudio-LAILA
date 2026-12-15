@@ -22,6 +22,14 @@ Muốn dùng môi trường Python đã cài sẵn, chạy `uv sync --locked --e
 3. Mở **Huấn luyện** và nhấn **Bắt đầu huấn luyện**. Chờ trạng thái hoàn tất.
 4. Xem **Đánh giá** trên tập validation. Chỉ dùng holdout test khi đã chọn xong mô hình. Vào bước xuất để tải mã Python và kết quả.
 
+## Khi lưu dự án bị gián đoạn
+
+Khi đổi tên hoặc sửa cấu hình, chờ trạng thái **Đã lưu**. Nếu lưu không thành công, chọn **Thử lưu lại** hoặc **Tải JSON** để giữ cấu hình. Nếu trình duyệt cho phép, ứng dụng giữ tạm cấu hình chưa lưu trong sessionStorage của tab cá nhân, theo thư mục dữ liệu. Tải lại cùng địa chỉ trong chính tab đó để mở hộp thoại khôi phục. Bản nháp có thể gồm mã tùy chỉnh, không chứa tệp dữ liệu hay trọng số.
+
+- Chọn **Lưu vào dự án** khi phiên bản gốc chưa thay đổi.
+- Nếu tab khác đã lưu hoặc dự án gốc vào thùng rác, chọn **Lưu thành bản sao** hoặc tải JSON.
+- Khi trình duyệt chặn lưu trữ hoặc báo hết chỗ, tải JSON trước khi rời trang. Đóng tab có thể xóa bản nháp. Bản nháp không thay thế bản sao lưu đầy đủ.
+
 ## Giữ dữ liệu
 
 - Kho mặc định nằm trong `%LOCALAPPDATA%\\NeuroStudio` trên Windows và `~/.local/share/NeuroStudio` trên Linux nếu không đổi XDG_DATA_HOME. Xem đường dẫn thực tế trong cửa sổ lệnh.

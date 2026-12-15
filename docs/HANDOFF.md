@@ -4,6 +4,10 @@
 
 **Bản cá nhân [feat/local-studio](https://github.com/maithedung79/NeuroStudio-LAILA/tree/feat/local-studio)** xuất phát từ `706cfdd` sau khi [PR #42](https://github.com/maithedung79/NeuroStudio-LAILA/pull/42) đã gộp vào main. Chỉ dùng loopback. Xem [cách cài](LOCAL.md). Các mốc về nhánh tài khoản bên dưới là lịch sử.
 
+## Cài đặt Windows và khôi phục bản nháp
+
+[PR #47](https://github.com/maithedung79/NeuroStudio-LAILA/pull/47) dùng nhánh feat/local-studio. Khi lưu thất bại có thể tải JSON, thử lại hoặc phục hồi sau khi tải lại trang. CI Windows ở e0cc8bd thiếu Get-FileHash, đã chuyển sang SHA-256 và giải nén bằng .NET.
+
 ## Khởi động bản cá nhân · 15/12/2026
 
 Hai launcher mới cài CPU bằng tệp khóa và bật `--local`. Bản ZIP offline có thêm lựa chọn Start Local. Trình khởi động cũ vẫn mở tài khoản.

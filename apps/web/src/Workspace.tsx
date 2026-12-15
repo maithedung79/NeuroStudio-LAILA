@@ -11,6 +11,7 @@ import {WorkspaceNav, WorkspaceHeader, Environment} from './WorkspaceNav';
 import {AccountSettings} from './auth/AccountSettings';
 import {AccountMode} from './auth/AccountMode';
 import {ProjectLibrary, RenameProject, TrashProject, VersionHistory} from './projects/ProjectLibrary';
+import {LocalDraftRecovery, useLocalDraft} from './projects/LocalDraft';
 import type {SavedProject} from './projects/ProjectLibrary';
 import {WorkspaceError} from './auth/bootstrap/session';
 import './workspace.css';
@@ -50,6 +51,9 @@ export default function Workspace(props: WorkspaceSession & Preferences){
  const [curriculum,setCurriculum]=useState<Any>(null),[progress,setProgress]=useState<Any>({}),[compare,setCompare]=useState<Any>(null),[transformPreview,setTransformPreview]=useState<Any>(null),[explanation,setExplanation]=useState<Any>(null),[featureMaps,setFeatureMaps]=useState<Any>(null),[backupJobs,setBackupJobs]=useState<Any[]>([]),[environments,setEnvironments]=useState<Any>(null),[filter,setFilter]=useState(''),[cell,setCell]=useState<Any>(null);
  const undo=useRef<Any[]>([]),redo=useRef<Any[]>([]),recordRef=useRef<Any>(null),draftRef=useRef<Any>(null),savingRef=useRef<Promise<Any>|null>(null),importRef=useRef<HTMLInputElement>(null),folderRef=useRef<HTMLInputElement>(null),projectImport=useRef<HTMLInputElement>(null);
  const selectedRun=useRef<string|null>(null),seen=useRef(new Set<string>());
+ const localFolder = !user && ready ? system?.data_directory : undefined;
+ const draftUnavailable = useLocalDraft(localFolder,record,draft,dirty);
+ const [saveFailed,setSaveFailed] = useState(false);
  const [renaming,setRenaming]=useState(false);
  function confirmDelete(project:SavedProject){setError('');setDeleteTarget(project)}
  const storageError=()=>txt('Đã hết dung lượng hoặc số tệp cho phép. Mở Tài khoản để dọn dữ liệu.','Storage limit reached. Open My account to free up space.');
@@ -58,17 +62,18 @@ export default function Workspace(props: WorkspaceSession & Preferences){
  const act=async(fn:()=>Promise<Any>)=>{setError('');setBusy(true);try{return await fn()}catch(e){alertError(e)}finally{setBusy(false)}};
  useEffect(()=>{setError('');(async()=>{try{const [p,t,r,d,s,c,pr,j]=await Promise.all([api('/projects'),api('/templates'),api('/catalog/blocks'),api('/datasets'),api('/system/status'),api('/curriculum'),api('/learning'),api('/runs')]);setProjects(p);setTemplates(t);setRegistry(r);setDatasets(d);setSystem(s);api('/project-trash').then(setTrashed).catch(()=>{});api('/system/hardware').then(setHardware).catch(()=>{});setCurriculum(c);setProgress(pr);setJobs(j);setBackupJobs(j.filter((x:Any)=>x.kind==='backup'));seen.current=new Set(j.filter((x:Any)=>terminal.includes(x.state)).map((x:Any)=>x.id));setReady(true);if(p.length){open(p[0]);setPage('home');const recent=j.find((x:Any)=>x.kind==='train'&&x.project_id===p[0].id);if(recent){selectedRun.current=recent.id;const detail=await api('/runs/'+recent.id);if(selectedRun.current===recent.id)setRun(detail)}}}catch(e){alertError(e)}})()},[retry]);
  useEffect(()=>{window.scrollTo(0,0)},[page,lab]);
- function open(r:Any){setConflict(false);setNotice('');setCompare(null);setCell(null);setFilter('');recordRef.current=r;draftRef.current=clone(r.project);setRecord(r);setDraft(clone(r.project));setDirty(false);undo.current=[];redo.current=[];setProfile(null);setRun(null);selectedRun.current=null;setEvents([]);setLab(0);setPage('studio');setValidation(null);setValidationGeneration(g=>g+1);setTransformPreview(null);setFeatureMaps(null);setExplanation(null)}
+ function open(r:Any){setConflict(false);setSaveFailed(false);setNotice('');setCompare(null);setCell(null);setFilter('');recordRef.current=r;draftRef.current=clone(r.project);setRecord(r);setDraft(clone(r.project));setDirty(false);undo.current=[];redo.current=[];setProfile(null);setRun(null);selectedRun.current=null;setEvents([]);setLab(0);setPage('studio');setValidation(null);setValidationGeneration(g=>g+1);setTransformPreview(null);setFeatureMaps(null);setExplanation(null)}
  const edit=useCallback((fn:(p:Any)=>void)=>{if(!draftRef.current)return;const p=clone(draftRef.current);fn(p);undo.current.push(clone(draftRef.current));if(undo.current.length>80)undo.current.shift();redo.current=[];draftRef.current=p;setDraft(p);setDirty(true);setTransformPreview(null)},[]);
  function history(back:boolean){const source=back?undo.current:redo.current,target=back?redo.current:undo.current;if(!source.length)return;target.push(clone(draftRef.current));const p=source.pop();draftRef.current=p;setDraft(p);setDirty(true);setTransformPreview(null)}
  async function save():Promise<Any>{
   while(savingRef.current)await savingRef.current;
   const current=recordRef.current,p=clone(draftRef.current);if(!current)return;
-  if(JSON.stringify(current.project)===JSON.stringify(p)){setDirty(false);return current}
+  if(JSON.stringify(current.project)===JSON.stringify(p)){setDirty(false);setSaveFailed(false);return current}
   setSaving(true);const promise=api('/projects/'+current.id,{revision:current.revision,project:p},'PUT');savingRef.current=promise;
-  try{const r=await promise;recordRef.current=r;setRecord(r);setDirty(JSON.stringify(draftRef.current)!==JSON.stringify(p));setProjects(prev=>[r,...prev.filter(x=>x.id!==r.id)]);return r}
+  try{const r=await promise;if(saveFailed)setError('');setSaveFailed(false);recordRef.current=r;setRecord(r);setDirty(JSON.stringify(draftRef.current)!==JSON.stringify(p));setProjects(prev=>[r,...prev.filter(x=>x.id!==r.id)]);return r}
   catch(e){
    if(e instanceof WorkspaceError && (e.status===409||e.status===404))setConflict(true);
+   if(!user)setSaveFailed(true);
    alertError(e);throw e
   }finally{savingRef.current=null;setSaving(false)}
  }
@@ -186,6 +191,8 @@ export default function Workspace(props: WorkspaceSession & Preferences){
    {error&&<button className="primary" onClick={()=>setRetry(value=>value+1)}>{txt('Thử lại','Try again')}</button>}</div>;
  return <AccountMode.Provider value={!!user}><div className={'app '+(advanced?'advanced-mode':'guided-mode')}>
   <WorkspaceNav {...nav}/>
+  {localFolder&&<LocalDraftRecovery key={localFolder} folder={localFolder} projects={projects} api={api}
+    open={addAndOpen} copyName={copyName} download={downloadJson}/>}
   {historySource&&<VersionHistory source={historySource} api={api} close={()=>setHistorySource(null)}
     download={downloadJson} restored={entry=>{
      setHistorySource(null);addAndOpen(entry);
@@ -197,6 +204,13 @@ export default function Workspace(props: WorkspaceSession & Preferences){
     close={()=>setRenaming(false)} apply={name=>{edit(project=>{project.name=name});setRenaming(false)}}/>}
   <main>
    <WorkspaceHeader prefs={props} nav={nav} name={draft?.name} device={device}/>
+   {localFolder&&dirty&&!conflict&&(saveFailed||draftUnavailable)&&<div className="banner warning save-conflict local-draft" role="alert">
+    <span>{error&&saveFailed&&<>{error} </>}{draftUnavailable
+     ?txt('Trình duyệt không giữ được bản nháp. Lưu hoặc tải JSON trước khi rời trang.','Draft storage unavailable. Save or download JSON before leaving.')
+     :txt('Bản nháp chỉ còn trong tab này. Thử lưu lại hoặc tải JSON trước khi đóng tab.','This draft is only in this tab. Retry saving or download JSON before closing.')}</span>
+    <button className="secondary" disabled={busy||saving} onClick={()=>act(save)}>{txt('Thử lưu lại','Retry save')}</button>
+    <button className="text-btn" onClick={()=>downloadJson('LAILA-draft.json',draft)}>{txt('Tải JSON','Download JSON')}</button>
+   </div>}
    {conflict&&<div className="banner warning save-conflict" role="alert">
     <span>{txt('Chưa thể lưu bản nháp. Dự án gốc đã thay đổi hoặc đã được chuyển vào thùng rác.','Draft not saved. The original project changed or was moved to trash.')}</span>
     <button className="secondary" disabled={busy} onClick={()=>recoverDraft(true)}>{txt('Lưu thành bản sao','Save as a copy')}</button>
@@ -204,7 +218,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
    </div>}
    {user&&page==='account'&&<AccountSettings {...props} user={user} save={save} reload={refreshLibrary}/>}
    {user&&page==='setup'&&<Environment system={system}/>}
-   {error&&!deleteTarget&&!conflict&&<div className="banner error" role="alert"><AlertCircle size={18}/><span>{error}</span><button onClick={()=>setError('')} aria-label={t("Đóng lỗi")}><X size={16}/></button></div>}
+   {error&&!deleteTarget&&!conflict&&!(localFolder&&dirty&&saveFailed)&&<div className="banner error" role="alert"><AlertCircle size={18}/><span>{error}</span><button onClick={()=>setError('')} aria-label={t("Đóng lỗi")}><X size={16}/></button></div>}
    {notice&&<div className="banner notice" role="status"><Check size={17}/><span>{notice}</span><button onClick={()=>setNotice('')} aria-label={t("Đóng thông báo")}><X size={16}/></button></div>}
    {!user&&system&&(!system.engine_ready||(draft?.backend==='torch'&&!system.engine_torch))&&<div className="banner warning"><Cpu size={18}/><span>{t("Một bước trước khi bắt đầu: chuẩn bị môi trường Python để train model. API và giao diện đã sẵn sàng.")}</span><button className="primary" disabled={system.setup?.state==='RUNNING'} onClick={()=>{setPage('setup');act(()=>api('/system/setup',{profile:draft?.backend==='torch'?'auto':'tabular'}))}}>{draft?.backend==='torch'?t('Cài PyTorch tự động'):t('Cài ML nhẹ · Iris / CSV')}</button></div>}
    {!user&&page==='studio'&&draft?.backend==='torch'&&hardware?.gpus?.length>0&&system?.torch_version?.includes('+cpu')&&<div className="banner warning"><Cpu size={18}/><span>{t("Máy có")} {hardware.gpus.length} {t("GPU NVIDIA, nhưng engine đang dùng PyTorch CPU.")}</span><button className="secondary" onClick={()=>setPage('setup')}>{t("Thiết lập GPU")}</button></div>}

@@ -1,5 +1,9 @@
 # Kết quả kiểm thử web · 15/12/2026
 
+## Cài đặt Windows và khôi phục bản nháp
+
+Bản cài mới trên Ubuntu đạt. Windows ở e0cc8bd lỗi Get-FileHash trong Windows PowerShell, đang thử lại. Trên Chromium 156 với wheel, tests/browser/local_journey.py đã thử ngắt PUT, tải JSON, lưu lại, tải lại tab, sửa trong tab khác và tạo bản sao tại 320 px. Không có lỗi trang, HTTP 5xx hay yêu cầu tới API tài khoản.
+
 ## Khởi động bản cá nhân · 15/12/2026
 
 Linux x86-64, Python 3.12, uv 0.7.8 và 0.13.9. Chạy `uv run --no-sync python tests/ops/local_launch.py` với đường dẫn có dấu và khoảng trắng. Iris hoàn tất, khởi động lại với UV_OFFLINE=1 giữ nguyên dự án và kết quả. Thử thêm với `--bundle` trên ZIP đã giải nén. Bổ sung --no-bin khi uv hỗ trợ để không cài liên kết Python vào PATH người tạo gói.
