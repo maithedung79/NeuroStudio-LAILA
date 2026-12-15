@@ -34,17 +34,21 @@
 
 ## 2. Kết quả kiểm thử đã quan sát trực tiếp
 
-- **Frontend unit tests & build (`5677a9d`):** `npm test --prefix apps/web` đạt **42/42**; `tsc --noEmit && vite build` biên dịch thành công **2427 module** (`13.53s`), các tệp bundle trong `src/neurostudio/static/assets/` dùng line ending **LF**.
-- **Pure-Python & tabular `.venv` (khi không có PyTorch, `d51c12d` / `16ec153`):**
-  - `ruff check src tests scripts`: **All checks passed** (mã thoát `0`).
-  - `pytest tests/test_local4b_tasks_and_torch.py`: **3 passed, 6 skipped** (tự động skip 6 ca cần `torch`).
-  - `pytest tests/test_validation_and_compiler.py tests/test_local3_install_and_backup.py`: **4 passed** + **5 passed**.
+- **Frontend unit tests & build (`f56e892`):** `npm test --prefix apps/web` đạt **42/42**; `tsc --noEmit && vite build` biên dịch thành công **2427 module** (`16.68s`), `src/neurostudio/static/index.html` (`630` byte) và toàn bộ tệp bundle trong `src/neurostudio/static/assets/` dùng line ending **LF**.
+- **Pure-Python & toàn bộ `pytest` trên `.venv` (khi không có PyTorch, `f56e892`):**
+  - `ruff check src tests scripts`: **All checks passed** (`exit 0`).
+  - `pytest -v` (toàn bộ 216 ca): **205 passed, 11 skipped, 0 failed** trong **169.57s** (11 ca skip thuộc PyTorch CPU, Docker worker và Linux broker).
   - `pytest tests/test_local5_diagnostics_and_a11y.py`: **2 passed** (`redacted: true`, che `<workspace>` & `<home>`).
+- **Wheel + Offline Bundle + Web E2E CI matrix (`f56e892`):**
+  - Build `neurostudio-0.0.1b1-py3-none-any.whl`, cài sạch vào `.venv-wheel` với hai lockfile (`--require-hashes`), `uv pip check` **27 gói tương thích**.
+  - `tests/ops/local_launch.py` (từ source `startup=67.5s` và từ offline bundle ZIP `115.1 MB`, `startup=67.5s` kèm restart offline): **PASS**.
+  - Chromium `151.0` `tests/browser/local_journey.py --python .venv-wheel\Scripts\python.exe --offline-zip`: **PASS đủ 12/12 bước** (gồm tạo gói offline ZIP từ UI ở 320px).
+  - Chromium `151.0` `tests/browser/web_journey.py --python .venv-wheel\Scripts\python.exe`: **PASS toàn bộ** (kèm chế độ `--local` tách kho và 0 lỗi browser / 0 HTTP 5xx).
 - **Cô lập PyTorch CPU + UMAP (`.venv-torch-cpu`: `torch 2.8.0+cpu`, `torchvision 0.23.0+cpu`, `umap-learn 0.5.7`, `scikit-learn 1.6.1`):**
-  - `pytest tests/test_local4b_tasks_and_torch.py tests/test_local4a_exploration_learning.py -v`: **13 passed, 0 failed, 0 skipped** trong **99.36s**.
+  - `pytest tests/test_local4b_tasks_and_torch.py tests/test_local4a_exploration_learning.py -v`: **13 passed, 0 failed, 0 skipped** trong **99.36s** (ghi nhận trên code `d51c12d`, phần sửa sau đó trong `16ec153`–`f56e892` không đổi logic `engine/tasks.py` hay `engine/exploration.py`).
 - **Đa trình duyệt Playwright `1.62.0` (`Chromium 151.0.7922.34`, `Firefox 153.0`, `WebKit 26.5`):**
   - `tests/browser/local_a11y_and_help.py`: **PASS** trên cả **Chromium**, **Firefox**, và **WebKit** (toàn bộ 9 màn hình cục bộ, VI/EN, Light/Dark/High-Contrast, 1440px & 320px không tràn ngang, skip link, Escape dialog, import CSV, kiểm tra JSON diagnostics không lộ home path/dữ liệu CSV).
-  - `tests/browser/local_journey.py`: **PASS** đủ 11/11 bước trên **Firefox 153.0** (`16ec153`) và **WebKit 26.5** (`5677a9d`).
+  - `tests/browser/local_journey.py`: **PASS** đủ 12/12 bước trên **Chromium 151.0** (`f56e892` + `--offline-zip`), đủ 11/11 bước trên **Firefox 153.0** (`16ec153`) và **WebKit 26.5** (`5677a9d`).
   - `tests/browser/local_tabular_e2e.py`: **PASS** trên **Chromium 151.0.7922.34** (`5677a9d`).
 
 ---
