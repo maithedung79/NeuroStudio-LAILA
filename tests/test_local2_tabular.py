@@ -19,14 +19,46 @@ from neurostudio.core.schema import Project
 from neurostudio.core.templates import template
 from neurostudio.core.validation import validate
 from neurostudio.engine.data import profile
+from neurostudio.engine.exploration import frame_data
 from neurostudio.engine.portable import (
     audit_duplicate_splits,
     evaluate_holdout,
     inference,
+    tabular_data,
     train,
 )
 from neurostudio.engine.split_import import build as build_splits
 from neurostudio.util import file_hash
+
+
+def test_85_diabetes_uses_the_previewed_target_in_training_and_export(tmp_path):
+    from sklearn.datasets import load_diabetes
+
+    data = load_diabetes(as_frame=True).frame
+    desc = {"id": "diabetes", "kind": "diabetes", "hash": "sklearn-diabetes-v1"}
+    config = template("regression")
+    config.data.target = "bmi"
+    run = tmp_path / "run"
+    spec = compile_project(config, run / "compiled-project")
+    frame, target, _ = tabular_data(spec, desc)
+    np.testing.assert_array_equal(target, data["bmi"])
+    assert "bmi" not in frame and "target" in frame
+    assert "bmi" not in frame_data(desc, "bmi")
+    assert profile(desc, "bmi")["summary"]["bmi"]["max"] == max(target)
+    train(spec, desc, run)
+    manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["features"] == list(frame.columns)
+    with ZipFile(export_run(run, tmp_path / "export")) as archive:
+        archive.extractall(tmp_path / "standalone")
+    result = subprocess.check_output(
+        [sys.executable, "-E", "evaluate.py"], cwd=tmp_path / "standalone", timeout=60
+    )
+    assert json.loads(result)["rmse"] == pytest.approx(
+        evaluate_holdout(spec, desc, run, save=False)["rmse"]
+    )
+    spec["data"]["target"] = "missing"
+    with pytest.raises(ValueError, match="TARGET_MISSING"):
+        tabular_data(spec, desc)
 
 
 def _write_vietnamese_csv(path: Path, *, include_missing_target: bool = False, include_dup: bool = True) -> Path:

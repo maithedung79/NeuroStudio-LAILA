@@ -121,22 +121,28 @@ def resolved_splits(y,data,seed,descriptor):
     return splits
 
 
+def tabular_frame(descriptor, *, nrows=None):
+    """Expose the same named columns to the data preview and the exported trainer."""
+    import pandas as pd
+    if descriptor["kind"] == "iris":
+        from sklearn.datasets import load_iris
+        iris = load_iris(as_frame=True)
+        return iris.data.assign(target=iris.target_names[iris.target])
+    if descriptor["kind"] == "diabetes":
+        from sklearn.datasets import load_diabetes
+        return load_diabetes(as_frame=True).frame
+    return pd.read_csv(descriptor["path"], nrows=nrows, encoding="utf-8-sig")
+
+
 def tabular_data(spec, descriptor):
     import numpy as np
     import pandas as pd
-    from sklearn.datasets import load_iris
     from sklearn.preprocessing import LabelEncoder
-    if descriptor["kind"] == "iris":
-        ds = load_iris(as_frame=True)
-        frame = ds.data; target = pd.Series([ds.target_names[i] for i in ds.target], name="target")
-    elif descriptor['kind']=='diabetes':
-        from sklearn.datasets import load_diabetes
-        ds=load_diabetes(as_frame=True);frame=ds.data;target=ds.target
-    else:
-        raw = pd.read_csv(descriptor["path"], encoding="utf-8-sig")
-        col = spec["data"]["target"]
-        if col not in raw.columns: raise ValueError(f"TARGET_MISSING: Không tìm thấy cột {col}.")
-        target = raw[col]; frame = raw.drop(columns=[col])
+    frame = tabular_frame(descriptor)
+    col = spec["data"]["target"]
+    if col not in frame.columns:
+        raise ValueError(f"TARGET_MISSING: Không tìm thấy cột {col}.")
+    target = frame.pop(col)
     if target.isna().any(): raise ValueError("TARGET_MISSING: Nhãn không được để trống.")
     if spec["data"]["features"]:
         missing_features = [c for c in spec["data"]["features"] if c not in frame.columns]

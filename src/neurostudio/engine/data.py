@@ -30,14 +30,9 @@ def extract_images(archive, destination):
 
 def profile(descriptor, target="target"):
     import numpy as np
-    import pandas as pd
-    if descriptor["kind"]=="iris":
-        from sklearn.datasets import load_iris
-        ds=load_iris(as_frame=True);frame=ds.data.copy();frame["target"]=[ds.target_names[i] for i in ds.target]
-    elif descriptor['kind']=='diabetes':
-        from sklearn.datasets import load_diabetes
-        frame=load_diabetes(as_frame=True).frame
-    elif descriptor["kind"]=="csv":frame=pd.read_csv(descriptor["path"],nrows=250001,encoding="utf-8-sig")
+    if descriptor["kind"] in {"iris", "diabetes", "csv"}:
+        from .portable import tabular_frame
+        frame = tabular_frame(descriptor, nrows=250001)
     else:
         from PIL import Image
         if descriptor["kind"]=="cifar10":

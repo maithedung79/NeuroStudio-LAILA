@@ -12,8 +12,9 @@ def frame_data(descriptor,target='target'):
     import pandas as pd
     if descriptor['kind'] in ['iris','diabetes']:
         from sklearn.datasets import load_iris,load_diabetes
-        return (load_iris if descriptor['kind']=='iris' else load_diabetes)(as_frame=True).data
-    frame=pd.read_csv(descriptor['path'],encoding='utf-8-sig')
+        frame=(load_iris if descriptor['kind']=='iris' else load_diabetes)(as_frame=True).data
+    else:
+        frame=pd.read_csv(descriptor['path'],encoding='utf-8-sig')
     if target in frame:frame=frame.drop(columns=target)
     return frame
 
