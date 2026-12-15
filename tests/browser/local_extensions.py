@@ -173,6 +173,71 @@ def notebook(page, python, root):
     print("PASS #86 notes, comparison and saved choice after restart, historical copy")
 
 
+def offline_reports(page, python, root):
+    reports = []
+    with studio(python, root, free_port(), local=True) as url:
+        api = LocalApi(page, url)
+        for template in ["iris", "regression"]:
+            spec = api.get("templates").json()[template]
+            spec["name"] = "Thử <img src=x> & kết quả " + template + " dài" * 12
+            project = api.write("projects", data=spec)
+            run = api.train(project)
+            other = api.train(project) if template == "iris" else None
+            api.write(
+                "projects/" + project["id"],
+                "PUT",
+                data={
+                    "project": {**spec, "name": "New name"},
+                    "revision": project["revision"],
+                },
+            )
+            page.goto(url)
+            page.locator(".open-project").filter(has_text="New name").first.click()
+            nav(page, "Đánh giá")
+            page.get_by_label("Chọn run đánh giá").select_option(run["id"])
+            if other:
+                page.get_by_label("Chọn run để so sánh").select_option(other["id"])
+                expect(page.locator(".experiment-diff")).to_be_visible()
+            panel = page.locator(".experiment-report")
+            panel.locator("summary").click()
+            expect(panel.frame_locator("iframe").locator("h2").first).to_have_text(
+                spec["name"]
+            )
+            with page.expect_download() as downloaded:
+                panel.get_by_role("button", name="Tải báo cáo HTML").click()
+            path = root.parent / (template + ".html")
+            downloaded.value.save_as(path)
+            reports.append((run, path, other))
+            assert not [j for j in api.get("runs").json() if j["kind"] == "evaluate"]
+            page.goto("about:blank")
+    page.context.set_offline(True)
+    try:
+        for run, path, other in reports:
+            if page.context.browser.browser_type.name == "chromium":
+                # Managed Chromium can disable file URLs. Render the exact saved bytes offline.
+                page.set_content(path.read_text(encoding="utf-8"))
+            else:
+                page.goto(path.as_uri())
+            expect(page.locator("article")).to_have_count(2 if other else 1)
+            expect(page.locator("img,script,link")).to_have_count(0)
+            body = page.locator("body").inner_text()
+            assert "Chưa đánh giá test" in body and str(root) not in body
+            assert "predictions" not in body and "New name" not in body
+            for current in [run, other] if other else [run]:
+                assert current["id"] in body
+                for metric in ["accuracy", "macro_f1", "mae", "rmse", "r2"]:
+                    if metric in current["evaluation"]:
+                        assert str(current["evaluation"][metric]) in body
+            if page.context.browser.browser_type.name == "chromium":
+                assert page.pdf(format="A4").startswith(b"%PDF")
+    finally:
+        page.context.set_offline(False)
+        page.goto("about:blank")
+    print(
+        "PASS #89 offline A4 classification and regression reports, escaped snapshot names"
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python", type=Path, required=True)
@@ -186,6 +251,7 @@ def main():
         page.on("pageerror", lambda error: errors.append(str(error)))
         dataset_library(page, python, Path(folder) / "Kho dữ liệu")
         notebook(page, python, Path(folder) / "notebook")
+        offline_reports(page, python, Path(folder) / "reports")
         assert not errors, errors
         browser.close()
 

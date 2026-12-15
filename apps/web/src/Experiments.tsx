@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react';
+import {ExperimentReport} from './ExperimentReport';
 import {getLanguage} from './i18n';
 import type {StudioApi} from './auth/bootstrap/session';
 
@@ -93,6 +94,7 @@ export function Experiments({api,project,run,compare,select,copy,blocked}:{
         {saved&&<span role="status">{tr('Đã lưu ghi chú','Notes saved')}</span>}
       </div>
     </>}
+    {run?.evaluation&&<ExperimentReport key={run.id} run={run} compare={compare} note={draft?.note??''} warning={!!compare&&!comparable(run,compare)}/>}
     {error&&<p role="alert">{error}</p>}
     <button className="text-btn" disabled={busy} onClick={()=>{if(edited&&!confirm(tr('Bỏ ghi chú chưa lưu?','Discard unsaved notes?')))return;edit(null);notify(false);setError('');reload(n=>n+1)}}>{tr('Đọc lại sổ','Refresh notebook')}</button>
     {run&&compare&&run.id!==compare.id&&<Differences a={run} b={compare}/>}
