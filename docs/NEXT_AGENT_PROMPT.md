@@ -5,7 +5,7 @@ Tiếp tục LAILA Neuro Studio tại GitHub maithedung79/NeuroStudio-LAILA, tr�
 
 Bản mã nguồn có start-local.sh và Start LAILA Local.cmd. Gói offline có Start Local.sh và Start Local.cmd.
 
-Giữ bài kiểm thử tests/browser/local_journey.py cho bản nháp và xung đột giữa các tab.
+Giữ bài kiểm thử tests/browser/local_journey.py cho bản nháp, xung đột giữa các tab và nhân bản sau khi lưu lỗi (c5604d1). Xem kế hoạch sau PR #47 trong docs/HANDOFF.md.
 
 1. Kiểm tra git status -sb, git worktree list, git fetch origin, so sánh với GitHub, xem PR, review và CI. Giữ thay đổi đang có. Nếu PR local đã gộp, kiểm tra main và hỏi chủ dự án nhánh tiếp theo trước khi ghi.
 2. Đọc docs/LOCAL.md, docs/HANDOFF.md, docs/HUONG_DAN_TIEP_QUAN.md, docs/TEAM_ISSUES.md và docs/WEB_TEST_REPORT.md. Ưu tiên cài đặt, lưu dự án, huấn luyện, so sánh và sao lưu. Giữ dữ liệu cũ và tách tài khoản. Không cấp Docker cho web hoặc tự chạy cục bộ nếu broker hỏng.

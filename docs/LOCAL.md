@@ -30,6 +30,8 @@ Khi đổi tên hoặc sửa cấu hình, chờ trạng thái **Đã lưu**. N�
 - Nếu tab khác đã lưu hoặc dự án gốc vào thùng rác, chọn **Lưu thành bản sao** hoặc tải JSON.
 - Khi trình duyệt chặn lưu trữ hoặc báo hết chỗ, tải JSON trước khi rời trang. Đóng tab có thể xóa bản nháp. Bản nháp không thay thế bản sao lưu đầy đủ.
 
+Ở bước **Xuất dự án**, nút **Nhân bản dự án** lưu thay đổi trước khi tạo bản sao. Nếu lưu thất bại, bạn vẫn ở dự án hiện tại. Chọn **Sao lưu project JSON** để giữ bản đang sửa, hoặc thử nhân bản lại khi kết nối ổn định.
+
 ## Giữ dữ liệu
 
 - Kho mặc định nằm trong `%LOCALAPPDATA%\\NeuroStudio` trên Windows và `~/.local/share/NeuroStudio` trên Linux nếu không đổi XDG_DATA_HOME. Xem đường dẫn thực tế trong cửa sổ lệnh.

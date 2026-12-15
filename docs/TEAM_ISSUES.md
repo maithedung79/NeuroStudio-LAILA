@@ -2,6 +2,10 @@
 
 **Bản cá nhân [feat/local-studio](https://github.com/maithedung79/NeuroStudio-LAILA/tree/feat/local-studio)** xuất phát từ `706cfdd` sau khi [PR #42](https://github.com/maithedung79/NeuroStudio-LAILA/pull/42) đã gộp vào main. Chỉ dùng loopback. Xem [cách cài](LOCAL.md). Các mốc về nhánh tài khoản bên dưới là lịch sử.
 
+## Review PR #47
+
+Đã sửa đường nhân bản bỏ qua bước lưu ở `c5604d1`. Bài thử trình duyệt kiểm tra cả lần lưu tiếp tục thất bại và lần nhân bản thành công sau khi có kết nối. Xem [kế hoạch tiếp theo](HANDOFF.md#kế-hoạch-sau-pr-47).
+
 ## Cài đặt Windows và khôi phục bản nháp
 
 Bổ sung hộp thoại khôi phục riêng cho bản cá nhân. Các tab không tự ghi đè bản sửa của nhau. Không đọc bản nháp khi mở tài khoản.
