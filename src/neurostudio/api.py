@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import sys
@@ -50,6 +51,37 @@ class RunInput(BaseModel):
     revision: int = Field(strict=True, ge=1)
     resume_from: str | None = Field(default=None, min_length=1, max_length=128)
     idempotency_key: str | None = Field(default=None, min_length=1, max_length=256)
+
+
+_HOME_PATH_RE=re.compile(r'(?i)(?:[A-Z]:[\\/]+Users[\\/]+[^\\/\s"\']+|/(?:home|Users)/[^/\s"\']+)')
+
+
+def sanitize_diagnostics(value,workspace_root:Path|None=None,home_dir:Path|None=None):
+    """Recursively redact local workspace paths and OS user home directories from diagnostics."""
+    home=Path(home_dir) if home_dir is not None else Path.home()
+    roots=[]
+    if workspace_root is not None:
+        ws=Path(workspace_root)
+        for cand in {str(ws),str(ws.resolve()),ws.as_posix(),ws.resolve().as_posix()}:
+            if cand:roots.append((cand,'<workspace>'))
+    for cand in {str(home),str(home.resolve()),home.as_posix(),home.resolve().as_posix()}:
+        if cand:roots.append((cand,'<home>'))
+    roots.sort(key=lambda item:len(item[0]),reverse=True)
+
+    def clean(obj):
+        if isinstance(obj,str):
+            text=obj
+            for needle,token in roots:
+                if needle in text:text=text.replace(needle,token)
+                elif os.name=='nt' and needle.lower() in text.lower():
+                    text=re.sub(re.escape(needle),token,text,flags=re.IGNORECASE)
+            return _HOME_PATH_RE.sub('<home>',text)
+        if isinstance(obj,dict):return {k:clean(v) for k,v in obj.items()}
+        if isinstance(obj,list):return [clean(v) for v in obj]
+        if isinstance(obj,tuple):return [clean(v) for v in obj]
+        return obj
+
+    return clean(value)
 
 
 def create_app(
@@ -799,8 +831,9 @@ def create_app(
         return current
     @maintenance.get('/api/v1/system/diagnostics')
     def diagnostics():
-        # Excludes datasets, serialized artifacts, task paths and session credentials.
-        return dict(version=__version__,jobs=[dict(id=j['id'],kind=j['kind'],state=j['state'],created=j['created']) for j in store.jobs()],setup=read_json(store.root/'setup.json',{}))
+        # Excludes datasets, serialized artifacts, task paths, local home paths and session credentials.
+        payload=dict(version=__version__,jobs=[dict(id=j['id'],kind=j['kind'],state=j['state'],created=j['created']) for j in store.jobs()],setup=read_json(store.root/'setup.json',{}),redacted=True)
+        return sanitize_diagnostics(payload,store.root)
     app.include_router(workspace)
     app.include_router(maintenance)
     static=Path(__file__).with_name('static')

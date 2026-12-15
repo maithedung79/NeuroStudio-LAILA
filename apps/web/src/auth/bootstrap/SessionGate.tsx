@@ -21,7 +21,9 @@ const signalKey = 'neurostudio-session-change';
 
 function announce(change: 'account' | 'profile') {
   // Storage events are delivered only to other tabs. No account or session data is persisted.
-  localStorage.setItem(signalKey, change + '-' + crypto.randomUUID());
+  try {
+    localStorage.setItem(signalKey, change + '-' + crypto.randomUUID());
+  } catch { /* storage blocked */ }
 }
 
 export function SessionGate({ children }: { children: (props: WorkspaceSession & Preferences) => ReactNode }) {
@@ -54,7 +56,7 @@ export function SessionGate({ children }: { children: (props: WorkspaceSession &
     },
     setTheme(next: string) {
       document.documentElement.dataset.theme = next;
-      localStorage.setItem('neurostudio-theme', next);
+      try { localStorage.setItem('neurostudio-theme', next); } catch { /* storage blocked */ }
       changeTheme(next);
     },
   };
