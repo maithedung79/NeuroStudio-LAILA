@@ -1,6 +1,16 @@
 # Bàn giao Neuro Studio · 15/12/2026
 
-**[Ma trận nghiệm thu #49–#68](LOCAL_ACCEPTANCE.md)** · **[Hướng dẫn chạy cục bộ](LOCAL.md)** · **[Kịch bản thử nghiệm người dùng mới](NOVICE_USABILITY_SCRIPT.md)** · [Báo cáo kiểm thử](WEB_TEST_REPORT.md) · [Bảng đối chiếu issue](TEAM_ISSUES.md). Luôn lấy đầu nhánh hiện tại. Phần bên dưới từ “Mục tiêu hiện tại” trở xuống là lịch sử các đợt trước.
+**[Ma trận nghiệm thu #49–#68, #76–#90](LOCAL_ACCEPTANCE.md)** · **[Hướng dẫn chạy cục bộ](LOCAL.md)** · **[Kịch bản thử nghiệm người dùng mới](NOVICE_USABILITY_SCRIPT.md)** · [Báo cáo kiểm thử](WEB_TEST_REPORT.md) · [Bảng đối chiếu issue](TEAM_ISSUES.md). Luôn lấy đầu nhánh hiện tại. Phần bên dưới từ “Hoàn thành Local 1–5” trở xuống là lịch sử các đợt trước.
+
+## Hoàn thiện Local 1–8 (`#49`–`#68`, `#76`–`#90`) trên `fix/local-issues`
+
+- **Nhánh & PR:** `fix/local-issues` chồng trực tiếp lên `feat/49-thedung-local-complete@88e8501` (đang mở PR `#75` vào `main@13c8305`). **Chưa mở PR riêng cho `fix/local-issues`, chưa merge PR nào và chưa đóng issue `#49`–`#90`.**
+- **Các mốc chính sau `88e8501`:**
+  - Local 6 (`#77`–`#84`): `67dbd30` → `6123c4e` (xử lý đủ 8 nhận xét review PR `#75`: giữ nháp 2 tab, race backup copy, gắn retry đúng dự án/revision, cô lập inference theo run, phục hồi lỗi đọc import, mẫu synthetic không `NaN`, tách hướng dẫn mã nguồn/offline, chặn JSON `null` và hiển thị đủ mảng dự đoán).
+  - Local 7–8 (`#85`–`#90`): `d90123b` → `88421a8` (Thư viện dữ liệu tại trang chủ, Sổ thí nghiệm có revision & diff snapshot, Dự đoán CSV theo lô trong trình duyệt, Kiểm tra sẵn sàng ngoại tuyến chặn mạng bằng `addaudithook`, Báo cáo thí nghiệm HTML độc lập song ngữ in A4, Khôi phục ZIP sao lưu hai pha từ giao diện).
+  - Bổ sung & gia cố: `463fd55` (`#67` kịch bản & CSV tiếng Việt `diem_thi_mau.csv`), `c410cf6` (`#60` assert số tham số, từ chối GPU/thiếu RAM/resume không khớp), `be5bfea` → `f00f2d4` (sửa nháp split sai khi khôi phục, thống nhất `tabular_frame`, chống phản hồi so sánh/xuất về muộn, ghi chú tách theo run, bảo vệ điểm lớp trùng tên `accuracy` kể cả run cũ, diễn tập nâng cấp/quay lui `local_upgrade.py`), `5d496ea` (`#82` khôi phục `feature_dtypes` từ `pipeline.joblib` khi xuất run cũ), `04800e2` (`#66`/`#76` kiểm tra A11y/320px cho bảng Local 6–8 trên 3 trình duyệt).
+- **Kiểm chứng mới nhất (Windows 11 x64, `04800e2`):** `npm test` 42/42, `vite build` sạch, Ruff 0 lỗi, `pytest` 220 passed / 11 skipped, wheel + offline bundle `115.2 MB` + `local_launch.py` (source & bundle) PASS, toàn bộ E2E Chromium (`local_journey`, `local_import`, `local_tabular_e2e`, `local_4a_e2e`, `local_extensions`, `web_journey`, `local_upgrade`) PASS, `local_a11y_and_help` PASS trên Chromium/Firefox/WebKit, `local_journey` PASS 15/15 trên Firefox (WebKit 15/15 bước PASS nhưng có 1 `pageerror` lúc đóng SSE `/events` về `about:blank`), PyTorch CPU + UMAP cô lập PASS 17/17 (0 skip).
+- **Việc còn lại cần quyết định / phần cứng / con người:** chốt chiến lược PR (cập nhật PR `#75` hay mở PR mới / tách Local 6 và Local 7–8 — **không tự merge**), sửa gọn race `EventSource` khi đóng trang trên WebKit nếu muốn `local_journey.py --browser webkit` đạt 0 `pageerror`, thử nghiệm người dùng mới thật (`#67`), máy thứ hai thật sự tách mạng (`#56`), GPU NVIDIA CUDA thật, điện thoại/Safari thật, và review + sign-off `#68`.
 
 ## Hoàn thành Local 1–5 (`#49`–`#68`) trên `feat/49-thedung-local-complete`
 

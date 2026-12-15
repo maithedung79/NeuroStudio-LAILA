@@ -1,5 +1,32 @@
 # Kết quả kiểm thử web · 15/12/2026
 
+## Kiểm thử đầy đủ Local 1–8 (`#49`–`#68`, `#76`–`#90`) trên `fix/local-issues`
+
+Kiểm chứng toàn diện trên nhánh `fix/local-issues` (từ `f00f2d4` + `5d496ea` khôi phục `feature_dtypes` cho export sklearn cũ `#82` + `04800e2` mở rộng kiểm tra A11y/320px cho các bảng Local 6–8 `#66`; chi tiết theo từng issue xem [ma trận nghiệm thu cục bộ](LOCAL_ACCEPTANCE.md)).
+
+- **CI GitHub Actions (Ubuntu + Windows):** [Run `49578638941`](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49578638941) đạt trên cả `ubuntu-latest` và `windows-latest` ở `69ea0c4` (lượt CI cho SHA cuối của `fix/local-issues` chạy tiếp qua `workflow_dispatch`).
+- **Frontend Node tests & build (`04800e2`):** `npm test --prefix apps/web` đạt **42/42** (`1.08s`); `tsc --noEmit && vite build` biên dịch **2435 module** (`8.72s`), `src/neurostudio/static/` khớp sạch với line ending `LF`.
+- **Lint & Python base (`.venv`, Python `3.12.10` không PyTorch):**
+  - `ruff check src tests scripts`: **All checks passed** (`exit 0`).
+  - `pytest -v`: **220 passed, 11 skipped, 0 failed** trong **113.77s** (11 skip thuộc PyTorch CPU, Docker worker và Linux broker), gồm `test_local2_tabular.py` (9/9), `test_experiments.py`, `test_offline_readiness.py`, `test_restore_files.py`.
+- **Wheel sạch + Offline Bundle + Launch (`#56`, `#57`):**
+  - Build `neurostudio-0.0.1b1-py3-none-any.whl`, cài vào venv tạm với `core-runtime.lock` + `engine-base.lock` (`--require-hashes`), `uv pip check` **27 gói tương thích**.
+  - `tests/ops/local_launch.py`: **PASS** từ mã nguồn (`startup=37.4s`) và từ gói ZIP offline (`--bundle`, `115.2 MB`, `startup=36.3s`) kèm restart offline.
+- **Trình duyệt E2E trên wheel sạch (Playwright `1.62.0`, Chromium `151.0.7922.34`):**
+  - `tests/browser/local_journey.py --offline-zip`: **PASS 16/16 mốc** (gồm tạo ZIP offline ở 320px, `#77`, `#80`, `#81`, `#84`, backup/restore, export CLI).
+  - `tests/browser/local_import.py`: **PASS 5/5** (`63.9s`, cả chế độ local & account).
+  - `tests/browser/local_tabular_e2e.py`: **PASS 3/3** (`60.6s`, `#51`–`#55`, `#78`, `#84`).
+  - `tests/browser/local_4a_e2e.py`: **PASS 3/3** (`35.8s`, `#58`, `#59`, `#88`).
+  - `tests/browser/local_extensions.py`: **PASS 10/10** (`120.2s`, `#54`, `#80`, `#85`–`#90`, gồm legacy class scores, báo cáo A4 VI/EN và khôi phục tệp A→B→C).
+  - `tests/browser/web_journey.py`: **PASS 11/11** (`54.5s`, chế độ tài khoản + tách kho `--local`, 0 lỗi browser / 0 HTTP 5xx).
+  - `tests/browser/local_upgrade.py`: **PASS 3/3** (diễn tập Nâng cấp từ wheel `main@13c8305` lên `fix/local-issues` và Quay lui về `main@13c8305`, bảo toàn kho nguồn, `owner_id IS NULL`, lịch sử, tiến độ học và huấn luyện lại).
+- **Đa trình duyệt (Chromium `151.0.7922.34`, Firefox `153.0`, WebKit `26.5`):**
+  - `tests/browser/local_a11y_and_help.py` (gồm `.dataset-library`, `.offline-readiness`, `.restore-file` ở 1440px VI & 320px EN): **PASS** trên **Chromium** (`19.2s`), **Firefox** (`29.3s`), và **WebKit** (`25.9s`).
+  - `tests/browser/local_journey.py`: **PASS 15/15** trên **Firefox 153.0** (`154.2s`). Trên **WebKit 26.5**, 15/15 bước chức năng đều `PASS`, nhưng cuối phiên gặp 1 `pageerror` khi đóng trang lúc SSE/fetch `/api/v1/runs/<id>/events` đang mở (`... due to access control checks.`); chạy tách `test_empty_and_broken_csv` + `csv_roundtrip` trực tiếp trên WebKit 26.5 đạt với 0 `pageerror`.
+- **Cô lập PyTorch CPU + UMAP (venv tạm: `torch 2.8.0+cpu`, `torchvision 0.23.0+cpu`, `umap-learn 0.5.7`, `scikit-learn 1.6.1`):**
+  - `pytest tests/test_local4b_tasks_and_torch.py tests/test_local4a_exploration_learning.py tests/test_offline_readiness.py -v`: **17 passed, 0 failed, 0 skipped** trong **176.99s** (gồm toàn bộ assert mới của `c410cf6` cho `#60`).
+- **Chưa kiểm chứng trên phần cứng/con người thật:** GPU NVIDIA CUDA vật lý, máy thứ hai thật sự tách mạng, điện thoại thật / Apple Safari vật lý, buổi thử người dùng mới (`#67`), và sign-off nghiệm thu cuối (`#68`).
+
 ## Hoàn thiện Local 1–5 (`#49`–`#68`) trên `feat/49-thedung-local-complete`
 
 Triển khai toàn bộ lộ trình Local 1–5 trên nhánh `feat/49-thedung-local-complete` (tách từ `main` ở `13c8305`; đối chiếu từng issue và giới hạn phần cứng xem [ma trận nghiệm thu cục bộ](LOCAL_ACCEPTANCE.md) và [hướng dẫn chạy cục bộ](LOCAL.md)).
