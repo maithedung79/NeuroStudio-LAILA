@@ -143,9 +143,25 @@ class Workspace:
         finally:
             db.close()
 
-    def create(self, body):
+    def create(self, body, *, import_job=None):
         with self.connect(charge=True) as db:
+            if import_job is not None:
+                # The import and its first project share a durable link. A lost
+                # HTTP acknowledgement must not create a second project.
+                job = _job(_owned_row(db, "jobs", import_job, self.owner_id))
+                if job["kind"] != "import" or job["state"] != "COMPLETED":
+                    raise Conflict("Tác vụ nhập dữ liệu chưa hoàn tất.")
+                spec = job["spec"]
+                dataset_id = (spec.get("split_import") or {}).get("dataset_id") or (
+                    spec.get("dataset") or {}
+                ).get("id")
+                if not dataset_id or body["data"]["dataset_id"] != dataset_id:
+                    raise Conflict("Dữ liệu không khớp với tác vụ nhập.")
+                if job["project_id"]:
+                    return _project(project_row(db, job["project_id"], self.owner_id))
             identifier = create_project(db, body, self.owner_id)
+            if import_job is not None:
+                db.execute("UPDATE jobs SET project_id=? WHERE id=?", (identifier, import_job))
             return _project(project_row(db, identifier, self.owner_id))
 
     def clone(self, identifier, *, name=None):

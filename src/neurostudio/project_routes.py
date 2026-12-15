@@ -54,8 +54,8 @@ def projects(store: CurrentWorkspace):
 
 
 @router.post("/projects")
-def create(store: CurrentWorkspace, project: InputProject):
-    return store.create(project_body(store, project))
+def create(store: CurrentWorkspace, project: InputProject, import_job: str | None = None):
+    return store.create(project_body(store, project), import_job=import_job)
 
 
 @router.get("/project-trash")
