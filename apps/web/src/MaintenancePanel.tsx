@@ -1,4 +1,70 @@
-import {t} from './i18n';
-import React,{useState} from 'react';
-import {getLanguage} from './i18n';
-export function MaintenancePanel({api,jobs,onError}:{api:(p:string,b?:any)=>Promise<any>,jobs:any[],onError:(e:any)=>void}){const en=getLanguage()==='en';const [profile,setProfile]=useState('tabular'),[busy,setBusy]=useState(false);return <section className="card"><h2>{en?'Offline installation & updates':t('Cài đặt offline và cập nhật')}</h2><p>{en?'Build an offline bundle for this operating system. Includes Python, the app and selected dependencies. Datasets and pretrained weights are excluded. Creating the bundle needs internet; running the completed bundle does not.':t('Tạo bộ cài offline cho hệ điều hành hiện tại, gồm Python, ứng dụng và dependencies đã chọn. Không kèm dataset hay pretrained weights. Cần mạng khi tạo gói; gói hoàn chỉnh chạy không cần mạng.')}</p><label>{en?'Offline profile':'Profile offline'}<select value={profile} onChange={e=>setProfile(e.target.value)}><option value="tabular">ML - CSV / Iris</option><option value="analysis">ML + UMAP</option><option value="cpu">ML + PyTorch CPU - larger download</option></select></label><button className="secondary" disabled={busy||jobs.some(j=>j.kind==='offline_bundle'&&!['COMPLETED','FAILED','CANCELLED','INTERRUPTED'].includes(j.state))} onClick={async()=>{setBusy(true);try{await api('/system/offline-bundle',{profile})}catch(e){onError(e)}finally{setBusy(false)}}}>{en?'Build offline bundle':t('Tạo bộ cài offline')}</button>{jobs.filter(j=>j.kind==='offline_bundle').map(j=><div className="column-stat" key={j.id}><span>{profile} - {j.state}</span>{j.state==='COMPLETED'&&<a className="secondary" href={'/api/v1/runs/'+j.id+'/download'}>{en?'Download ZIP':t('Tải ZIP')}</a>}{j.error&&<p>{j.error}</p>}</div>)}<details><summary>{en?'Update application source':t('Cập nhật source ứng dụng')}</summary><ol>{(en?['Create a workspace backup using the controls below.','Stop the launcher after active jobs finish.','Extract the new source release to a separate directory; keep the old version for rollback.','Start the new launcher with the same --data-dir. If rollback is needed, stop it and start the previous source version with that workspace. Restore a backup to a new workspace when schemas are incompatible.']:[t('Tạo backup workspace bằng mục bên dưới.'),t('Dừng launcher sau khi các job hoàn tất.'),t('Giải nén source mới vào thư mục riêng, giữ source cũ để rollback.'),t('Chạy launcher mới với cùng --data-dir. Khi cần rollback, dừng bản mới rồi chạy source cũ. Nếu schema không tương thích, restore backup sang workspace mới.')]).map(text=><li key={text}>{text}</li>)}</ol></details></section>}
+import React, {useState} from 'react';
+import {getLanguage, t} from './i18n';
+import {statusNames, terminal} from './jobLabels';
+
+const profiles: Record<string, string> = {
+  tabular: 'ML - CSV / Iris',
+  analysis: 'ML + UMAP',
+  cpu: 'ML + PyTorch CPU',
+};
+
+type Props = {
+  api: (path: string, body?: any) => Promise<any>;
+  jobs: {id: string; kind: string; state: string; profile?: string; error?: string}[];
+  onError: (error: any) => void;
+};
+
+export function MaintenancePanel({api, jobs, onError}: Props) {
+  const en = getLanguage() === 'en';
+  const [profile, setProfile] = useState('tabular');
+  const [busy, setBusy] = useState(false);
+  const bundles = jobs.filter(job => job.kind === 'offline_bundle');
+
+  async function build() {
+    setBusy(true);
+    try {
+      await api('/system/offline-bundle', {profile});
+    } catch (error) {
+      onError(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="card">
+    <h2>{t('Cài đặt offline và cập nhật')}</h2>
+    <p>{t('Tạo bộ cài offline cho hệ điều hành hiện tại, gồm Python, ứng dụng và dependencies đã chọn. Không kèm dataset hay pretrained weights. Cần mạng khi tạo gói; gói hoàn chỉnh chạy không cần mạng.')}</p>
+    <label>
+      {t('Profile offline')}
+      <select value={profile} onChange={e => setProfile(e.target.value)}>
+        {Object.entries(profiles).map(([key, name]) =>
+          <option key={key} value={key}>
+            {name}{key === 'cpu' && (en ? ' - larger download' : ' - dung lượng lớn')}
+          </option>
+        )}
+      </select>
+    </label>
+    <button className="secondary" disabled={busy || bundles.some(job => !terminal.includes(job.state))} onClick={build}>
+      {t('Tạo bộ cài offline')}
+    </button>
+    {bundles.map(job => {
+      const label = (job.profile && profiles[job.profile]) || (en ? 'Offline bundle' : 'Bộ cài offline');
+      return <div className="column-stat" key={job.id}>
+        <span>{label} · {t(statusNames[job.state] || job.state)}</span>
+        {job.state === 'COMPLETED' &&
+          <a className="secondary" href={'/api/v1/runs/' + job.id + '/download'}
+             aria-label={t('Tải ZIP') + ' ' + label}>{t('Tải ZIP')}</a>}
+        {job.error && <p>{job.error}</p>}
+      </div>;
+    })}
+    <details>
+      <summary>{t('Cập nhật source ứng dụng')}</summary>
+      <ol>
+        <li>{t('Tạo backup workspace bằng mục bên dưới.')}</li>
+        <li>{t('Dừng launcher sau khi các job hoàn tất.')}</li>
+        <li>{t('Giải nén source mới vào thư mục riêng, giữ source cũ để rollback.')}</li>
+        <li>{t('Chạy launcher mới với cùng --data-dir. Khi cần rollback, dừng bản mới rồi chạy source cũ. Nếu schema không tương thích, restore backup sang workspace mới.')}</li>
+      </ol>
+    </details>
+  </section>;
+}

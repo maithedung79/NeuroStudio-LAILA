@@ -20,15 +20,19 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: '1'
+      WHEEL_PYTHON: ${{ matrix.os == 'windows-latest' && '.venv-wheel/Scripts/python.exe' || '.venv-wheel/bin/python' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.7.8'
           python-version: '3.12'
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: npm
@@ -45,6 +49,12 @@ jobs:
       - name: Typecheck and build frontend
         working-directory: apps/web
         run: npm run build
+
+      - name: Verify the web assets shipped in source downloads
+        if: runner.os == 'Linux'
+        run: |
+          git status --short -- src/neurostudio/static
+          test -z "$(git status --porcelain -- src/neurostudio/static)"
 
       - name: Sync Python engine and dev dependencies
         run: uv sync --extra engine --extra dev --locked
@@ -63,3 +73,29 @@ jobs:
 
       - name: Build Python wheel
         run: uv build --wheel
+
+      - name: Install wheel with locked CPU dependencies
+        shell: bash
+        run: |
+          uv venv .venv-wheel --python 3.12
+          uv pip install --python "$WHEEL_PYTHON" --require-hashes \
+            -r src/neurostudio/core-runtime.lock -r src/neurostudio/engine-base.lock
+          uv pip install --python "$WHEEL_PYTHON" --no-deps dist/*.whl
+          uv pip check --python "$WHEEL_PYTHON"
+
+      - name: Install Chromium for local browser checks
+        run: uv run --no-project --python 3.12 --with playwright==1.62.0 python -m playwright install --only-shell chromium
+
+      - name: Check drafts, download the offline ZIP, compare CSV runs, export and restore
+        shell: bash
+        run: |
+          if ! uv run --no-project --python 3.12 --with playwright==1.62.0 python -u tests/browser/local_journey.py \
+              --python "$WHEEL_PYTHON" --offline-zip dist/laila-local.zip 2>&1 | tee journey.log; then
+            # Show the failing assertion directly in the PR checks.
+            details=$(tail -n 20 journey.log | tr -d '\r' | sed 's/%/%25/g')
+            echo "::error title=Local browser checks::${details//$'\n'/%0A}"
+            exit 1
+          fi
+
+      - name: Start the downloaded ZIP with a fresh cache, train Iris and restart offline
+        run: uv run --no-sync python tests/ops/local_launch.py --bundle dist/laila-local.zip

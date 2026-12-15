@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from neurostudio.api import create_app
 from neurostudio.core.templates import template
 from neurostudio.engine.data import extract_images
+from neurostudio.storage import Store
 from neurostudio.util import safe_child
 
 
@@ -49,6 +50,24 @@ def test_local_host_origin_and_csrf_guards(tmp_path: Path) -> None:
     csrf_fail = client.post("/api/v1/projects", json=template("iris").model_dump())
     assert csrf_fail.status_code == 403
     assert csrf_fail.json()["detail"] == "CSRF_REJECTED"
+
+
+def test_run_list_keeps_each_offline_profile_without_the_build_spec(tmp_path: Path) -> None:
+    client, _ = _make_client(tmp_path)
+    store = Store(tmp_path)
+    bundles = {}
+    for profile in ("tabular", "analysis", "cpu"):
+        spec = {"profile": profile, "output_directory": str(tmp_path)}
+        bundles[store.enqueue("offline_bundle", spec)["id"]] = profile
+    other = store.enqueue("doctor", {"profile": "unrelated"})
+
+    response = client.get("/api/v1/runs")
+    assert response.status_code == 200
+    jobs = {job["id"]: job for job in response.json()}
+    assert {key: jobs[key]["profile"] for key in bundles} == bundles
+    assert "profile" not in jobs[other["id"]]
+    for job in jobs.values():
+        assert "spec" not in job and "output_directory" not in job
 
 
 def test_project_crud_revision_conflict_archive_and_restore(tmp_path: Path) -> None:

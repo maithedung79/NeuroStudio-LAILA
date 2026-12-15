@@ -183,6 +183,13 @@ export default function Workspace(props: WorkspaceSession & Preferences){
  const modalityMismatch=!!draft&&!!selectedDataset&&!compatibleDataset(selectedDataset);
  const gpuOptions=doctor?.engine_python===system?.engine_python&&doctor?.cuda_available?Array.from({length:doctor.cuda_device_count||0},(_,i)=>i):[];
  const txt=(vi:string,en:string)=>language==='vi'?vi:en;
+ const storageWarning=localFolder&&draftUnavailable
+  ?txt('Trình duyệt không giữ được bản nháp. Lưu hoặc tải JSON trước khi rời trang.','Draft storage unavailable. Save or download JSON before leaving.')
+  :null;
+ const downloadDraft=localFolder&&dirty&&
+  <button className="text-btn" onClick={()=>downloadJson('LAILA-draft.json',draft)}>
+   <Download size={16}/>{txt('Tải JSON','Download JSON')}
+  </button>;
  function navigate(next:string){setNotice('');setError('');setPage(next)}
  const nav={user,labs,page,lab,navigate,setLab,count:projects.length,disabled:!draft||busy};
  const tabularOnly=system?.worker_mode==='docker-cpu';
@@ -206,15 +213,16 @@ export default function Workspace(props: WorkspaceSession & Preferences){
   <main>
    <WorkspaceHeader prefs={props} nav={nav} name={draft?.name} device={device}/>
    {localFolder&&dirty&&!conflict&&(saveFailed||draftUnavailable)&&<div className="banner warning save-conflict local-draft" role="alert">
-    <span>{error&&saveFailed&&<>{error} </>}{draftUnavailable
-     ?txt('Trình duyệt không giữ được bản nháp. Lưu hoặc tải JSON trước khi rời trang.','Draft storage unavailable. Save or download JSON before leaving.')
-     :txt('Bản nháp chỉ còn trong tab này. Thử lưu lại hoặc tải JSON trước khi đóng tab.','This draft is only in this tab. Retry saving or download JSON before closing.')}</span>
+    <span>{error&&saveFailed&&<>{error} </>}{storageWarning??txt('Bản nháp chỉ còn trong tab này. Thử lưu lại hoặc tải JSON trước khi đóng tab.','This draft is only in this tab. Retry saving or download JSON before closing.')}</span>
     <button className="secondary" disabled={busy||saving} onClick={()=>act(save)}>{txt('Thử lưu lại','Retry save')}</button>
-    <button className="text-btn" onClick={()=>downloadJson('LAILA-draft.json',draft)}>{txt('Tải JSON','Download JSON')}</button>
+    {downloadDraft}
    </div>}
    {conflict&&<div className="banner warning save-conflict" role="alert">
-    <span>{txt('Chưa thể lưu bản nháp. Dự án gốc đã thay đổi hoặc đã được chuyển vào thùng rác.','Draft not saved. The original project changed or was moved to trash.')}</span>
+    <span>{txt('Chưa thể lưu bản nháp. Dự án gốc đã thay đổi hoặc đã được chuyển vào thùng rác.','Draft not saved. The original project changed or was moved to trash.')}
+     {storageWarning&&<><br/>{storageWarning}</>}
+    </span>
     <button className="secondary" disabled={busy} onClick={()=>recoverDraft(true)}>{txt('Lưu thành bản sao','Save as a copy')}</button>
+    {downloadDraft}
     <button className="text-btn" disabled={busy} onClick={()=>{if(window.confirm(txt('Bỏ bản nháp và mở bản mới nhất?','Discard draft and open the latest version?')))recoverDraft(false)}}>{txt('Tải lại bản mới','Reload latest')}</button>
    </div>}
    {user&&page==='account'&&<AccountSettings {...props} user={user} save={save} reload={refreshLibrary}/>}

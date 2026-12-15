@@ -1,4 +1,4 @@
-"""Verify personal-mode recovery using a wheel, disposable data and a real browser."""
+"""Verify local drafts, CSV training and recovery on an installed wheel."""
 
 import argparse
 import json
@@ -7,6 +7,8 @@ from tempfile import TemporaryDirectory
 
 from playwright.sync_api import expect, sync_playwright
 
+from local_csv import csv_roundtrip
+from local_offline import offline_bundle
 from web_journey import (
     API,
     DESKTOP,
@@ -33,25 +35,26 @@ def reject_save(route):
         route.continue_()
 
 
-def lose_write(page, name):
-    page.route("**/api/v1/projects/*", reject_save)
+def lose_write(page, name, handler=reject_save):
+    page.route("**/api/v1/projects/*", handler)
     page.get_by_role("button", name="Đổi tên dự án").click()
     page.locator("#project-name").fill(name)
     page.locator("#project-name").press("Enter")
     expect(page.locator(".local-draft")).to_be_visible()
-    page.unroute("**/api/v1/projects/*", reject_save)
+    page.unroute("**/api/v1/projects/*", handler)
+
+
+def download_draft(page, container):
+    with page.expect_download() as download:
+        container.get_by_role("button", name="Tải JSON").click()
+    return json.loads(download.value.path().read_text(encoding="utf-8"))
 
 
 def drafts(page, url):
     page.locator(".demo-card").first.click()
     expect(page.locator(".studio")).to_be_visible()
     lose_write(page, "Gặp lỗi mạng")
-    with page.expect_download() as download:
-        page.locator(".local-draft").get_by_role("button", name="Tải JSON").click()
-    assert (
-        json.loads(download.value.path().read_text(encoding="utf-8"))["name"]
-        == "Gặp lỗi mạng"
-    )
+    assert download_draft(page, page.locator(".local-draft"))["name"] == "Gặp lỗi mạng"
     page.get_by_role("button", name="Thử lưu lại").click()
     expect(page.locator(".saved")).to_have_text("Đã lưu")
     expect(page.locator(".local-draft")).to_have_count(0)
@@ -131,11 +134,98 @@ def duplicate_after_failed_save(page):
     print("PASS export waits for save and duplicates the latest project")
 
 
+def interrupted_recovery(page, url):
+    def lose_response(route):
+        if route.request.method == "PUT":
+            assert route.fetch().status == 200
+            route.abort()
+        else:
+            route.continue_()
+
+    page.locator(".demo-card").first.click()
+    expect(page.locator(".studio")).to_be_visible()
+    lose_write(page, "Đã ghi nhưng mất phản hồi", lose_response)
+    page.reload()
+    original = page.locator(".open-project").filter(
+        has_text="Đã ghi nhưng mất phản hồi"
+    )
+    expect(original).to_be_visible()
+    recovery = page.get_by_role("dialog", name="Khôi phục bản nháp")
+    expect(recovery).to_have_count(0)
+    original.click()
+    lose_write(page, "Bản đang khôi phục")
+    page.reload()
+    save = recovery.get_by_role("button", name="Lưu vào dự án")
+    expect(save).to_be_visible()
+
+    # The original changes after the dialog checked its revision.
+    peer = page.context.new_page()
+    peer.goto(url)
+    peer.locator(".open-project").filter(has_text="Đã ghi nhưng mất phản hồi").click()
+    rename(peer, "Đã lưu ở tab thứ hai")
+    with page.expect_response(lambda r: r.request.method == "PUT") as response:
+        save.click()
+    assert response.value.status == 409
+    expect(save).to_have_count(0)
+    assert download_draft(page, recovery)["name"] == "Bản đang khôi phục"
+    recovery.get_by_role("button", name="Lưu thành bản sao").click()
+    expect(recovery).to_have_count(0)
+    expect(page.locator(".studio")).to_be_visible()
+    names = {p["project"]["name"] for p in projects(page)}
+    assert {"Đã lưu ở tab thứ hai", "Bản đang khôi phục (bản sao)"} <= names
+    peer.close()
+    print("PASS lost acknowledgement and revision change during recovery")
+
+
+def storage_conflict(page, url):
+    page.reload()
+    peer = page.context.new_page()
+    peer.goto(url)
+    for tab in (page, peer):
+        tab.locator(".open-project").filter(has_text="Đã lưu ở tab thứ hai").click()
+        expect(tab.locator(".studio")).to_be_visible()
+    rename(peer, "Giữ nguyên bản này")
+    peer.close()
+    before = projects(page)
+    page.set_viewport_size(SMALL)
+    page.evaluate("""() => {
+        const setItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = function(key, value) {
+            if (this === sessionStorage) throw new DOMException('Full', 'QuotaExceededError');
+            return setItem.call(this, key, value);
+        };
+    }""")
+    rename(page, "Bản nháp khi hết chỗ", conflict=True)
+    warning = page.locator(".save-conflict")
+    expect(warning).to_contain_text("Trình duyệt không giữ được bản nháp")
+    fits(page)
+    expect(warning.get_by_role("button", name="Tải JSON")).to_be_in_viewport()
+    draft = download_draft(page, warning)
+    source = next(
+        p["project"] for p in before if p["project"]["name"] == "Giữ nguyên bản này"
+    )
+    assert draft == {**source, "name": "Bản nháp khi hết chỗ"}
+    assert projects(page) == before
+    warning.get_by_role("button", name="Lưu thành bản sao").click()
+    expect(warning).to_have_count(0)
+    page.reload()
+    saved = [p["project"] for p in projects(page)]
+    assert source in saved and {**draft, "name": draft["name"] + " (bản sao)"} in saved
+    print("PASS 320px JSON download and copy during a conflict with full tab storage")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python", type=Path, required=True)
+    parser.add_argument(
+        "--offline-zip",
+        type=Path,
+        help="Build and download a new tabular ZIP through the UI (requires internet)",
+    )
     browser_options(parser)
     args = parser.parse_args()
+    if args.offline_zip and args.offline_zip.exists():
+        parser.error("Choose a new path for --offline-zip")
     python = str(args.python.absolute())
     with TemporaryDirectory(prefix="laila-personal-") as temp, sync_playwright() as pw:
         root = Path(temp) / "Kho cá nhân"
@@ -165,7 +255,12 @@ def main():
             page.goto(url)
             drafts(page, url)
             duplicate_after_failed_save(page)
+            interrupted_recovery(page, url)
+            storage_conflict(page, url)
+            if args.offline_zip:
+                offline_bundle(page, url, args.offline_zip)
             page.goto("about:blank")
+        csv_roundtrip(page, python, Path(temp).resolve())
         assert not errors, errors
         context.close()
         browser.close()

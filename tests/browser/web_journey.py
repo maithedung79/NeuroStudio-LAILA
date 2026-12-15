@@ -66,6 +66,10 @@ def studio(python: str, root: Path, port: int, *, local=False, ttl=86400):
     command = [
         python,
         "-I",
+        # Isolated Python ignores PYTHONUTF8. Redirected Windows logs must
+        # still accept Vietnamese launcher messages and workspace names.
+        "-X",
+        "utf8",
         "-m",
         "neurostudio.launcher",
         "--data-dir",
@@ -88,7 +92,8 @@ def studio(python: str, root: Path, port: int, *, local=False, ttl=86400):
             deadline = time.monotonic() + 45
             while True:
                 if process.poll() is not None or time.monotonic() > deadline:
-                    raise RuntimeError(f"Studio did not start with {python}")
+                    tail = Path(log.name).read_text(encoding="utf-8", errors="replace")[-800:]
+                    raise RuntimeError(f"Studio did not start with {python}\n{tail}")
                 try:
                     with urlopen(url, timeout=2) as response:
                         assert (

@@ -1,4 +1,75 @@
-# Neuro Studio — Kế hoạch tổng thể dự án (Masterplan)
+# LAILA Neuro Studio · Kế hoạch từ bản cá nhân đến website
+
+**Ưu tiên ngày 15/12/2026 — hoàn thiện toàn bộ hành trình trên máy cá nhân trước khi mở dịch vụ nhiều người dùng.** Dùng chung giao diện React, API và lõi huấn luyện Python. Giữ `--local` trên loopback, dùng được mà không cần tài khoản. Các thay đổi chung vẫn phải qua kiểm thử cách ly tài khoản.
+
+Người mới có thể tự nhập dữ liệu, kiểm tra nhãn, huấn luyện hai mô hình, chọn mô hình phù hợp và dự đoán từ trình duyệt. Khi đổi máy, họ chạy được mã Python đã xuất và khôi phục được dự án. Nếu có lỗi, họ biết dữ liệu nào đã lưu và có thể thử lại an toàn.
+
+## Điểm xuất phát
+
+| Đã có bằng chứng | Việc còn phải chứng minh |
+|---|---|
+| [PR #48](https://github.com/maithedung79/NeuroStudio-LAILA/pull/48) kiểm tra bản nháp, xung đột hai tab, bộ cài ZIP cho dữ liệu bảng tải từ giao diện, Iris và khởi động lại trên Ubuntu và Windows. | Cài mới trên máy mất mạng hoàn toàn, nâng cấp từ kho cũ và quay lui với bản sao tương ứng. |
+| [Bài CSV](../tests/browser/local_csv.py) nhập và huấn luyện qua API, so sánh trên giao diện, chạy Python đã xuất và phục hồi kho. [Bài engine](../tests/test_engine_pipeline.py) có hồi quy, kiểm tra chéo và phân cụm. | Đi hết hành trình bằng các nút bấm như người dùng, gồm dữ liệu sai, tải lại trang, hủy, thử lại và đổi dự án. |
+| [Tài khoản](WEB_ACCOUNTS.md), quyền sở hữu, hạn mức, [broker CPU](DOCKER_CPU.md) và quy trình phục hồi đã có trong kho. | Nghiệm thu trên máy đích, đo tải và kiểm tra vận hành trước khi nhận dữ liệu thật. |
+
+## Nhập đúng dữ liệu
+
+**Local 1 · Ngăn huấn luyện nhầm Iris.** Khi nhập CSV từ trang chủ, ứng dụng tạo dự án mẫu trước khi biết tệp có hợp lệ hay không. [Thử nghiệm trên hai phiên bản](WEB_TEST_REPORT.md#nhập-csv-từ-trang-chủ) cho thấy dự án mẫu vẫn còn sau lỗi. Đây là lỗi chặn nghiệm thu bản local.
+
+1. [ ] Thêm kiểm thử Chromium từ kho trống vào [hành trình local](../tests/browser/local_journey.py). Chọn tệp bằng nút **Nhập CSV**, chỉ dùng API để đối chiếu trạng thái lưu. Chạy thử trên bản cũ để xác nhận bài kiểm thử bắt được lỗi.
+2. [ ] Trong [Workspace.tsx](../apps/web/src/Workspace.tsx), rà `importProject`, `upload` và xử lý kết quả tác vụ. Tách bước nhập tệp khỏi tạo dự án. Chỉ lưu dự án mới sau khi nhập thành công với đúng mã dữ liệu. Nếu người dùng đã đổi trang hoặc dự án, cho phép chọn lại tệp đã nhập mà không ghi đè công việc mới.
+3. [ ] Phân biệt lỗi ngay lúc gửi, lỗi xử lý sau khi nhận và hủy giữa chừng. Xóa thông báo đang nhập khi kết thúc, giải thích cách sửa bằng Việt/Anh và cho thử lại. Kiểm tra cả đường nhập ZIP ảnh, thư mục và bộ tệp chia sẵn vì dùng chung logic tạo dự án.
+4. [ ] Chạy lại trên Windows và Ubuntu, cả chế độ cá nhân lẫn đường nhập CSV có tài khoản. Ghi kết quả theo commit vào [báo cáo](WEB_TEST_REPORT.md).
+
+| Ca nghiệm thu | Kết quả bắt buộc sau khi tải lại trang |
+|---|---|
+| Tệp rỗng, CSV lỗi dấu nháy, tác vụ bị hủy | Không có dự án mẫu phát sinh. Dự án đang mở giữ nguyên cấu hình, dữ liệu và lịch sử. |
+| Sửa tệp rồi thử lại, nhấn gửi hai lần | Chỉ có một dự án mới, đúng dữ liệu. Lượt huấn luyện đầu dùng tệp vừa chọn. |
+| Đổi dự án hoặc tải lại khi đang nhập | Không gắn tệp vào dự án khác. Tìm được kết quả thành công trong danh sách dữ liệu hoặc thấy lý do thất bại. |
+
+## Local 2–5 · Hoàn thiện sản phẩm
+
+Thực hiện theo thứ tự dưới đây. Mỗi dòng là một phần có thể trình diễn riêng. Với chức năng đã có, chạy thử trước và chỉ bổ sung phần còn thiếu.
+
+| Mốc | Trải nghiệm cần hoàn thiện | Điều kiện nghiệm thu |
+|---|---|---|
+| **2A · Trang chủ và dự án** | Mở lần đầu có hướng dẫn, mẫu Iris và Diabetes, nhập tệp, tìm dự án gần đây và tiếp tục đúng bước. Làm rõ trạng thái trống, đang lưu, lỗi, xung đột và thùng rác. | Người mới tạo được dự án. Hai tab sửa cùng lúc vẫn giữ được cả hai phương án. Mở lại sau khi khởi động lại, phục hồi phiên bản, nhân bản và khôi phục từ thùng rác đều đúng dữ liệu. |
+| **2B · Dữ liệu và mô hình** | Xem trước cột và kiểu, giá trị thiếu, dòng trùng, nhãn, đặc trưng và tỷ lệ chia. Chọn phân loại hoặc hồi quy, nối khối, sửa tham số và xem lỗi ngay tại khối. | Chạy CSV tiếng Việt với cột đích không ở cuối, cả tệp đơn và bộ chia sẵn. Chặn nhãn sai và trùng dữ liệu giữa các tập. Chỉ học tham số tiền xử lý trên tập huấn luyện. |
+| **2C · Huấn luyện và kết quả** | Theo dõi hàng đợi, tiến độ, tài nguyên, hủy và chạy lại. Hiển thị phiên bản dự án, dữ liệu, cách chia, mô hình và chỉ số của từng lượt. | Tải lại khi đang chạy vẫn thấy đúng lượt. Huấn luyện hai cấu hình trên tập train, so sánh trên cùng tập validation. Cảnh báo rõ khi khác dữ liệu hoặc cách chia. Kiểm thử riêng phân loại và hồi quy, chỉ đánh giá tập test sau khi chọn mô hình. |
+| **2D · Dự đoán và xuất** | Nhập mẫu mới, giải thích lỗi sai cấu trúc, tải chỉ số và dự án Python kèm hướng dẫn. Phân biệt JSON cấu hình, mô hình đã học, ZIP cài đặt và bản sao lưu. | Cùng một mẫu cho cùng nhãn hoặc giá trị trong sai số đã định giữa giao diện và Python chạy ngoài kho mã. Kiểm tra gói xuất không mang theo CSV riêng. |
+| **3 · An toàn dữ liệu và cài đặt** | Chẩn đoán thiếu thư viện, dung lượng và quyền ghi. Sao lưu có kiểm tra toàn vẹn, khôi phục sang thư mục mới, nâng cấp và quay lui. | Thử ngắt ứng dụng, ZIP hỏng, hết chỗ trên ổ thử, đường dẫn có dấu và khoảng trắng. Đối chiếu lịch sử, kết quả và tiến độ học sau phục hồi. Huấn luyện lại được, kho gốc nguyên vẹn. |
+| **4A · Khám phá và học tập** | Hoàn thiện phân cụm, giảm chiều, biểu đồ, xuất kết quả, bài học song ngữ, câu hỏi và lối vào bài thực hành. | Dùng dữ liệu nhỏ cho từng phương pháp được công bố. Mở lại đúng tiến độ học. Khi thiếu UMAP, hướng dẫn cài hoặc chọn phương pháp sẵn có. |
+| **4B · Mô hình nâng cao** | Kiểm tra trình dựng mạng, PyTorch CPU, ảnh, văn bản, âm thanh và chuỗi thời gian. Nêu rõ dung lượng, trọng số cần tải, phần cứng và khả năng tiếp tục từ checkpoint. | Lập bảng cho từng bài toán trong [danh sách tính năng](../README.md#features). Mỗi bài được công bố có mẫu nhỏ, kết quả thực và kiểm tra xuất nếu hỗ trợ. Ghi riêng cấu hình GPU đã thử. Máy chỉ có CPU vẫn làm được toàn bộ phần bảng. |
+| **5 · Bản local dùng hằng ngày** | Rà tất cả màn hình trên máy tính, màn hình hẹp, bàn phím, sáng/tối/tương phản cao, Việt/Anh. Hoàn thiện hướng dẫn cài, trợ giúp tại chỗ và cách báo lỗi đã bỏ dữ liệu nhạy cảm. | Người chưa tham gia phát triển tự hoàn thành bài CSV và khôi phục theo hướng dẫn. Ghi các bước cần trợ giúp, sửa và thử lại. Mọi nút đều có phản hồi. Không còn lỗi gây mất dữ liệu hoặc chạy nhầm mô hình. |
+
+### Cách tổ chức kiểm thử
+
+- Mỗi thay đổi đi từ một tình huống người dùng đến bài thử tái hiện, bản sửa nhỏ và kiểm thử hồi quy. Giữ đường chạy nhanh cho máy chỉ có CPU. Tách các bài cần tải trọng số lớn hoặc GPU để báo rõ cấu hình đã kiểm tra.
+- Với tính năng nâng cao, kiểm tra lần lượt phân loại ảnh, phân đoạn, phát hiện vật thể, tái tạo ảnh, phân loại văn bản, sinh văn bản, phân loại âm thanh và dự báo chuỗi thời gian. Mỗi mẫu phải đi từ nhập dữ liệu đến dự đoán hoặc kết quả tương ứng. Kiểm tra cả khi thiếu thư viện và khi không đủ bộ nhớ.
+- Khi thử với người mới, ghi thời gian đến lần huấn luyện thành công đầu tiên, bước bỏ dở và số lần cần người hướng dẫn. Ưu tiên sửa những bước khiến họ chọn sai dữ liệu hoặc không thể tiếp tục. Thử lại trên kho sạch.
+
+### Điều kiện chuyển sang web
+
+- [ ] **Bằng chứng cho từng tính năng.** Ghi phiên bản, hệ điều hành, trình duyệt, gói thư viện, dữ liệu giả, kết quả mong đợi và thực tế, liên kết bài thử hoặc lý do chưa chạy. Đánh dấu riêng phần chưa thử và lỗi còn mở. Chưa đạt nếu còn thiếu hành trình cốt lõi hoặc có lỗi làm sai kết quả.
+- [ ] **Bản cài tái lập được.** Trên Windows x64 và Ubuntu x86-64, kiểm tra mã nguồn, wheel và ZIP đúng nền tảng. Thử gói CSV trên máy sạch đã ngắt mạng, chạy Iris và CSV, đóng rồi mở lại. Với gói phân tích và PyTorch CPU, kiểm tra riêng những thư viện đã chọn và ghi rõ dữ liệu hay trọng số phải chuẩn bị trước.
+- [ ] **Chất lượng giao diện.** Chạy Chromium trên cả hai hệ điều hành, thêm Firefox và WebKit cho các luồng chính. Kiểm tra ở 320 px và trên máy tính, điều hướng bàn phím, tiêu điểm hộp thoại, thông báo lỗi, tải xuống và phục hồi. Đối chiếu trên thiết bị thật trước khi công bố hỗ trợ.
+- [ ] **Không làm hỏng phần đã có.** [CI](../.github/workflows/ci.yml) của đúng commit phải đạt. Chạy riêng các bài cần môi trường đặc biệt. Kiểm tra kho cũ, tài khoản A/B và bản cá nhân không nhìn thấy dữ liệu của nhau.
+
+## Web 1–3 · Từ thử nghiệm riêng đến vận hành
+
+| Thứ tự | Phạm vi | Tiêu chí trước khi mở rộng |
+|---|---|---|
+| **1 · Website có tài khoản trên máy thử** | Trang giới thiệu, demo, hướng dẫn, đăng ký và xác minh, đăng nhập, đặt lại mật khẩu, trang cá nhân, dung lượng, tải và xóa dữ liệu. Dùng lại luồng dự án local, hướng dẫn chuyển JSON và gắn lại tệp riêng. | Hai tài khoản chạy song song, đăng xuất hoặc đổi phiên giữa hai tab. Không đọc chéo dự án, tệp, tác vụ, kết quả hay bản nháp. Không tự gán kho local cho tài khoản mới. Dùng hộp thư thử. |
+| **2 · Nhóm dùng thử trên máy chủ riêng** | HTTPS, email, hàng đợi công bằng, hạn mức, trang trạng thái và hướng dẫn khi dịch vụ gián đoạn. Chỉ mở tác vụ bảng được broker CPU hỗ trợ. | Theo [quy trình vận hành](PRODUCTION.md), đo độ trễ và thời gian chờ trên tải dự kiến. Thử mất broker, gần đầy đĩa, khởi động lại và phục hồi. Web vẫn lưu được dự án khi CPU dừng, không chuyển sang chạy trực tiếp hay cấp quyền Docker cho web. |
+| **3 · Phát hành có kiểm soát** | Trang trợ giúp, quyền riêng tư, chính sách lưu/xóa dữ liệu, tiếp nhận phản hồi, giám sát, cảnh báo, tài liệu vận hành và quay lui. | Chủ dự án duyệt máy đích, tên miền, dịch vụ thư, quy mô, ngân sách và người trực. Chốt ngưỡng tải, thời gian phục hồi và mức mất dữ liệu cho phép. Diễn tập đạt rồi mới tăng số người dùng. |
+
+Giữ việc cài engine, sao lưu toàn máy và mã Python tùy chỉnh ở phía máy cá nhân hoặc người vận hành. Chỉ mở thêm tác vụ nâng cao trên web sau khi có cách ly, giới hạn tài nguyên và kiểm thử riêng. Kế hoạch này chưa phải quyết định triển khai hay phát hành.
+
+---
+
+## Kế hoạch gốc của nhóm · 26/11/2026
+
+Phần dưới lưu lại lịch phân công và nhận định ở thời điểm lập kế hoạch. Theo dõi tiến độ hiện tại ở [bàn giao](HANDOFF.md) và [báo cáo kiểm thử](WEB_TEST_REPORT.md).
 
 > **Dự án:** Neuro Studio — LAILA AI Project (`maithedung79/NeuroStudio-LAILA`)  
 > **Phiên bản hiện tại:** `0.0.1b1` (Beta)  
