@@ -13,7 +13,7 @@ import {AccountMode} from './auth/AccountMode';
 import {Experiments,comparable as canCompare} from './Experiments';
 import {DatasetLibrary} from './DatasetLibrary';
 import {ProjectLibrary, RenameProject, TrashProject, VersionHistory} from './projects/ProjectLibrary';
-import {LocalDraftRecovery, useLocalDraft} from './projects/LocalDraft';
+import {LocalDraftRecovery, useLocalDraft, validSplit} from './projects/LocalDraft';
 import type {SavedProject} from './projects/ProjectLibrary';
 import {WorkspaceError} from './auth/bootstrap/session';
 import './workspace.css';
@@ -97,7 +97,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
  const updateLessonPath=useCallback((next:string)=>{setLessonPath(next);writeStepStore('neurostudio-lesson:'+workspaceScope,{id:next});if(!user)api('/local/state',{last_lesson_id:next},'PUT').catch(()=>{})},[user,workspaceScope]);
  function open(r:Any,initialLab=0){setConflict(false);setSaveFailed(false);setNotice('');setCompare(null);setCell(null);setFilter('');recordRef.current=r;draftRef.current=clone(r.project);setRecord(r);setDraft(clone(r.project));setDirty(false);undo.current=[];redo.current=[];setProfile(null);setRun(null);selectedRun.current=null;setEvents([]);setLab(initialLab);pageRef.current='studio';setPage('studio');setValidation(null);setValidationGeneration(g=>g+1);setTransformPreview(null);setFeatureMaps(null);setExplanation(null)}
  const splitSum=draft?Math.round((draft.data.train+draft.data.validation+draft.data.test)*100):100;
- const splitInvalid=!!draft&&Math.abs(draft.data.train+draft.data.validation+draft.data.test-1)>1e-4;
+ const splitInvalid=!!draft&&!validSplit(draft.data);
  const edit=useCallback((fn:(p:Any)=>void)=>{if(!draftRef.current)return;const p=clone(draftRef.current);fn(p);undo.current.push(clone(draftRef.current));if(undo.current.length>80)undo.current.shift();redo.current=[];draftRef.current=p;setDraft(p);setDirty(true);setTransformPreview(null);pendingTrainKey.current=null},[]);
  function history(back:boolean){const source=back?undo.current:redo.current,target=back?redo.current:undo.current;if(!source.length)return;target.push(clone(draftRef.current));const p=source.pop();draftRef.current=p;setDraft(p);setDirty(true);setTransformPreview(null);pendingTrainKey.current=null}
  async function save():Promise<Any>{
@@ -137,6 +137,8 @@ export default function Workspace(props: WorkspaceSession & Preferences){
        setError(importErrorMessage(raw));
       }
      }else if(job.state==='FAILED'){
+      // Exploration Studio already shows the error alongside its recovery actions.
+      if(job.kind==='exploration'&&pageRef.current==='exploration')continue;
       if(job.kind==='import'||job.kind==='download'||job.kind==='clean')setNotice('');
       setError(job.error?.startsWith('WORKER_UNAVAILABLE')?langTxt('Tác vụ bị gián đoạn. Hãy kiểm tra trạng thái dịch vụ CPU trước khi chạy lại.','Job interrupted. Check the CPU service before retrying.'):job.error?.startsWith('STORAGE_LIMIT')?storageError():job.error||t('Tác vụ thất bại. Xem Máy & cài đặt.'))
      }
@@ -325,15 +327,18 @@ export default function Workspace(props: WorkspaceSession & Preferences){
   try{
    await act(async()=>{
     const leaving=draftRef.current;
+    const visit=navigation.current;
+    const current=()=>visit===navigation.current&&pageRef.current==='monitor'&&draftRef.current===leaving;
     let target;
     try{
      target=await api('/projects/'+job.project_id);
     }catch(e){
+     if(!current())return;
      if(e instanceof WorkspaceError&&e.status===404)
       throw Error(langTxt('Không tìm thấy dự án gốc. Khôi phục từ Thùng rác ở Dự án của tôi rồi thử lại.','Original project missing. Restore it from Trash in My projects and retry.'));
      throw Error(langTxt('Chưa đọc được dự án gốc. Kiểm tra kết nối rồi thử lại.','Could not load the original project. Check your connection and retry.'));
     }
-    if(target.id!==job.project_id||draftRef.current!==leaving||pageRef.current!=='monitor')return;
+    if(target.id!==job.project_id||!current())return;
     const {id,revision,project}=target;
     if(revision!==job.project_revision){
      const model=project.graphs.find((g:Any)=>g.kind==='model')?.nodes[0]?.type;
@@ -349,7 +354,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
     const submitted=await api('/runs',{project_id:id,revision,idempotency_key:key});
     retryKeys.current.delete(signature);
     setJobs(prev=>[submitted,...prev.filter(x=>x.id!==submitted.id)]);
-    if(draftRef.current===leaving&&pageRef.current==='monitor'){
+    if(current()){
      open(target,2);
      selectedRun.current=submitted.id;
      setRun(submitted);

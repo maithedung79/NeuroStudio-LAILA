@@ -163,7 +163,23 @@ def switch_with_draft(page, url):
     expect(train).to_have_value("51")
     expect(trigger).to_have_text(copy_name)
     expect(page.locator(".saved")).to_have_text("Chưa lưu")
-    train.fill(initial)
+    # An invalid split used to leave only two failed save actions after refresh.
+    page.reload()
+    expect(recovery).to_contain_text(copy_name)
+    restore = recovery.get_by_role("button", name="Lưu vào dự án")
+    expect(restore).to_be_disabled()
+    expect(recovery.get_by_role("button", name="Lưu thành bản sao")).to_be_disabled()
+    repair = recovery.get_by_label("train %", exact=True)
+    expect(repair).to_have_value("51")
+    assert download_draft(page, recovery)["data"]["train"] == 0.51
+    repair.fill(initial)
+    restore.click()
+    expect(recovery).to_have_count(0)
+    expect(trigger).to_have_text(copy_name)
+    repaired = {p["id"]: p for p in projects(page)}
+    assert repaired[copy_id]["project"] == saved[copy_id]["project"]
+    assert all(repaired[key] == value for key, value in before.items())
+    saved = repaired
     switch()
     expect(trigger).to_have_text(other["project"]["name"])
     page.reload()

@@ -155,7 +155,7 @@ def main() -> None:
 
     with TemporaryDirectory(prefix="laila-a11y-", ignore_cleanup_errors=True) as raw:
         tmp = Path(raw)
-        with studio(str(args.python), tmp / "ws", free_port(), local=True) as url:
+        with studio(str(args.python.absolute()), tmp / "ws", free_port(), local=True) as url:
             with sync_playwright() as pw:
                 browser = launch_browser(pw, args)
                 try:

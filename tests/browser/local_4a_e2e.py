@@ -55,8 +55,9 @@ def test_exploration_studio(page, python: str, root: Path, tmp_dir: Path) -> Non
         page.get_by_label("Phép chiếu").select_option("umap")
         page.get_by_label("Số láng giềng").fill("10")
         page.get_by_role("button", name="Bắt đầu khám phá").click()
-        banner = page.locator(".banner.error")
+        banner = page.locator("section .banner.error")
         expect(banner).to_contain_text("UMAP_REQUIRED", timeout=45000)
+        expect(page.locator(".banner.error")).to_have_count(1)
         banner.get_by_role("button", name="Chuyển sang PCA").click()
         expect(page.get_by_label("Phép chiếu")).to_have_value("pca")
 

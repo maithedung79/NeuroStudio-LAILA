@@ -25,7 +25,7 @@ type Project = {
   name: string;
   backend: string;
   task: string;
-  data: { dataset_id: string };
+  data: { dataset_id: string; train: number; validation: number; test: number };
   graphs: { kind: string; nodes: { type: string }[] }[];
 };
 export type SavedProject = { id: string; revision: number; project: Project; updated: number };

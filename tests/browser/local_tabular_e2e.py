@@ -249,11 +249,40 @@ def test_retry_target(page, python, work):
         updated = api.write(path, method="PUT", data={
             "project": templates["iris_rf"], "revision": a["revision"],
         })
-        page.once("dialog", lambda dialog: dialog.dismiss())
-        retry.click()
+        # The confirmation follows an asynchronous GET. Wait for the actual dialog
+        # before installing another handler or inspecting the submitted jobs.
+        with page.expect_event("dialog") as prompt:
+            page.once("dialog", lambda dialog: dialog.dismiss())
+            retry.click()
+        assert "LogisticRegression" in prompt.value.message
+        assert "RandomForest" in prompt.value.message
         assert len(api.get("runs").json()) == 1
 
+        # Leaving and re-entering Task manager while the project is loading
+        # invalidates the original click, even if the draft is unchanged.
+        held = []
+        page.route("**/api/v1/" + path, lambda route: held.append(route), times=1)
+        with page.expect_request("**/api/v1/" + path):
+            retry.click()
+        nav(page, "Dự án của tôi")
+        nav(page, "Quản lý tác vụ")
+        page.get_by_label("Lọc tác vụ").select_option("all")
+        prompts = []
+
+        def stale_dialog(dialog):
+            prompts.append(dialog.message)
+            dialog.dismiss()
+
+        page.on("dialog", stale_dialog)
+        held[0].continue_()
+        expect(page.get_by_role("button", name="Dữ liệu 01", exact=True)).to_be_enabled()
+        page.remove_listener("dialog", stale_dialog)
+        assert not prompts and len(api.get("runs").json()) == 1
+
+        posts = []
+
         def lose_ack(route):
+            posts.append(route.request.post_data_json)
             assert route.fetch().ok
             route.abort()
 
@@ -263,9 +292,14 @@ def test_retry_target(page, python, work):
         with page.expect_event("requestfailed", lambda req: req.method == "POST" and req.url.endswith("/runs")):
             retry.dblclick()
         expect(page.locator(".banner.error")).to_be_visible()
+        assert len(posts) == 1
+        assert posts[0]["project_id"] == a["id"]
+        assert posts[0]["revision"] == updated["revision"]
         page.unroute("**/api/v1/runs")
         page.once("dialog", lambda dialog: dialog.accept())
-        retry.click()
+        with page.expect_request(lambda req: req.method == "POST" and req.url.endswith("/runs")) as resent:
+            retry.click()
+        assert resent.value.post_data_json == posts[0]
         expect(page.locator(".run-status .pill")).to_have_text("Hoàn tất", timeout=60000)
         jobs = api.get("runs").json()
         assert len(jobs) == 2
