@@ -251,7 +251,12 @@ def restore_workspace(archive, destination, expected_hash, control=lambda: None)
     archive, destination = Path(archive), Path(destination)
     if not archive.is_file():
         raise ValueError("BACKUP_ARCHIVE_MISSING: Không tìm thấy tệp ZIP sao lưu.")
-    if file_hash(archive) != expected_hash:
+    digest = hashlib.sha256()
+    with archive.open("rb") as stream:
+        while block := stream.read(1024**2):
+            control()
+            digest.update(block)
+    if digest.hexdigest() != expected_hash:
         raise ValueError("BACKUP_CHECKSUM_MISMATCH")
     if destination.exists() or destination.is_symlink():
         raise ValueError("RESTORE_DESTINATION_EXISTS: Không ghi đè workspace đang có.")
@@ -263,12 +268,14 @@ def restore_workspace(archive, destination, expected_hash, control=lambda: None)
     try:
         old = extract_snapshot(archive, stage, control)
         remap_snapshot(stage, old, target_root=destination.resolve())
+        control()
         destination.mkdir(mode=0o700)
         created_destination = True
         with workspace_lock(destination):
             # Publish assets/runs first and studio.db last so a crash cannot leave
             # destination with studio.db before its supporting directories exist.
             for entry in sorted(stage.iterdir(), key=lambda p: p.name == "studio.db"):
+                control()
                 _replace_retry(entry, destination / entry.name)
         return dict(
             directory=str(destination.resolve()),

@@ -861,6 +861,8 @@ def create_app(
         payload=dict(version=__version__,jobs=[dict(id=j['id'],kind=j['kind'],state=j['state'],created=j['created']) for j in store.jobs()],setup=read_json(store.root/'setup.json',{}),redacted=True)
         return sanitize_diagnostics(payload,store.root)
     app.include_router(workspace)
+    from .restore_files import routes as restore_file_routes
+    maintenance.include_router(restore_file_routes(store, enqueue))
     maintenance.include_router(experiments.router)
     app.include_router(maintenance)
     static=Path(__file__).with_name('static')

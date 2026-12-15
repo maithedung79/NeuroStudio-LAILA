@@ -238,6 +238,65 @@ def offline_reports(page, python, root):
     )
 
 
+def file_restore(page, python, root):
+    from local_csv import train_pair
+    from hashlib import sha256
+
+    archive = root.parent / "Chuyển máy.zip"
+    with studio(python, root, free_port(), local=True) as url:
+        api = LocalApi(page, url)
+        project, runs = train_pair(api)
+        api.write("learning/data", "PUT", data={"completed": True, "quiz_answer": 0})
+        progress = api.get("learning").json()
+        saved = api.job("system/backup")
+        archive.write_bytes(
+            api.get("system/backups/" + saved["id"] + "/download").body()
+        )
+        digest = sha256(archive.read_bytes()).hexdigest()
+        assert saved["result"]["sha256"] == digest
+    destination = root.parent / "Kho khôi phục"
+    with studio(python, root.parent / "empty-B", free_port(), local=True) as url:
+        page.goto(url)
+        api = LocalApi(page, url)
+        nav(page, "Máy & cài đặt")
+        card = page.locator(".restore-file")
+        card.locator("input[type=file]").set_input_files(archive)
+        card.get_by_label("SHA-256").fill("0" * 64)
+        card.get_by_label("Tên thư mục mới", exact=False).fill(destination.name)
+        check = card.get_by_role("button", name="Kiểm tra ZIP")
+        check.click()
+        expect(card.get_by_role("alert")).to_contain_text("không khớp")
+        card.get_by_label("SHA-256").fill(digest)
+        check.click()
+        expect(card).to_contain_text(str(destination))
+        assert not destination.exists()
+        card.get_by_role("button", name="Hủy", exact=True).click()
+        check.click()
+        card.get_by_role("button", name="Xác nhận khôi phục").click()
+        expect(card).to_contain_text("Đã khôi phục vào kho mới.", timeout=35000)
+        assert not api.get("projects").json()
+        assert not [d for d in api.get("datasets").json() if d["kind"] == "csv"]
+        page.goto("about:blank")
+    with studio(python, destination, free_port(), local=True) as url:
+        restored = LocalApi(page, url)
+        assert restored.get("projects").json() == [project]
+        assert len(restored.get("projects/" + project["id"] + "/versions").json()) == 2
+        assert restored.get("learning").json() == progress
+        for run in runs:
+            assert (
+                restored.get("runs/" + run["id"]).json()["evaluation"]
+                == run["evaluation"]
+            )
+        assert (
+            restored.train(project)["manifest"]["dataset_hash"]
+            == runs[0]["manifest"]["dataset_hash"]
+        )
+    assert sha256(archive.read_bytes()).hexdigest() == digest
+    print(
+        "PASS #90 file restore A via empty B to C, hashes, versions, lessons and retraining"
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python", type=Path, required=True)
@@ -252,6 +311,7 @@ def main():
         dataset_library(page, python, Path(folder) / "Kho dữ liệu")
         notebook(page, python, Path(folder) / "notebook")
         offline_reports(page, python, Path(folder) / "reports")
+        file_restore(page, python, Path(folder) / "A")
         assert not errors, errors
         browser.close()
 
