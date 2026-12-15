@@ -1,4 +1,5 @@
 import {useMemo,useState} from 'react';
+import {classScores} from './classScores';
 import {getLanguage} from './i18n';
 
 type Run=Record<string,any>;
@@ -34,11 +35,12 @@ export function reportHtml(runs:Run[],note:string,warning:boolean,en:boolean){
       values.map(([,v],i)=>regression&&i===2?NaN:v/scale));
     if(regression)return html+'<small>'+t('Thanh MAE và RMSE dùng cùng thang đo. Sai số thấp hơn tốt hơn. R² có thể âm.','MAE and RMSE share a scale. Lower errors are better. R² can be negative.')+'</small>';
     const labels=result.labels??[];
+    const scores=classScores({labels,confusion_matrix:result.confusion_matrix,report:result.report});
     html+='<h3>'+t('Chỉ số theo lớp','Per-class scores')+'</h3>'+
-      table([t('Lớp','Class'),'Precision','Recall','F1',t('Số mẫu','Support')],labels.map((label:string)=>{
-        const r=result.report?.[label]??{};
+      table([t('Lớp','Class'),'Precision','Recall','F1',t('Số mẫu','Support')],labels.map((label:string,i:number)=>{
+        const r=scores[i];
         return [label,r.precision,r.recall,r['f1-score'],r.support];
-      }),labels.map((label:string)=>result.report?.[label]?.precision));
+      }),scores.map(r=>r.precision));
     html+='<h3>'+t('Ma trận nhầm lẫn','Confusion matrix')+'</h3><p>'+
       t('Hàng là nhãn thật, cột là nhãn dự đoán. Thanh chỉ số có thang 0–1.','Rows show actual labels and columns show predictions. Score bars use a 0–1 scale.')+'</p>';
     for(let i=0;i<labels.length;i+=6){

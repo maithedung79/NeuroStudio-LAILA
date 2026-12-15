@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import Error, expect, sync_playwright
 
 from local_api import LocalApi
 from local_import import VALID_CSV, SECOND_CSV
@@ -289,7 +289,9 @@ def notebook(page, python, root):
         peer.once("dialog", lambda dialog: dialog.accept())
         other.get_by_role("button", name="Đọc lại sổ").click()
         expect(other.locator("textarea")).to_have_value("Giữ cấu hình ban đầu.")
-        expect(other.get_by_role("button", name="Bỏ chọn lượt tốt nhất")).to_be_visible()
+        expect(
+            other.get_by_role("button", name="Bỏ chọn lượt tốt nhất")
+        ).to_be_visible()
         peer.close()
         history.select_option(runs[1]["id"])
         expect(card.locator("textarea")).to_have_value("Ghi chú thứ hai")
@@ -325,8 +327,67 @@ def notebook(page, python, root):
     print("PASS #86 notes, comparison and saved choice after restart, historical copy")
 
 
+def legacy_scores(page, api, url):
+    rows = "x,target\n" + "".join(
+        f"{i},{'accuracy' if i % 2 else 'macro avg'}\n" for i in range(120)
+    )
+    imported = api.job(
+        "datasets/import",
+        multipart={
+            "file": {
+                "name": "labels.csv",
+                "mimeType": "text/csv",
+                "buffer": rows.encode(),
+            }
+        },
+    )
+    spec = api.get("templates").json()["iris"]
+    spec["name"] = "Nhãn trùng tên chỉ số"
+    spec["classes"] = 2
+    spec["data"]["dataset_id"] = imported["result"]["dataset"]["id"]
+    run = api.train(api.write("projects", data=spec))
+    result = run["evaluation"]
+    expected = result["report"]
+    # Simulate a legacy response. Do not modify the saved run or artifacts.
+    result["report"] = {"accuracy": result["accuracy"], "macro avg": {"support": 120}}
+    path = "**/runs/" + run["id"]
+    page.route(path, lambda route: route.fulfill(json=run))
+    page.goto(url)
+    page.locator(".open-project").filter(has_text=spec["name"]).click()
+    nav(page, "Đánh giá")
+    panel = page.locator(".experiment-report")
+    panel.locator("summary").click()
+    report = panel.frame_locator("iframe")
+    for label in result["labels"]:
+        score = expected[label]
+        row = (
+            page.locator("section.card")
+            .filter(has=page.get_by_role("heading", name="Per-class report"))
+            .locator("tbody tr")
+            .filter(has_text=label)
+        )
+        values = [score[key] for key in ("precision", "recall", "f1-score")]
+        expect(row.locator("td")).to_have_text([label, *(f"{v:.3f}" for v in values)])
+        cells = (
+            report.locator("table")
+            .nth(2)
+            .locator("tbody tr")
+            .filter(has_text=label)
+            .locator("td")
+        )
+        expect(cells).to_have_count(5)
+        assert list(map(float, cells.all_text_contents()[1:])) == [
+            *values,
+            score["support"],
+        ]
+    page.unroute(path)
+    page.goto("about:blank")
+    print("PASS #89 legacy class scores recovered from the saved confusion matrix")
+
+
 def offline_reports(page, python, root):
     reports = []
+    note = "Nhận xét <img src=x> & kết quả"
     with studio(python, root, free_port(), local=True) as url:
         api = LocalApi(page, url)
         for template in ["iris", "regression"]:
@@ -335,58 +396,114 @@ def offline_reports(page, python, root):
             project = api.write("projects", data=spec)
             run = api.train(project)
             other = api.train(project) if template == "iris" else None
+            if other:
+                api.job("runs/" + other["id"] + "/evaluate-test", data={})
+                other = api.get("runs/" + other["id"]).json()
+                assert other["test_evaluation"]["split"] == "test"
+            new_name = "New name " + template
             api.write(
                 "projects/" + project["id"],
                 "PUT",
                 data={
-                    "project": {**spec, "name": "New name"},
+                    "project": {**spec, "name": new_name},
                     "revision": project["revision"],
                 },
             )
             page.goto(url)
-            page.locator(".open-project").filter(has_text="New name").first.click()
+            page.locator(".open-project").filter(has_text=new_name).click()
             nav(page, "Đánh giá")
             page.get_by_label("Chọn run đánh giá").select_option(run["id"])
             if other:
                 page.get_by_label("Chọn run để so sánh").select_option(other["id"])
                 expect(page.locator(".experiment-diff")).to_be_visible()
+            page.locator(".experiments textarea").fill(note)
             panel = page.locator(".experiment-report")
             panel.locator("summary").click()
-            expect(panel.frame_locator("iframe").locator("h2").first).to_have_text(
-                spec["name"]
-            )
+            preview = panel.frame_locator("iframe")
+            expect(preview.locator("h2").first).to_have_text(spec["name"])
+            expect(preview.locator("aside")).to_have_count(0)
+            if other:
+                panel.get_by_role("checkbox").check()
+                expect(preview.locator("aside")).to_have_text(note)
+            else:
+                page.locator("button.language-toggle").click()
+                expect(preview.locator("h1")).to_have_text("Experiment report")
             with page.expect_download() as downloaded:
-                panel.get_by_role("button", name="Tải báo cáo HTML").click()
+                panel.get_by_role(
+                    "button", name="Tải báo cáo HTML" if other else "Download HTML"
+                ).click()
             path = root.parent / (template + ".html")
             downloaded.value.save_as(path)
             reports.append((run, path, other))
-            assert not [j for j in api.get("runs").json() if j["kind"] == "evaluate"]
+            if not other:
+                page.get_by_role("button", name="Đổi sang tiếng Việt").press("Enter")
+                expect(page.locator("html")).to_have_attribute("lang", "vi")
             page.goto("about:blank")
+        evaluations = [j for j in api.get("runs").json() if j["kind"] == "evaluate"]
+        assert (
+            len(evaluations) == 1 and evaluations[0]["parent_id"] == reports[0][2]["id"]
+        )
+        legacy_scores(page, api, url)
+    viewer = page.context.new_page()
+    file_access = True
     page.context.set_offline(True)
     try:
         for run, path, other in reports:
-            if page.context.browser.browser_type.name == "chromium":
-                # Managed Chromium can disable file URLs. Render the exact saved bytes offline.
-                page.set_content(path.read_text(encoding="utf-8"))
-            else:
-                page.goto(path.as_uri())
-            expect(page.locator("article")).to_have_count(2 if other else 1)
-            expect(page.locator("img,script,link")).to_have_count(0)
-            body = page.locator("body").inner_text()
-            assert "Chưa đánh giá test" in body and str(root) not in body
-            assert "predictions" not in body and "New name" not in body
-            for current in [run, other] if other else [run]:
-                assert current["id"] in body
-                for metric in ["accuracy", "macro_f1", "mae", "rmse", "r2"]:
-                    if metric in current["evaluation"]:
-                        assert str(current["evaluation"][metric]) in body
-            if page.context.browser.browser_type.name == "chromium":
-                assert page.pdf(format="A4").startswith(b"%PDF")
+            if file_access:
+                try:
+                    viewer.goto(path.as_uri())
+                except Error as exc:
+                    if "ERR_BLOCKED_BY_ADMINISTRATOR" not in str(exc):
+                        raise
+                    # Managed Chromium can disable file URLs. Render the exact saved bytes offline.
+                    print("Managed browser blocks file URLs, checking saved HTML bytes")
+                    file_access = False
+                    viewer.close()
+                    viewer = page.context.new_page()
+            if not file_access:
+                viewer.set_content(path.read_text(encoding="utf-8"))
+            articles = viewer.locator("article")
+            expect(articles).to_have_count(2 if other else 1)
+            expect(viewer.locator("img,script,link")).to_have_count(0)
+            body = viewer.locator("body").inner_text()
+            assert ("Chưa đánh giá test" if other else "Test not evaluated") in body
+            assert (note in body) == bool(other)
+            assert (
+                str(root) not in body
+                and "predictions" not in body
+                and "New name" not in body
+            )
+            for index, current in enumerate([run, other] if other else [run]):
+                article = articles.nth(index)
+                expect(article).to_contain_text(current["id"])
+                for key, heading in [
+                    ("evaluation", "Validation"),
+                    ("test_evaluation", "Test"),
+                ]:
+                    result = current.get(key)
+                    if not result:
+                        continue
+                    table = article.get_by_role(
+                        "heading", name=heading, exact=True
+                    ).locator("xpath=following-sibling::table[1]")
+                    numbers = table.locator("tbody td:nth-child(2)").all_text_contents()
+                    assert list(map(float, numbers)) == [
+                        result[k]
+                        for k in ("accuracy", "macro_f1", "mae", "rmse", "r2")
+                        if k in result
+                    ]
+            if viewer.context.browser.browser_type.name == "chromium":
+                viewer.emulate_media(media="print")
+                assert viewer.locator("table").evaluate_all(
+                    "(tables) => tables.every(t => t.scrollWidth <= t.clientWidth + 1)"
+                )
+                assert viewer.pdf(format="A4").startswith(b"%PDF")
+                viewer.emulate_media(media="screen")
     finally:
+        viewer.close()
         page.context.set_offline(False)
-        page.goto("about:blank")
     print(
-        "PASS #89 offline A4 classification and regression reports, escaped snapshot names"
+        "PASS #89 VI/EN offline A4, opt-in notes, validation and explicit test, no extra jobs"
     )
 
 
