@@ -84,7 +84,7 @@ class Supervisor:
         large = ('model.safetensors', 'pipeline.joblib', 'sample.npy', 'clusters.csv')
         size = sum((source / name).stat().st_size for name in large if (source / name).is_file())
         if shutil.disk_usage(self.root).free < 2 * size + 250 * 1024**2:
-            raise ValueError('DISK_FULL: Không đủ dung lượng để xuất ZIP. Liên hệ người quản lý máy chủ.')
+            raise ValueError('DISK_FULL: Không đủ dung lượng trống để xuất ZIP. Hãy giải phóng dung lượng đĩa rồi thử lại.')
 
     def submit(self,workspace,kind,spec,project_id=None,parent=None,key=None):
         from .storage import Conflict

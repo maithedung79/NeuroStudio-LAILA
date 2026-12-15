@@ -37,7 +37,7 @@ def profile(descriptor, target="target"):
     elif descriptor['kind']=='diabetes':
         from sklearn.datasets import load_diabetes
         frame=load_diabetes(as_frame=True).frame
-    elif descriptor["kind"]=="csv":frame=pd.read_csv(descriptor["path"],nrows=250001)
+    elif descriptor["kind"]=="csv":frame=pd.read_csv(descriptor["path"],nrows=250001,encoding="utf-8-sig")
     else:
         from PIL import Image
         if descriptor["kind"]=="cifar10":
@@ -58,6 +58,8 @@ def profile(descriptor, target="target"):
     if len(frame)==0:raise ValueError("EMPTY_DATASET: File không có dòng dữ liệu.")
     if len(frame)>250000 or len(frame.columns)>500:raise ValueError("DATASET_LIMIT: Alpha tối đa 250.000 dòng và 500 cột CSV.")
     counts=frame[target].fillna("(missing)").astype(str).value_counts().to_dict() if target in frame else {}
+    target_missing=int(frame[target].isna().sum()) if target in frame else 0
+    valid_counts={k:v for k,v in counts.items() if k!="(missing)"}
     numeric=frame.select_dtypes(include="number");summaries={};histograms={}
     for c in numeric.columns:
         vals=numeric[c].dropna().to_numpy();vals=vals[np.isfinite(vals)]
@@ -66,8 +68,12 @@ def profile(descriptor, target="target"):
             summaries[c]=dict(mean=float(vals.mean()),min=float(vals.min()),max=float(vals.max()),std=float(vals.std()))
     warnings=[]
     duplicates=int(frame.duplicated().sum())
+    feature_duplicates=int(frame.drop(columns=[target]).duplicated().sum()) if target in frame and len(frame.columns)>1 else duplicates
+    if target_missing:warnings.append(f"TARGET_MISSING: Cột nhãn '{target}' có {target_missing} giá trị trống; cần xử lý trước khi huấn luyện.")
+    if target in frame and len(valid_counts)<2:warnings.append(f"CLASS_COUNT: Cột '{target}' chỉ có {len(valid_counts)} giá trị duy nhất; phân loại cần ít nhất 2 lớp.")
     if duplicates:warnings.append(f"Có {duplicates} dòng trùng; cần xử lý trước train để tránh overlap.")
-    if counts and min(counts.values())/max(counts.values())<0.2:warnings.append("Dữ liệu mất cân bằng lớp; xem macro-F1 và per-class report.")
+    if feature_duplicates>duplicates:warnings.append(f"DATA_LEAKAGE: Có {feature_duplicates-duplicates} dòng trùng đặc trưng nhưng khác nhãn; có thể gây rò rỉ giữa các tập.")
+    if valid_counts and len(valid_counts)>=2 and min(valid_counts.values())/max(valid_counts.values())<0.2:warnings.append("Dữ liệu mất cân bằng lớp; xem macro-F1 và per-class report.")
     return dict(kind="tabular",rows=len(frame),columns=[dict(name=c,dtype=str(frame[c].dtype),missing=int(frame[c].isna().sum())) for c in frame],
-        class_counts=counts,classes=len(counts),duplicates=duplicates,summary=summaries,histograms=histograms,
+        class_counts=counts,classes=len(valid_counts),target_missing=target_missing,duplicates=duplicates,feature_duplicates=feature_duplicates,summary=summaries,histograms=histograms,
         correlation=json.loads(numeric.iloc[:,:12].sample(n=min(len(numeric),10000),random_state=42).corr().to_json()),correlation_policy='First 12 numeric columns; deterministic sample up to 10,000 rows',preview=json.loads(frame.head(30).to_json(orient="records")),warnings=warnings)

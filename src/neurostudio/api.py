@@ -103,7 +103,10 @@ def create_app(
 
     @app.exception_handler(ValidationError)
     async def validation_error(request, error):
-        return JSONResponse({"code": "VALIDATION_ERROR", "detail": error.errors()[0]["msg"]}, status_code=422)
+        first = error.errors()[0]
+        loc = ".".join(str(part) for part in first.get("loc", ()) if part != "body")
+        detail = f"{loc}: {first['msg']}" if loc else first["msg"]
+        return JSONResponse({"code": "VALIDATION_ERROR", "detail": detail, "field": loc or None}, status_code=422)
 
     app.add_middleware(BodyLimit)
 
@@ -559,16 +562,50 @@ def create_app(
         summaries = []
         for job in store.jobs():
             summary = {key: value for key, value in job.items() if key != "spec"}
+            spec = job.get("spec") or {}
             if job["kind"] == "task_train":
-                summary["name"] = job["spec"]["config"]["name"]
+                summary["name"] = spec["config"]["name"]
             elif job["kind"] == "offline_bundle":
-                summary["profile"] = job["spec"].get("profile")
+                summary["profile"] = spec.get("profile")
+                if job["state"] == "COMPLETED":
+                    res = read_json(supervisor.directory(job["id"]) / "result.json") or {}
+                    for k in ("sha256", "bytes", "platform", "architecture"):
+                        if k in res:
+                            summary[k] = res[k]
+            elif job["kind"] == "backup" and job["state"] == "COMPLETED":
+                res = read_json(supervisor.directory(job["id"]) / "result.json") or {}
+                for k in ("sha256", "bytes"):
+                    if k in res:
+                        summary[k] = res[k]
+            elif job["kind"] == "exploration":
+                cfg = spec.get("config") or {}
+                ds = spec.get("dataset") or {}
+                summary["method"] = cfg.get("method")
+                summary["projection"] = cfg.get("projection")
+                summary["dataset_id"] = cfg.get("dataset_id")
+                summary["dataset_name"] = ds.get("name") or cfg.get("dataset_id")
+            elif job["kind"] == "train":
+                proj = spec.get("project") or {}
+                ds = spec.get("dataset") or {}
+                summary["project_revision"] = spec.get("project_revision")
+                summary["task"] = proj.get("task")
+                summary["backend"] = proj.get("backend")
+                summary["dataset_id"] = ds.get("id") or (proj.get("data") or {}).get("dataset_id")
+                summary["dataset_name"] = ds.get("name") or summary["dataset_id"]
+                model_graph = next((g for g in proj.get("graphs", []) if g.get("kind") == "model"), None)
+                summary["model_type"] = "PyTorch" if proj.get("backend") == "torch" else (model_graph["nodes"][0]["type"] if model_graph and model_graph.get("nodes") else None)
+                data_cfg = proj.get("data") or {}
+                if ds.get("split_counts"):
+                    sc = ds["split_counts"]
+                    summary["split_summary"] = f"{sc.get('train', 0)}/{sc.get('validation', 0)}/{sc.get('test', 0)}"
+                elif all(k in data_cfg for k in ("train", "validation", "test")):
+                    summary["split_summary"] = f"{round(data_cfg['train']*100)}/{round(data_cfg['validation']*100)}/{round(data_cfg['test']*100)}%"
             summaries.append(summary)
         return summaries
     @workspace.get('/api/v1/runs/{id}')
     def run(store: CurrentWorkspace, id:str):
         job=store.job(id);out=supervisor.directory(id)
-        return dict(**job,manifest=read_json(out/'manifest.json'),evaluation=read_json(out/'evaluation.json'),test_evaluation=read_json(out/'test-evaluation.json'),result=read_json(out/'result.json'),study=read_json(out/'study.json'),history=read_json(out/'history.json'),predictions=read_json(out/'predictions.json'))
+        return dict(**job,manifest=read_json(out/'manifest.json'),evaluation=read_json(out/'evaluation.json'),test_evaluation=read_json(out/'test-evaluation.json'),test_history=read_json(out/'test-history.json'),result=read_json(out/'result.json'),study=read_json(out/'study.json'),history=read_json(out/'history.json'),predictions=read_json(out/'predictions.json'))
     @workspace.post('/api/v1/runs/{id}/study')
     async def submit_study(store: CurrentWorkspace, id:str,request:Request):
         import copy,math,random
@@ -667,7 +704,13 @@ def create_app(
             for line in path.read_text(encoding='utf-8').splitlines():
                 try:
                     e=json.loads(line)
-                    if e['type']=='metric':rows.append(e['data'])
+                    if e['type']=='metric':
+                        flat={}
+                        for k,v in e['data'].items():
+                            if isinstance(v,dict):
+                                for sk,sv in v.items():flat[f'{k}_{sk}']=sv
+                            else:flat[k]=v
+                        rows.append(flat)
                 except json.JSONDecodeError:pass
         buffer=io.StringIO();writer=csv.DictWriter(buffer,fieldnames=sorted({k for row in rows for k in row}));writer.writeheader();writer.writerows(rows)
         return StreamingResponse(iter([buffer.getvalue()]),media_type='text/csv',headers={'Content-Disposition':'attachment; filename=metrics.csv'})
@@ -725,6 +768,23 @@ def create_app(
             atomic_json(store.root/'engine-history.json',history);atomic_json(store.root/'engine.json',selected)
             supervisor.engine_python=selected['python']
             return selected
+    @maintenance.get('/api/v1/local/state')
+    def get_local_state():
+        return read_json(store.root/'settings.json',{})
+    @maintenance.put('/api/v1/local/state')
+    async def put_local_state(request:Request):
+        body=await request.json()
+        if not isinstance(body,dict):raise ValueError('INVALID_STATE')
+        current=read_json(store.root/'settings.json',{})
+        if not isinstance(current,dict):current={}
+        if isinstance(body.get('last_project_id'),str):current['last_project_id']=body['last_project_id']
+        if isinstance(body.get('project_labs'),dict):
+            labs=dict(current.get('project_labs') or {})
+            for pid,step in body['project_labs'].items():
+                if isinstance(pid,str) and isinstance(step,int) and 0<=step<=4:labs[pid]=step
+            current['project_labs']=labs
+        atomic_json(store.root/'settings.json',current)
+        return current
     @maintenance.get('/api/v1/system/diagnostics')
     def diagnostics():
         # Excludes datasets, serialized artifacts, task paths and session credentials.

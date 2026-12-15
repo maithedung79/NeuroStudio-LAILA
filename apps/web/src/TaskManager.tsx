@@ -1,10 +1,22 @@
 import { useEffect, useState } from 'react';
-import { Activity, Square } from 'lucide-react';
+import { Activity, ArrowRight, RotateCcw, Square } from 'lucide-react';
 import type { StudioApi } from './auth/bootstrap/session';
 import { getLanguage, t } from './i18n';
 import { statusNames, taskNames, terminal } from './jobLabels';
 
-type Job = { id: string; name?: string; kind: string; state: string; created: number; error?: string };
+type Job = {
+  id: string;
+  name?: string;
+  kind: string;
+  state: string;
+  created: number;
+  error?: string;
+  project_id?: string | null;
+  project_revision?: number | null;
+  model_type?: string | null;
+  dataset_name?: string | null;
+  split_summary?: string | null;
+};
 type Resources = {
   cpu_percent: number;
   ram?: { used_gb: number; total_gb: number };
@@ -16,9 +28,11 @@ type Props = {
   jobs: Job[];
   queue?: { active: number; limit: number } | null;
   onError: (error: unknown) => void;
+  onOpenRun?: (job: Job) => void;
+  onRetryRun?: (job: Job) => void;
 };
 
-export function TaskManager({ api, jobs, onError, queue }: Props) {
+export function TaskManager({ api, jobs, onError, queue, onOpenRun, onRetryRun }: Props) {
   const en = getLanguage() === 'en';
   const [usage, setUsage] = useState<Resources | null>(null);
   const [filter, setFilter] = useState('active');
@@ -63,8 +77,8 @@ export function TaskManager({ api, jobs, onError, queue }: Props) {
         <p>{queue
           ? en ? 'Your jobs take turns with other accounts. Hardware usage covers the whole server.'
             : 'Tác vụ của bạn chạy luân phiên với các tài khoản khác. Thống kê phần cứng tính trên toàn máy chủ.'
-          : en ? 'Local jobs and machine usage. Hardware statistics include all processes on this server.'
-            : 'Tác vụ cục bộ và tài nguyên máy. Thống kê phần cứng bao gồm mọi tiến trình trên máy chủ.'}</p>
+          : en ? 'Local jobs and machine usage. Hardware statistics include all processes on this device.'
+            : 'Tác vụ cục bộ và tài nguyên máy. Thống kê phần cứng bao gồm mọi tiến trình trên máy này.'}</p>
       </div>
       <Activity size={30}/>
     </div>
@@ -95,13 +109,24 @@ export function TaskManager({ api, jobs, onError, queue }: Props) {
         </tr></thead>
         <tbody>{visible.map(job => <tr key={job.id}>
           <td><strong>{job.name || t(taskNames[job.kind] || job.kind)}</strong> <small>{job.id.slice(0, 8)}</small>
+            {job.kind === 'train' && (job.model_type || job.dataset_name || job.project_revision) && (
+              <div className="fine">
+                {[job.project_revision ? `v${job.project_revision}` : null, job.model_type, job.dataset_name, job.split_summary].filter(Boolean).join(' · ')}
+              </div>
+            )}
             {job.error && <p className="error-text">{t(job.error)}</p>}</td>
           <td>{t(statusNames[job.state] || job.state)}</td>
           <td>{new Date(job.created * 1000).toLocaleString(en ? 'en-US' : 'vi-VN')}</td>
-          <td>{!terminal.includes(job.state) && <button className="secondary"
+          <td><div className="row">{!terminal.includes(job.state) && <button className="secondary"
             disabled={busy || job.state === 'CANCEL_REQUESTED'} onClick={() => void cancel(job.id)}>
             <Square size={14}/>{en ? 'Cancel' : 'Hủy'}
-          </button>}</td>
+          </button>}
+          {job.kind === 'train' && job.project_id && onOpenRun && <button className="text-btn" onClick={() => onOpenRun(job)}>
+            {en ? 'Open' : 'Mở'}<ArrowRight size={13}/>
+          </button>}
+          {job.kind === 'train' && job.project_id && ['FAILED', 'CANCELLED', 'INTERRUPTED'].includes(job.state) && onRetryRun && <button className="secondary" disabled={busy} onClick={() => onRetryRun(job)}>
+            <RotateCcw size={13}/>{en ? 'Retry' : 'Chạy lại'}
+          </button>}</div></td>
         </tr>)}</tbody>
       </table></div> : <p className="fine">{filter === 'active'
         ? en ? 'No queued or running jobs.' : 'Không có tác vụ đang chờ hoặc đang chạy.'

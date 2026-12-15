@@ -749,5 +749,19 @@
   "Nhóm block": "Block category",
   "Tất cả nhóm": "All categories",
   "Bỏ batch train cuối nếu thiếu mẫu; hữu ích cho BatchNorm trên vector. Validation/test giữ đủ mẫu.": "Drop an incomplete final training batch, useful for BatchNorm on vectors. Validation/test retain all samples.",
-  "Xem mẫu validation": "View validation sample"
+  "Xem mẫu validation": "View validation sample",
+  "Lọc dự đoán": "Filter predictions",
+  "Dự án đã thay đổi. Tải lại trước khi xóa.": "Project changed. Reload before deleting.",
+  "Dự án đã thay đổi ở tab khác. Tải lại trước khi lưu.": "Project changed in another tab. Reload before saving.",
+  "error.INFERENCE_INPUT": "Prediction sample must be a JSON object or non-empty JSON array of records.",
+  "error.INFERENCE_MISSING_COLUMN": "Required feature column(s) are missing from the prediction sample.",
+  "error.INFERENCE_INVALID_TYPE": "A feature column has an invalid type or non-finite numeric value.",
+  "error.INVALID_TARGET": "Target column contains invalid values for this task.",
+  "error.NONFINITE_TARGET": "Regression target must contain finite numeric values.",
+  "error.SPLIT_CLASS_COUNTS": "Too few samples per class for stratified splitting. Add more samples or disable stratify.",
+  "error.SPLIT_CLASS_COUNT": "Classification requires at least two distinct classes in the training split.",
+  "error.SPLIT_TARGET": "Every split CSV must contain the target column with no missing values.",
+  "error.SPLIT_COLUMNS": "All split CSV files must share the exact same columns in order.",
+  "error.SPLIT_LABELS": "Every validation and test class must also appear in the training split.",
+  "error.CLASS_COUNT": "Class count does not match the dataset target labels."
 }

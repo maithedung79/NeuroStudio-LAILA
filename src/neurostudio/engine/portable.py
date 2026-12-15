@@ -92,9 +92,12 @@ def split_indices(y, data, seed):
     from sklearn.model_selection import train_test_split
     ix = np.arange(len(y))
     stratify = data["stratify"]
-    train, rest = train_test_split(ix, train_size=data["train"], random_state=seed, stratify=y if stratify else None)
-    val, test = train_test_split(rest, test_size=data["test"]/(data["validation"]+data["test"]), random_state=seed,
-                                 stratify=y[rest] if stratify else None)
+    try:
+        train, rest = train_test_split(ix, train_size=data["train"], random_state=seed, stratify=y if stratify else None)
+        val, test = train_test_split(rest, test_size=data["test"]/(data["validation"]+data["test"]), random_state=seed,
+                                     stratify=y[rest] if stratify else None)
+    except ValueError as e:
+        raise ValueError("SPLIT_CLASS_COUNTS: Quá ít mẫu trong một lớp để chia tập phân tầng; thêm mẫu hoặc tắt stratify. " + str(e)) from e
     # Exact duplicate samples must not cross splits; callers audit content fingerprints.
     return {"train": train.tolist(), "validation": val.tolist(), "test": test.tolist()}
 
@@ -123,20 +126,25 @@ def tabular_data(spec, descriptor):
         from sklearn.datasets import load_diabetes
         ds=load_diabetes(as_frame=True);frame=ds.data;target=ds.target
     else:
-        raw = pd.read_csv(descriptor["path"])
+        raw = pd.read_csv(descriptor["path"], encoding="utf-8-sig")
         col = spec["data"]["target"]
         if col not in raw.columns: raise ValueError(f"TARGET_MISSING: Không tìm thấy cột {col}.")
         target = raw[col]; frame = raw.drop(columns=[col])
     if target.isna().any(): raise ValueError("TARGET_MISSING: Nhãn không được để trống.")
-    if spec["data"]["features"]: frame = frame[spec["data"]["features"]]
+    if spec["data"]["features"]:
+        missing_features = [c for c in spec["data"]["features"] if c not in frame.columns]
+        if missing_features: raise ValueError(f"FEATURE_MISSING: Không tìm thấy cột đặc trưng: {', '.join(missing_features)}.")
+        frame = frame[spec["data"]["features"]]
     if frame.empty: raise ValueError("EMPTY_FEATURES: Chọn ít nhất một đặc trưng.")
     if spec.get('task')=='regression':
-        y=pd.to_numeric(target,errors='raise').to_numpy(dtype=float)
+        try: y=pd.to_numeric(target,errors='raise').to_numpy(dtype=float)
+        except (TypeError,ValueError) as e: raise ValueError(f"INVALID_TARGET: Cột nhãn hồi quy cần là số hợp lệ ({e}).") from e
         if not np.isfinite(y).all():raise ValueError('NONFINITE_TARGET: Nhãn hồi quy cần là số hữu hạn.')
         numeric=frame.select_dtypes(include='number').to_numpy(dtype=float)
         if np.isinf(numeric).any():raise ValueError('NONFINITE: Dữ liệu chứa infinity.')
         return frame,y,[]
     enc = LabelEncoder(); y = enc.fit_transform(target.astype(str))
+    if len(enc.classes_) < 2: raise ValueError(f"CLASS_COUNT: Phân loại cần ít nhất 2 lớp; dữ liệu hiện chỉ có {len(enc.classes_)} lớp.")
     if len(enc.classes_) != spec["classes"]: raise ValueError(f"CLASS_COUNT: Dữ liệu có {len(enc.classes_)} lớp; cấu hình có {spec['classes']}.")
     if not np.isfinite(frame.select_dtypes(include="number").to_numpy(dtype=float)).all():
         if np.isinf(frame.select_dtypes(include="number").to_numpy(dtype=float)).any(): raise ValueError("NONFINITE: Dữ liệu chứa infinity.")
@@ -194,7 +202,7 @@ def sklearn_model(spec, frame):
     steps=[("preprocess",ColumnTransformer(transforms))]
     if 'PCA' in types:
         from sklearn.decomposition import PCA
-        steps.append(('reduce',PCA(**settings['PCA'],svd_solver='arpack',random_state=spec['training']['seed'])))
+        steps.append(('reduce',PCA(**settings['PCA'],svd_solver='auto',random_state=spec['training']['seed'])))
     return Pipeline([*steps,("model",estimator)])
 
 
@@ -384,7 +392,9 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
         splits=resolved_splits(y,{**spec["data"],"stratify":False} if spec.get("task")=="regression" else spec["data"],t["seed"],descriptor)
         # Duplicates can inflate validation/test scores; fail rather than silently leak.
         audit_duplicate_splits(frame.astype(str).apply(lambda r:digest(r.tolist()),axis=1).tolist(),splits)
-        dump(out/"splits.json",splits);manifest.update(effective_device="cpu",fallback_reason="scikit-learn CPU backend",split_hash=digest(splits),labels=labels,features=frame.columns.tolist())
+        import pandas as pd
+        feature_dtypes={c:("numeric" if pd.api.types.is_numeric_dtype(frame[c]) else "categorical") for c in frame.columns}
+        dump(out/"splits.json",splits);manifest.update(effective_device="cpu",fallback_reason="scikit-learn CPU backend",split_hash=digest(splits),labels=labels,features=frame.columns.tolist(),feature_dtypes=feature_dtypes)
         dump(out/"manifest.json",manifest);emit("device",manifest)
         model=sklearn_model(spec,frame)
         estimator=model.named_steps['model']
@@ -538,11 +548,19 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
 
 def audit_duplicate_splits(hashes,splits):
     owners={}
+    overlaps={}
     for group,indices in splits.items():
         for i in indices:
             h=hashes[i]
-            if h in owners and owners[h]!=group:raise ValueError("DATA_LEAKAGE: Sample trùng nội dung giữa các tập. Loại duplicate trước khi train.")
-            owners[h]=group
+            if h in owners and owners[h]!=group:
+                pair=tuple(sorted((owners[h],group)))
+                overlaps[pair]=overlaps.get(pair,0)+1
+            else:
+                owners[h]=group
+    if overlaps:
+        total=sum(overlaps.values())
+        detail=", ".join(f"{a}↔{b} ({count})" for (a,b),count in sorted(overlaps.items()))
+        raise ValueError(f"DATA_LEAKAGE: Phát hiện {total} mẫu trùng nội dung giữa các tập ({detail}). Hãy loại dòng trùng trước khi huấn luyện.")
 
 
 def process_ram():
@@ -590,7 +608,41 @@ def inference(out, sample=None):
         import joblib
         import pandas as pd
         rows=json.loads((out/"sample.json").read_text(encoding='utf-8')) if sample is None else sample
-        model=joblib.load(out/"pipeline.joblib");frame=pd.DataFrame(rows)[manifest["features"]]
+        if isinstance(rows,dict):rows=[rows]
+        if not isinstance(rows,list) or not rows or any(not isinstance(r,dict) for r in rows):
+            raise ValueError("INFERENCE_INPUT: Mẫu dự đoán phải là một JSON object hoặc mảng JSON gồm các bản ghi hợp lệ.")
+        expected=manifest["features"]
+        model=joblib.load(out/"pipeline.joblib")
+        dtypes=manifest.get("feature_dtypes")
+        if not dtypes and "preprocess" in getattr(model,"named_steps",{}):
+            dtypes={}
+            for name,_,cols in getattr(model.named_steps["preprocess"],"transformers_",[]):
+                for c in cols:dtypes[c]="numeric" if name=="numeric" else "categorical"
+        dtypes=dtypes or {}
+        cleaned=[]
+        for row_index,row in enumerate(rows):
+            missing=[col for col in expected if col not in row]
+            if missing:
+                raise ValueError(f"INFERENCE_MISSING_COLUMN: Thiếu cột bắt buộc ({', '.join(missing)}) ở mẫu #{row_index+1}. Hãy bổ sung đủ cột và thử lại.")
+            item={}
+            for col in expected:
+                val=row[col]
+                if dtypes.get(col)=="numeric":
+                    if val is None or val=="":
+                        item[col]=float("nan")
+                    elif isinstance(val,bool):
+                        raise ValueError(f"INFERENCE_INVALID_TYPE: Cột số '{col}' ở mẫu #{row_index+1} không nhận giá trị boolean.")
+                    else:
+                        try:num=float(val)
+                        except (TypeError,ValueError) as e:
+                            raise ValueError(f"INFERENCE_INVALID_TYPE: Cột '{col}' ở mẫu #{row_index+1} cần giá trị số hợp lệ (nhận: {val!r}). Hãy sửa trường '{col}' và thử lại.") from e
+                        if not math.isfinite(num):
+                            raise ValueError(f"INFERENCE_INVALID_TYPE: Cột '{col}' ở mẫu #{row_index+1} phải là số hữu hạn.")
+                        item[col]=num
+                else:
+                    item[col]=val
+            cleaned.append(item)
+        frame=pd.DataFrame(cleaned)[expected]
         if spec.get('task')=='regression':return [dict(value=float(value)) for value in model.predict(frame)]
         scores=model.predict_proba(frame)
     else:

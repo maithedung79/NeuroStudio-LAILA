@@ -5,7 +5,8 @@ type Any=any;
 export function ProjectSwitcher({projects,value,onChange,disabled}:Any){
  const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[index,setIndex]=useState(0);
  const root=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null);
- const items=projects.filter((p:Any)=>p.project.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+ const normalize=(text:string)=>text.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/đ/g,'d').trim();
+ const items=projects.filter((p:Any)=>normalize(p.project.name).includes(normalize(query)));
  const selected=projects.find((p:Any)=>p.id===value);
  useEffect(()=>{const close=(e:PointerEvent)=>{if(!root.current?.contains(e.target as Node))setOpen(false)};document.addEventListener('pointerdown',close);return()=>document.removeEventListener('pointerdown',close)},[]);
  const choose=(id:string)=>{setOpen(false);setQuery('');onChange(id);trigger.current?.focus()};

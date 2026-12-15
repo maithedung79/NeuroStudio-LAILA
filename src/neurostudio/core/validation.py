@@ -45,7 +45,8 @@ def validate(project: Project):
                 degree[child] -= 1
                 if degree[child] == 0: queue.append(child)
         if len(order) != len(nodes):
-            err("CYCLE", "Graph có vòng lặp. Hãy xóa một kết nối trong vòng.", kind=graph.kind)
+            cycle_node = next((k for k in nodes if k not in order), None)
+            err("CYCLE", "Graph có vòng lặp. Hãy xóa một kết nối trong vòng.", cycle_node, graph.kind)
         orders[graph.kind] = order
         for node in graph.nodes:
             spec = REGISTRY.get(node.type)
@@ -72,40 +73,80 @@ def validate(project: Project):
                 else:
                     valid=valid and (rule['minimum'] is None or value>=rule['minimum']) and (rule['maximum'] is None or value<=rule['maximum'])
                 if not valid:
-                    err("PARAMETER", f"{key}: giá trị ngoài phạm vi hoặc sai kiểu.", node.id, graph.kind)
+                    bounds = ""
+                    if rule.get("options"):
+                        bounds = f" (chọn một trong: {', '.join(map(str, rule['options']))})"
+                    elif rule.get("minimum") is not None or rule.get("maximum") is not None:
+                        lo = rule.get("minimum", "-∞")
+                        hi = rule.get("maximum", "∞")
+                        bounds = f" (cho phép: {lo}..{hi})"
+                    err("PARAMETER", f"{key}: giá trị ngoài phạm vi hoặc sai kiểu{bounds}.", node.id, graph.kind)
             arity = spec["inputs"]
             if len(incoming[node.id]) != arity:
                 err("ARITY", f"{node.type} cần {arity} đầu vào, nhận {len(incoming[node.id])}.", node.id, graph.kind)
         if graph.kind == "data":
             roots = [n for n in nodes.values() if n.type == "Dataset"]
-            if len(roots) != 1 or sum(n.type == "Split" for n in nodes.values()) != 1:
-                err("DATA_ROOT", "Cần một nguồn dữ liệu và một bước Split.", kind="data")
-            if any(len(v) > 1 for v in outgoing.values()):
-                err("DATA_BRANCH", "DataGraph Alpha cần một pipeline tuần tự.", kind="data")
+            splits = [n for n in nodes.values() if n.type == "Split"]
+            if len(roots) != 1 or len(splits) != 1:
+                bad_root = roots[1].id if len(roots) > 1 else (splits[1].id if len(splits) > 1 else (roots[0].id if roots else None))
+                err("DATA_ROOT", "Cần một nguồn dữ liệu và một bước Split.", bad_root, "data")
+            branch_node = next((k for k, v in outgoing.items() if len(v) > 1), None)
+            if branch_node is not None:
+                err("DATA_BRANCH", "DataGraph Alpha cần một pipeline tuần tự.", branch_node, "data")
+            reachable_from_root = set()
+            if roots:
+                stack = [roots[0].id]
+                while stack:
+                    cur = stack.pop()
+                    if cur in reachable_from_root:
+                        continue
+                    reachable_from_root.add(cur)
+                    stack.extend(outgoing.get(cur, []))
             split_seen = False
             for key in order:
                 t = nodes[key].type
                 if t == "Split": split_seen = True
-                if t in ("Imputer", "StandardScaler", "MinMaxScaler", "OneHotEncoder", "PCA") and not split_seen:
+                if t in ("Imputer", "StandardScaler", "MinMaxScaler", "OneHotEncoder", "PCA") and not split_seen and key in reachable_from_root:
                     err("LEAKAGE", "Đặt Split trước bước fit. Chỉ được fit trên train.", key, "data")
-            types=[nodes[k].type for k in order if nodes[k].type not in ("Dataset","Split")]
-            if len(types)!=len(set(types)):err("DUPLICATE_TRANSFORM", "Mỗi preprocessing block chỉ xuất hiện một lần trong Alpha.", kind="data")
+            seen_types = set()
+            for key in order:
+                t = nodes[key].type
+                if t in ("Dataset", "Split"): continue
+                if t in seen_types:
+                    err("DUPLICATE_TRANSFORM", f"Mỗi preprocessing block ({t}) chỉ xuất hiện một lần trong Alpha.", key, "data")
+                seen_types.add(t)
             rank={"Imputer":0,"StandardScaler":1,"MinMaxScaler":1,"OneHotEncoder":2,"PCA":3}
-            if [rank.get(t,99) for t in types] != sorted(rank.get(t,99) for t in types):
-                err("TRANSFORM_ORDER", "Alpha dùng thứ tự Imputer → Scaler → OneHotEncoder → PCA; hãy nối lại theo thứ tự này.", kind="data")
+            max_rank = -1
+            for key in order:
+                t = nodes[key].type
+                if t in ("Dataset", "Split"): continue
+                r = rank.get(t, 99)
+                if r < max_rank:
+                    err("TRANSFORM_ORDER", f"{t} sai thứ tự: dùng Imputer → Scaler → OneHotEncoder → PCA; hãy nối lại theo thứ tự này.", key, "data")
+                    break
+                max_rank = r
             scalers = [n for n in nodes.values() if n.type in ("StandardScaler", "MinMaxScaler")]
-            if len(scalers) > 1: err("SCALER", "Chọn một scaler duy nhất.", kind="data")
-            if project.backend == "torch" and any(n.type not in ("Dataset", "Split") for n in nodes.values()):
-                err("MODALITY", "Ảnh dùng augmentation/normalize trong cấu hình dữ liệu.", kind="data")
+            if len(scalers) > 1: err("SCALER", "Chọn một scaler duy nhất.", scalers[1].id, "data")
+            if project.backend == "torch":
+                bad_mod = next((n.id for n in nodes.values() if n.type not in ("Dataset", "Split")), None)
+                if bad_mod:
+                    err("MODALITY", "Ảnh dùng augmentation/normalize trong cấu hình dữ liệu.", bad_mod, "data")
         if graph.kind == "experiment":
-            if [nodes[k].type for k in order] != ["Train", "Evaluate", "Export"]:
-                err("EXPERIMENT", "Pipeline thí nghiệm cần Train → Evaluate → Export.", kind="experiment")
+            exp_types = [nodes[k].type for k in order]
+            if exp_types != ["Train", "Evaluate", "Export"]:
+                bad_exp = next((k for idx, k in enumerate(order) if idx >= 3 or nodes[k].type != ["Train", "Evaluate", "Export"][idx]), next(iter(nodes), None))
+                err("EXPERIMENT", "Pipeline thí nghiệm cần Train → Evaluate → Export.", bad_exp, "experiment")
         if graph.kind != "model": continue
         if project.backend == "sklearn":
-            if len(nodes) != 1: err("ESTIMATOR", "Chọn đúng một estimator.", kind="model")
+            if len(nodes) != 1:
+                bad_est = list(nodes)[1] if len(nodes) > 1 else None
+                err("ESTIMATOR", "Chọn đúng một estimator.", bad_est, "model")
             continue
-        if sum(n.type == "Input" for n in nodes.values()) != 1 or sum(n.type == "Output" for n in nodes.values()) != 1:
-            err("MODEL_BOUNDARY", "Model cần đúng một Input và Output.", kind="model")
+        inputs = [n for n in nodes.values() if n.type == "Input"]
+        outputs = [n for n in nodes.values() if n.type == "Output"]
+        if len(inputs) != 1 or len(outputs) != 1:
+            bad_bound = inputs[1].id if len(inputs) > 1 else (outputs[1].id if len(outputs) > 1 else None)
+            err("MODEL_BOUNDARY", "Model cần đúng một Input và Output.", bad_bound, "model")
         for node in nodes.values():
             if not outgoing[node.id] and node.type != "Output":
                 err("UNUSED_NODE", "Block không dẫn tới Output.", node.id, "model")

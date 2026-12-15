@@ -60,20 +60,24 @@ if __name__ == "__main__":
     descriptor=json.loads((here/"dataset-source.json").read_text(encoding='utf-8'))
     train(spec,descriptor,here/"artifacts",emit=lambda kind,data:print(kind,data,flush=True))
 ''',encoding="utf-8")
-    (dest/"inference.py").write_text('''import argparse, json
+    (dest/"inference.py").write_text('''import argparse, json, sys
 from pathlib import Path
 from runtime import inference
 if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     p=argparse.ArgumentParser();p.add_argument("--input",help="JSON rows for tabular or normalized CHW float tensor for image")
     args=p.parse_args();sample=json.loads(Path(args.input).read_text(encoding='utf-8')) if args.input else None
     print(json.dumps(inference(Path(__file__).resolve().parent/"artifacts",sample),ensure_ascii=False))
 ''',encoding="utf-8")
-    (dest/"evaluate.py").write_text('''import json
+    (dest/"evaluate.py").write_text('''import json, sys
 from pathlib import Path
 from runtime import evaluate_holdout
 if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     p=Path(__file__).resolve().parent
-    print(json.dumps(evaluate_holdout(json.loads((p/"config.json").read_text(encoding='utf-8')),json.loads((p/"dataset-source.json").read_text(encoding='utf-8')),p/"artifacts")))
+    print(json.dumps(evaluate_holdout(json.loads((p/"config.json").read_text(encoding='utf-8')),json.loads((p/"dataset-source.json").read_text(encoding='utf-8')),p/"artifacts"),ensure_ascii=False))
 ''',encoding="utf-8")
     return spec
 
@@ -102,11 +106,11 @@ def export_run(run_dir,destination):
     if manifest.get('explicit_splits'):descriptor['splits']=json.loads((run_dir/'splits.json').read_text(encoding='utf-8'))
     atomic_json(dest/"dataset-source.json",descriptor)
     (dest/"README.md").write_text('''# Standalone Neuro Studio export
-Python 3.12. Install `python -m pip install -r requirements.txt`, then `python inference.py`.
+Python 3.12. Install `python -m pip install -r requirements.txt`, then run `python inference.py` or `python -m pytest tests/test_inference.py`.
 No Neuro Studio installation is required. Inference uses the included sample, fitted preprocessing and labels.
-For another input: `python inference.py --input sample.json` (tabular rows or normalized CHW floats).
+For another input: `python inference.py --input sample.json` (JSON object/list of tabular rows or normalized CHW floats).
 For images, resize RGB to config.data.image_size, divide pixels by 255, then normalize (x-0.5)/0.5 if enabled; use CHW layout.
-`python train.py` retrains; `python evaluate.py` evaluates holdout. Set dataset-source.json path to your data first (except built-in Iris/Diabetes).
+`python train.py` retrains; `python evaluate.py` evaluates holdout. Before retraining or evaluating custom datasets, set `path` in `dataset-source.json` to your local dataset file (its SHA-256 is verified against `hash` in `dataset-source.json`; built-in Iris/Diabetes need no path edit).
 The raw dataset is not included. Image folders must have class_name/image.jpg layout. CIFAR-10 must already be downloaded to the indicated path.
 A CUDA torch version may require its corresponding official PyTorch wheel index. CPU inference is supported.
 Only load pipeline.joblib from your own trusted export: pickle/joblib can execute code. Never load an untrusted model artifact.

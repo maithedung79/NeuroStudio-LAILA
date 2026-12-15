@@ -1,0 +1,319 @@
+"""Automated verification for Local 2 issues (#51-#55): data, splits, graph validation, runs, and export parity."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+from zipfile import ZipFile
+
+from fastapi.testclient import TestClient
+import joblib
+import numpy as np
+import pytest
+
+from neurostudio.api import create_app
+from neurostudio.compiler import compile_project, export_run
+from neurostudio.core.schema import Project
+from neurostudio.core.templates import template
+from neurostudio.core.validation import validate
+from neurostudio.engine.data import profile
+from neurostudio.engine.portable import (
+    audit_duplicate_splits,
+    evaluate_holdout,
+    inference,
+    train,
+)
+from neurostudio.engine.split_import import build as build_splits
+from neurostudio.util import file_hash
+
+
+def _write_vietnamese_csv(path: Path, *, include_missing_target: bool = False, include_dup: bool = True) -> Path:
+    lines = ["độ_dài,nhãn_loài,độ_rộng,nhóm"]
+    labels = ["hoa_đỏ", "hoa_xanh"]
+    cats = ["A", "B", "C"]
+    for i in range(60):
+        lbl = "" if (include_missing_target and i == 5) else labels[i % 2]
+        feat_w = "" if i == 3 else f"{(i * 1.5) % 11:.2f}"
+        lines.append(f"{i * 0.5 + 1.0:.2f},{lbl},{feat_w},{cats[i % 3]}")
+    if include_dup:
+        lines.append(lines[1])  # exact duplicate
+    # Write with UTF-8 BOM (Excel style) to verify BOM stripping.
+    path.write_bytes(("\ufeff" + "\n".join(lines) + "\n").encode("utf-8"))
+    return path
+
+
+def test_52_vietnamese_csv_profile_middle_target_and_bom(tmp_path: Path) -> None:
+    csv_path = _write_vietnamese_csv(tmp_path / "vn_bom.csv", include_missing_target=True, include_dup=True)
+    desc = {"id": "vn1", "kind": "csv", "name": "vn_bom.csv", "path": str(csv_path), "hash": file_hash(csv_path)}
+    prof = profile(desc, target="nhãn_loài")
+    assert [c["name"] for c in prof["columns"]] == ["độ_dài", "nhãn_loài", "độ_rộng", "nhóm"]
+    assert prof["rows"] == 61
+    assert prof["duplicates"] == 1
+    assert prof["target_missing"] == 1
+    # Missing target value must NOT inflate valid class count.
+    assert prof["classes"] == 2
+    assert "(missing)" in prof["class_counts"]
+    assert any("TARGET_MISSING" in w for w in prof["warnings"])
+    assert any("dòng trùng" in w for w in prof["warnings"])
+
+
+def test_52_explicit_splits_classification_regression_and_rejections(tmp_path: Path) -> None:
+    # Build clean 3-file classification splits with middle target column.
+    def make_split_csv(name: str, start: int, count: int, *, regression: bool = False) -> Path:
+        p = tmp_path / name
+        rows = ["x1,mục_tiêu,x2"]
+        for i in range(start, start + count):
+            y = f"{i * 2.5 + 1.0:.2f}" if regression else ("lớp_A" if i % 2 == 0 else "lớp_B")
+            rows.append(f"{i},{y},{i * 3 + 7}")
+        p.write_bytes(("\ufeff" + "\n".join(rows) + "\n").encode("utf-8"))
+        return p
+
+    cls_spec = {
+        "directory": str(tmp_path / "cls_prepared"),
+        "files": {
+            "train": str(make_split_csv("c_tr.csv", 0, 20)),
+            "validation": str(make_split_csv("c_va.csv", 100, 10)),
+            "test": str(make_split_csv("c_te.csv", 200, 10)),
+        },
+        "dataset_id": "cls_split",
+        "name": "VN splits",
+        "mode": "manual",
+        "target": "mục_tiêu",
+        "task": "classification",
+    }
+    desc = build_splits(cls_spec)
+    assert desc["split_counts"] == {"train": 20, "validation": 10, "test": 10}
+
+    reg_spec = {
+        "directory": str(tmp_path / "reg_prepared"),
+        "files": {
+            "train": str(make_split_csv("r_tr.csv", 0, 20, regression=True)),
+            "validation": str(make_split_csv("r_va.csv", 100, 10, regression=True)),
+            "test": str(make_split_csv("r_te.csv", 200, 10, regression=True)),
+        },
+        "dataset_id": "reg_split",
+        "name": "Reg splits",
+        "mode": "manual",
+        "target": "mục_tiêu",
+        "task": "regression",
+    }
+    reg_desc = build_splits(reg_spec)
+    assert reg_desc["task"] == "regression"
+
+    # Reject non-numeric regression target.
+    bad_reg = tmp_path / "bad_reg.csv"
+    bad_reg.write_text("x1,mục_tiêu,x2\n1,not_a_num,2\n3,4.5,6\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="INVALID_TARGET"):
+        build_splits({**reg_spec, "directory": str(tmp_path / "bad_reg_out"), "files": {**reg_spec["files"], "train": str(bad_reg)}})
+
+    # Reject single-class classification training split (with disjoint feature rows).
+    one_tr = tmp_path / "one_tr.csv"
+    one_va = tmp_path / "one_va.csv"
+    one_te = tmp_path / "one_te.csv"
+    one_tr.write_text("x1,mục_tiêu,x2\n1,only,2\n3,only,4\n5,only,6\n", encoding="utf-8")
+    one_va.write_text("x1,mục_tiêu,x2\n11,only,12\n13,only,14\n", encoding="utf-8")
+    one_te.write_text("x1,mục_tiêu,x2\n21,only,22\n23,only,24\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="SPLIT_CLASS_COUNT"):
+        build_splits({**cls_spec, "directory": str(tmp_path / "one_cls_out"), "files": {"train": str(one_tr), "validation": str(one_va), "test": str(one_te)}})
+
+    # Reject cross-split duplicates and verify pair detail in DATA_LEAKAGE message.
+    with pytest.raises(ValueError, match=r"DATA_LEAKAGE.*train↔validation"):
+        audit_duplicate_splits(["dup", "u1", "dup"], {"train": [0, 1], "validation": [2], "test": []})
+
+
+def test_52_preprocessing_fits_strictly_on_train_only(tmp_path: Path) -> None:
+    """Prove Imputer, StandardScaler, OneHotEncoder, and PCA are unaffected by val/test extremes."""
+    rng = np.random.default_rng(7)
+    n_train, n_val, n_test = 40, 10, 10
+    total = n_train + n_val + n_test
+    splits = {
+        "train": list(range(0, n_train)),
+        "validation": list(range(n_train, n_train + n_val)),
+        "test": list(range(n_train + n_val, total)),
+    }
+
+    def write_data(path: Path, *, poison_holdout: bool) -> dict:
+        rows = ["f1,f2,f3,cat,target"]
+        for i in range(total):
+            is_holdout = i >= n_train
+            if is_holdout and poison_holdout:
+                f1, f2, f3, cat = 1e6 + i, -1e6 - i, 5e5 + i, "UNSEEN_VAL_CAT"
+            else:
+                f1 = float(rng.normal(10, 2)) if i != 2 else float("nan")
+                f2 = float(rng.normal(20, 3))
+                f3 = float(rng.normal(30, 4))
+                cat = ["catA", "catB"][i % 2]
+            f1_s = "" if np.isnan(f1) else f"{f1:.4f}"
+            rows.append(f"{f1_s},{f2:.4f},{f3:.4f},{cat},{'c0' if i % 2 == 0 else 'c1'}")
+        path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+        return {"id": path.stem, "kind": "csv", "path": str(path), "hash": file_hash(path), "splits": splits}
+
+    # Re-seed for identical train rows in both runs.
+    rng = np.random.default_rng(7)
+    clean_desc = write_data(tmp_path / "clean.csv", poison_holdout=False)
+    rng = np.random.default_rng(7)
+    poisoned_desc = write_data(tmp_path / "poisoned.csv", poison_holdout=True)
+
+    proj = template("iris_pca")
+    proj.classes = 2
+    proj.data.dataset_id = "custom"
+    # Ensure PCA n_components=2 fits cleanly.
+    data_graph = next(g for g in proj.graphs if g.kind == "data")
+    pca_node = next(n for n in data_graph.nodes if n.type == "PCA")
+    pca_node.params["n_components"] = 2
+
+    run_clean = tmp_path / "run_clean"
+    run_poison = tmp_path / "run_poison"
+    spec_c = compile_project(proj, run_clean / "compiled-project")
+    spec_p = compile_project(proj, run_poison / "compiled-project")
+    train(spec_c, clean_desc, run_clean)
+    train(spec_p, poisoned_desc, run_poison)
+
+    pipe_c = joblib.load(run_clean / "pipeline.joblib")
+    pipe_p = joblib.load(run_poison / "pipeline.joblib")
+
+    prep_c = pipe_c.named_steps["preprocess"]
+    prep_p = pipe_p.named_steps["preprocess"]
+    num_c = prep_c.named_transformers_["numeric"]
+    num_p = prep_p.named_transformers_["numeric"]
+    cat_c = prep_c.named_transformers_["categorical"]
+    cat_p = prep_p.named_transformers_["categorical"]
+
+    np.testing.assert_allclose(num_c.named_steps["impute"].statistics_, num_p.named_steps["impute"].statistics_)
+    np.testing.assert_allclose(num_c.named_steps["scale"].mean_, num_p.named_steps["scale"].mean_)
+    np.testing.assert_allclose(num_c.named_steps["scale"].scale_, num_p.named_steps["scale"].scale_)
+    assert [c.tolist() for c in cat_c.named_steps["encode"].categories_] == [
+        c.tolist() for c in cat_p.named_steps["encode"].categories_
+    ]
+    assert "UNSEEN_VAL_CAT" not in cat_p.named_steps["encode"].categories_[0]
+    np.testing.assert_allclose(pipe_c.named_steps["reduce"].mean_, pipe_p.named_steps["reduce"].mean_)
+    np.testing.assert_allclose(pipe_c.named_steps["reduce"].components_, pipe_p.named_steps["reduce"].components_)
+
+
+def test_53_graph_validation_pinpoints_node_ids_and_blocks_runs(tmp_path: Path) -> None:
+    # 1. Wrong task estimator -> TASK_ESTIMATOR with node_id
+    raw = template("regression").model_dump()
+    next(g for g in raw["graphs"] if g["kind"] == "model")["nodes"][0]["type"] = "LogisticRegression"
+    rep = validate(Project.model_validate(raw))
+    assert not rep["ok"]
+    err = next(e for e in rep["errors"] if e["code"] == "TASK_ESTIMATOR")
+    assert err["node_id"] == "n0" and err["graph"] == "model"
+
+    # 2. Wrong preprocessing order (StandardScaler before Imputer) -> TRANSFORM_ORDER with exact node_id
+    raw_order = template("iris").model_dump()
+    dg = next(g for g in raw_order["graphs"] if g["kind"] == "data")
+    # n0(Dataset)->n1(Split)->n3(StandardScaler)->n2(Imputer)->n4(OneHotEncoder)
+    dg["edges"] = [
+        {"source": "n0", "target": "n1"},
+        {"source": "n1", "target": "n3"},
+        {"source": "n3", "target": "n2"},
+        {"source": "n2", "target": "n4"},
+    ]
+    rep_order = validate(Project.model_validate(raw_order))
+    assert not rep_order["ok"]
+    err_order = next(e for e in rep_order["errors"] if e["code"] == "TRANSFORM_ORDER")
+    assert err_order["node_id"] == "n2" and err_order["graph"] == "data"
+
+    # 3. Missing connection (disconnected Imputer) -> ARITY with node_id and NO spurious LEAKAGE
+    raw_arity = template("iris").model_dump()
+    dg_a = next(g for g in raw_arity["graphs"] if g["kind"] == "data")
+    dg_a["edges"] = [e for e in dg_a["edges"] if e["target"] != "n2"]
+    rep_arity = validate(Project.model_validate(raw_arity))
+    assert not rep_arity["ok"]
+    assert any(e["code"] == "ARITY" and e["node_id"] == "n2" for e in rep_arity["errors"])
+    assert not any(e["code"] == "LEAKAGE" and e["node_id"] == "n2" for e in rep_arity["errors"])
+
+    # 4. Out-of-range parameter -> PARAMETER with node_id & bounds, AND blocked by POST /api/v1/runs
+    raw_param = template("iris").model_dump()
+    next(g for g in raw_param["graphs"] if g["kind"] == "model")["nodes"][0]["params"]["C"] = -5.0
+    rep_param = validate(Project.model_validate(raw_param))
+    assert not rep_param["ok"]
+    err_p = next(e for e in rep_param["errors"] if e["code"] == "PARAMETER")
+    assert err_p["node_id"] == "n0" and "C" in err_p["message"] and ".." in err_p["message"]
+
+    app = create_app(tmp_path / "ws", start_worker=False)
+    with TestClient(app, base_url="http://localhost") as client:
+        client.headers["X-NeuroStudio"] = client.get("/api/v1/session").json()["token"]
+        saved = client.post("/api/v1/projects", json=raw_param).json()
+        run_resp = client.post("/api/v1/runs", json={"project_id": saved["id"], "revision": saved["revision"]})
+        assert run_resp.status_code == 422
+
+
+def test_54_and_55_inference_validation_and_standalone_export_parity(tmp_path: Path) -> None:
+    # 1. Classification with Vietnamese labels
+    vn_csv = _write_vietnamese_csv(tmp_path / "vn_clean.csv", include_missing_target=False, include_dup=False)
+    desc = {"id": "vn2", "kind": "csv", "name": "vn_clean.csv", "path": str(vn_csv), "hash": file_hash(vn_csv)}
+    proj = template("iris")
+    proj.classes = 2
+    proj.data.dataset_id = "vn2"
+    proj.data.target = "nhãn_loài"
+
+    run_dir = tmp_path / "runs" / "cls"
+    spec = compile_project(proj, run_dir / "compiled-project")
+    train(spec, desc, run_dir)
+
+    # Structured errors for missing column & invalid numeric type.
+    with pytest.raises(ValueError, match=r"INFERENCE_MISSING_COLUMN.*độ_rộng"):
+        inference(run_dir, [{"độ_dài": 2.5, "nhóm": "A"}])
+    with pytest.raises(ValueError, match=r"INFERENCE_INVALID_TYPE.*độ_dài"):
+        inference(run_dir, [{"độ_dài": "không_phải_số", "độ_rộng": 3.0, "nhóm": "A"}])
+
+    # Export package & verify exact parity with standalone Python outside repo tree.
+    export_dir = tmp_path / "exports" / "cls"
+    archive = export_run(run_dir, export_dir)
+    with ZipFile(archive) as zf:
+        assert not any(name.endswith(".csv") for name in zf.namelist())
+        extracted = tmp_path / "standalone_cls"
+        zf.extractall(extracted)
+
+    custom_sample = [{"độ_dài": 4.2, "độ_rộng": 3.5, "nhóm": "B"}]
+    api_pred = inference(run_dir, custom_sample)
+    sample_file = tmp_path / "sample_cls.json"
+    sample_file.write_text(json.dumps(custom_sample, ensure_ascii=False), encoding="utf-8")
+    out = subprocess.check_output(
+        [sys.executable, "-E", "inference.py", "--input", str(sample_file)],
+        cwd=extracted,
+        timeout=60,
+    )
+    cli_pred = json.loads(out.decode("utf-8"))
+    assert cli_pred[0]["label"] == api_pred[0]["label"]
+    np.testing.assert_allclose(cli_pred[0]["scores"], api_pred[0]["scores"], atol=1e-6)
+
+    # 2. Regression export parity + standalone evaluate.py & pytest smoke test
+    reg_proj = template("regression")
+    reg_run = tmp_path / "runs" / "reg"
+    reg_spec = compile_project(reg_proj, reg_run / "compiled-project")
+    reg_desc = {"kind": "diabetes", "hash": "sklearn-diabetes-v1"}
+    train(reg_spec, reg_desc, reg_run)
+    reg_export = tmp_path / "exports" / "reg"
+    reg_zip = export_run(reg_run, reg_export)
+    extracted_reg = tmp_path / "standalone_reg"
+    with ZipFile(reg_zip) as zf:
+        zf.extractall(extracted_reg)
+
+    reg_sample = json.loads((reg_run / "sample.json").read_text(encoding="utf-8"))
+    reg_sample[0]["bmi"] = 0.05
+    reg_api_pred = inference(reg_run, reg_sample)
+    reg_input = tmp_path / "sample_reg.json"
+    reg_input.write_text(json.dumps(reg_sample), encoding="utf-8")
+    reg_out = subprocess.check_output(
+        [sys.executable, "-E", "inference.py", "--input", str(reg_input)],
+        cwd=extracted_reg,
+        timeout=60,
+    )
+    reg_cli_pred = json.loads(reg_out.decode("utf-8"))
+    assert abs(reg_cli_pred[0]["value"] - reg_api_pred[0]["value"]) < 1e-6
+
+    # Standalone evaluate.py on built-in Diabetes matches evaluate_holdout.
+    eval_out = subprocess.check_output([sys.executable, "-E", "evaluate.py"], cwd=extracted_reg, timeout=60)
+    eval_cli = json.loads(eval_out.decode("utf-8"))
+    eval_api = evaluate_holdout(reg_spec, reg_desc, reg_run, save=False)
+    assert abs(eval_cli["rmse"] - eval_api["rmse"]) < 1e-6
+
+    # Export on incomplete run must fail cleanly.
+    incomplete = tmp_path / "runs" / "incomplete"
+    incomplete.mkdir(parents=True)
+    with pytest.raises(ValueError, match="RUN_NOT_COMPLETE"):
+        export_run(incomplete, tmp_path / "exports" / "fail")
