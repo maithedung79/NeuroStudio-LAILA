@@ -95,8 +95,15 @@ def export_run(run_dir,destination):
     if not (artifacts/"manifest.json").exists():raise ValueError("RUN_NOT_COMPLETE")
     manifest=json.loads((artifacts/"manifest.json").read_text(encoding='utf-8'));versions=manifest["versions"]
     if manifest["backend"] == "sklearn":
-        from .engine.portable import example_rows
-        atomic_json(artifacts / "sample.json", example_rows(manifest["features"], manifest.get("feature_dtypes", {})))
+        from .engine.portable import example_rows, infer_feature_dtypes
+        dtypes = manifest.get("feature_dtypes") or {}
+        if not dtypes and (artifacts / "pipeline.joblib").is_file():
+            try:
+                import joblib
+                dtypes = infer_feature_dtypes(joblib.load(artifacts / "pipeline.joblib"))
+            except ImportError:
+                dtypes = {}
+        atomic_json(artifacts / "sample.json", example_rows(manifest["features"], dtypes))
     required={"numpy","pandas","scikit-learn","scipy","joblib","threadpoolctl"}
     if manifest["backend"]=="torch":required.update({"torch","torchvision","safetensors","pillow"})
     requirements=[f"{name}=={version}" for name,version in versions.items() if name in required]

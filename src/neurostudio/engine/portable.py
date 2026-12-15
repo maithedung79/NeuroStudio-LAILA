@@ -28,6 +28,16 @@ def example_rows(features, dtypes):
     return [{name: "example" if dtypes.get(name) == "categorical" else 0.125 for name in features}]
 
 
+def infer_feature_dtypes(model):
+    """Recover numeric/categorical dtypes from a fitted preprocessing pipeline."""
+    dtypes = {}
+    if "preprocess" in getattr(model, "named_steps", {}):
+        for name, _, cols in getattr(model.named_steps["preprocess"], "transformers_", []):
+            for c in cols:
+                dtypes[c] = "numeric" if name == "numeric" else "categorical"
+    return dtypes
+
+
 def dump(path, value):
     path = Path(path); path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent)
@@ -671,12 +681,7 @@ def inference(out, sample=None):
         rows=json.loads((out/"sample.json").read_text(encoding='utf-8')) if sample is None else sample
         expected=manifest["features"]
         model=joblib.load(out/"pipeline.joblib")
-        dtypes=manifest.get("feature_dtypes")
-        if not dtypes and "preprocess" in getattr(model,"named_steps",{}):
-            dtypes={}
-            for name,_,cols in getattr(model.named_steps["preprocess"],"transformers_",[]):
-                for c in cols:dtypes[c]="numeric" if name=="numeric" else "categorical"
-        dtypes=dtypes or {}
+        dtypes=manifest.get("feature_dtypes") or infer_feature_dtypes(model)
         cleaned = validate_rows(rows, expected, dtypes)
         frame=pd.DataFrame(cleaned)[expected]
         if spec.get('task')=='regression':return [dict(value=float(value)) for value in model.predict(frame)]

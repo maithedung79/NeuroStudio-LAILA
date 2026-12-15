@@ -389,3 +389,33 @@ def test_67_novice_fixture_supports_two_comparable_runs(tmp_path):
         assert result[0]["label"] in {"Đạt", "Cần ôn"}
         assert sum(result[0]["scores"]) == pytest.approx(1)
     assert len(splits) == 1
+
+
+def test_82_legacy_sklearn_export_recovers_categorical_dtypes_from_pipeline(tmp_path: Path) -> None:
+    vn_csv = _write_vietnamese_csv(tmp_path / "vn_legacy.csv", include_missing_target=False, include_dup=False)
+    desc = {"id": "vn_legacy", "kind": "csv", "name": "vn_legacy.csv", "path": str(vn_csv), "hash": file_hash(vn_csv)}
+    proj = template("iris")
+    proj.classes = 2
+    proj.data.dataset_id = "vn_legacy"
+    proj.data.target = "nhãn_loài"
+
+    run_dir = tmp_path / "runs" / "legacy"
+    spec = compile_project(proj, run_dir / "compiled-project")
+    train(spec, desc, run_dir)
+
+    manifest_path = run_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest.pop("feature_dtypes", None)
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+
+    archive = export_run(run_dir, tmp_path / "exports" / "legacy")
+    extracted = tmp_path / "standalone_legacy"
+    with ZipFile(archive) as zf:
+        zf.extractall(extracted)
+
+    expected_sample = [{"độ_dài": 0.125, "độ_rộng": 0.125, "nhóm": "example"}]
+    assert json.loads((extracted / "artifacts" / "sample.json").read_text(encoding="utf-8")) == expected_sample
+    out = subprocess.check_output([sys.executable, "-E", "inference.py"], cwd=extracted, timeout=60)
+    pred = json.loads(out.decode("utf-8"))
+    assert pred[0]["label"] in {"hoa_đỏ", "hoa_xanh"}
+    assert sum(pred[0]["scores"]) == pytest.approx(1)
