@@ -4,6 +4,10 @@
 
 **Tiếp tục ở nhánh [`feat/38-codex-account-workspace`](https://github.com/maithedung79/NeuroStudio-LAILA/tree/feat/38-codex-account-workspace).** Nhánh tích hợp dựa trên `d3691a6` của [PR #40](https://github.com/maithedung79/NeuroStudio-LAILA/pull/40), có cùng lịch sử với `main` tại `a4f4b05`. Mã của PR #40 đã có trong lịch sử nhánh. Không cần chép lại hoặc sửa nhánh của người khác.
 
+## Tích hợp công việc nhóm sau `bb16102` · 15/12/2026
+
+Đã sửa #25 để thay đổi bảng users, các chỉ mục tài khoản và cột chủ sở hữu trong cùng giao dịch. Khi cập nhật meta thất bại, SQLite hoàn tác cả thay đổi session_version. Chạy lại được với tài khoản cũ và dữ liệu NULL. Xem [đối chiếu theo thành viên](TEAM_ISSUES.md) và [kết quả](WEB_TEST_REPORT.md).
+
 ## Diễn tập cô lập · 15/12/2026
 
 [CI Ubuntu và Windows của `3074371`](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49442810191) đã đạt, gồm cả kiểm thử Node. [Báo cáo](WEB_TEST_REPORT.md) có 187 bài Python đạt với Docker, 42 bài Node, 256 yêu cầu HTTPS, hai chế độ SMTP thử và nâng cấp từ main. Đã thêm [bài hết đĩa](PRODUCTION.md#diễn-tập-hết-chỗ-khi-sao-lưu-và-phục-hồi) với hai ổ RAM giới hạn riêng.

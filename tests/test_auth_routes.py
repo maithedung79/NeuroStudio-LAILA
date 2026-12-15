@@ -189,3 +189,29 @@ def test_old_tab_cannot_read_or_end_the_new_session(client):
         assert set(response.json()) == {"code", "detail"}
         assert response.headers["cache-control"] == "no-store"
     assert client.get(AUTH + "/me").json()["user"] == signed.json()["user"]
+
+
+def test_factory_import_is_independent_of_sqlite_and_service():
+    """Exercise the factory before pytest collection imports the real app."""
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    source = Path(__file__).resolve().parents[1] / "src"
+    subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            """
+import sys
+sys.path.insert(0, sys.argv[1])
+sys.modules["neurostudio.auth.repository"] = None
+sys.modules["neurostudio.auth.service"] = None
+from neurostudio.auth.routes import create_auth_router
+assert callable(create_auth_router)
+""",
+            str(source),
+        ],
+        check=True,
+    )

@@ -183,3 +183,67 @@ def test_two_fresh_logins_keep_independent_cookies_and_csrf(tmp_path):
         assert b.get(API + "/auth/me").json()["user"] == users[1]
         assert b.post(API + "/auth/logout").status_code == 200
         assert b.get(API + "/auth/me").status_code == 401
+
+
+def test_session_ownership_across_clone_pagination_and_logout(tmp_path):
+    """Use real HTTP identities, the injected guard and the same SQLite file."""
+    from fastapi import APIRouter, Depends
+
+    from neurostudio.auth.dependencies import get_current_user
+    from neurostudio.auth.owned_lists import session_page
+    from neurostudio.auth.permissions import require_resource_owner
+    from neurostudio.core.templates import template
+
+    app = create_app(tmp_path, accounts=True, start_worker=False)
+    store = app.state.store
+    local = store.create({"name": "Local"})["id"]
+    ordered = []
+    examples = APIRouter(dependency_overrides_provider=app)
+
+    @examples.get(API + "/example/page/{kind}")
+    def page(kind: str, offset: int = 0, user=Depends(get_current_user)):
+        ids, total = session_page(
+            app.state.ownership, user, kind, ordered, offset=offset, limit=1
+        )
+        return {"ids": ids, "total": total}
+
+    for kind in ("project", "run"):
+
+        @examples.get(
+            API + "/example/" + kind + "/{id}",
+            dependencies=[Depends(require_resource_owner(kind))],
+        )
+        def resource(id: str):
+            return id
+
+    app.router.routes[:0] = examples.routes
+    with TestClient(app, base_url=HOST) as a, TestClient(app, base_url=HOST) as b:
+        alice, bob = register(a, "alice"), register(b, "bob")
+        body = dict(template("iris").model_dump(), owner_id=bob["id"])
+        original = a.post(API + "/projects", json=body).json()
+        source = original["id"]
+        path = API + "/projects/" + source
+        clone = a.post(path + "/clone", json={"owner_id": bob["id"]}).json()["id"]
+        assert a.get(path).json() == original
+        assert b.post(path + "/clone", json={}).status_code == 403
+        run = store.for_owner(bob["id"]).enqueue("profile", {})
+        with store.connect(write=True) as db:
+            db.execute("UPDATE jobs SET id=? WHERE id=?", (source, run["id"]))
+        ordered.extend([local, clone, "missing", source])
+        base = API + "/example/"
+        projects = base + "page/project"
+        runs = base + "page/run"
+        assert a.get(projects).json() == {"ids": [clone], "total": 2}
+        assert a.get(projects + "?offset=1").json() == {"ids": [source], "total": 2}
+        assert b.get(projects).json() == a.get(runs).json() == {"ids": [], "total": 0}
+        assert b.get(runs).json() == {"ids": [source], "total": 1}
+        for kind, owner, other in (("project", a, b), ("run", b, a)):
+            url = base + kind + "/"
+            assert owner.get(url + source).status_code == 200
+            assert other.get(url + source).status_code == 403
+            assert owner.get(url + "missing").status_code == 404
+        assert a.get(base + "project/" + local).status_code == 403
+        assert a.post(API + "/auth/logout").status_code == 200
+        assert a.get(projects).status_code == 401
+        assert b.get(runs).json() == {"ids": [source], "total": 1}
+        assert store.for_owner(alice["id"]).project(source) == original

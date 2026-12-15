@@ -67,6 +67,7 @@ def test_migration_rolls_back_all_ownership_changes(tmp_path):
                 row[1] for row in db.execute(f"PRAGMA table_info({table})")
             }
         assert db.execute("SELECT COUNT(*) FROM progress").fetchone()[0] == 1
+        assert db.execute("PRAGMA table_info(users)").fetchall() == []
         db.execute("DROP TRIGGER fail")
     migrate_ownership(path)
 
@@ -135,3 +136,26 @@ def test_repeat_upgrade_preserves_mixed_owners_and_foreign_keys(tmp_path):
                 ).fetchone()[0]
                 == 1
             )
+
+
+def test_failed_upgrade_restores_existing_account_schema(tmp_path):
+    path = tmp_path / "studio.db"
+    with closing(sqlite3.connect(path)) as db:
+        legacy_database(db)
+        db.executescript("""
+            CREATE TABLE users(id TEXT PRIMARY KEY, username TEXT, email TEXT,
+                               display_name TEXT, password_hash TEXT, created_at REAL);
+            INSERT INTO users VALUES('A','alice','a@example.org','Alice','fake',1);
+            CREATE TRIGGER fail BEFORE UPDATE ON meta
+            BEGIN SELECT RAISE(ABORT, 'interrupted'); END;
+        """)
+        before = list(db.iterdump())
+        with pytest.raises(sqlite3.IntegrityError, match="interrupted"):
+            migrate_ownership(path)
+        assert list(db.iterdump()) == before
+        db.execute("DROP TRIGGER fail")
+        migrate_ownership(path)
+        assert db.execute("SELECT id,session_version FROM users").fetchall() == [
+            ("A", 0)
+        ]
+        assert db.execute("SELECT owner_id FROM projects").fetchall() == [(None,)]

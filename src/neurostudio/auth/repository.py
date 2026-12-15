@@ -53,7 +53,7 @@ def _close_quietly(conn: sqlite3.Connection | None) -> None:
             pass
 
 
-def _validate_db_path(db_path: str | Path) -> Path:
+def validate_db_path(db_path: str | Path) -> Path:
     if not isinstance(db_path, (str, Path)):
         raise TypeError("db_path phải là str hoặc pathlib.Path.")
 
@@ -110,12 +110,18 @@ def _managed_connection(db_path: Path, *, write: bool = False) -> Iterator[sqlit
 
 def migrate_users_table(db_path: str | Path) -> None:
     """Chạy migration idempotent tạo bảng users mà không sửa schema hay dữ liệu bảng khác."""
-    resolved_path = _validate_db_path(db_path)
+    resolved_path = validate_db_path(db_path)
     with _managed_connection(resolved_path, write=True) as conn:
-        for statement in _MIGRATION_STATEMENTS:
-            conn.execute(statement)
-        if "session_version" not in {r[1] for r in conn.execute("PRAGMA table_info(users)")}:
-            conn.execute("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0")
+        ensure_users_schema(conn)
+
+
+def ensure_users_schema(conn: sqlite3.Connection) -> None:
+    """Apply the account schema inside the caller's migration transaction."""
+    for statement in _MIGRATION_STATEMENTS:
+        conn.execute(statement)
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(users)")}
+    if "session_version" not in columns:
+        conn.execute("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0")
 
 
 def _validate_non_empty_str(value: str, field_name: str) -> str:
@@ -148,7 +154,7 @@ class SQLiteUserRepository(UserRepository):
         *,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        self._db_path: Path = _validate_db_path(db_path)
+        self._db_path: Path = validate_db_path(db_path)
         self._clock: Callable[[], float] = clock
         migrate_users_table(self._db_path)
 

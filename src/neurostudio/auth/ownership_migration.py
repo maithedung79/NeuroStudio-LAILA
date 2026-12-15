@@ -6,12 +6,12 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from .repository import migrate_users_table
+from .repository import ensure_users_schema, validate_db_path
 
 
 def migrate_ownership(db_path: str | Path) -> None:
     """Keep existing rows local (NULL). Never infer ownership from account order."""
-    migrate_users_table(db_path)
+    db_path = validate_db_path(db_path)
     with closing(sqlite3.connect(db_path, timeout=15)) as db, db:
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("BEGIN IMMEDIATE")
@@ -19,6 +19,7 @@ def migrate_ownership(db_path: str | Path) -> None:
         if not version or version[0] not in ("1", "2"):
             raise RuntimeError("DATABASE_VERSION_UNSUPPORTED")
 
+        ensure_users_schema(db)
         for table, order in (
             ("projects", "updated DESC"),
             ("archived_projects", "deleted DESC"),

@@ -2,6 +2,13 @@
 
 Nhánh tích hợp `feat/38-codex-account-workspace` của [PR #42](https://github.com/maithedung79/NeuroStudio-LAILA/pull/42). Đây cũng là nhánh duy nhất lưu các mốc bàn giao của Codex. Từ `cbe0ed0` đã đối chiếu đủ 15 issue mở trên GitHub. Trạng thái mở khác với mức độ hoàn thành trên nhánh. Không đóng issue, không thay người phụ trách, không push nhánh cá nhân hoặc merge main.
 
+## Tích hợp công việc nhóm sau `bb16102` · 15/12/2026
+
+- #3 kiểm tra factory trong tiến trình Python mới khi không có triển khai repository và service. Các bài dùng fake kiểm tra bốn endpoint.
+- #24 kiểm tra trên wheel với Chromium, form đổi tab, chặn gửi trùng và chờ xác nhận phiên qua /me. Mốc này không sửa giao diện.
+- #25 bổ sung hai trường hợp giao dịch bị ngắt, có hoặc chưa có bảng users. Với bảng có sẵn, đối chiếu toàn bộ SQL dump trước và sau lỗi rồi nâng cấp lại.
+- #26–#29 dùng chung một kịch bản FastAPI/SQLite ở `test_session_ownership_across_clone_pagination_and_logout`. Hai tài khoản tạo và nhân bản dự án, kiểm tra quyền trên dự án và lượt chạy trùng ID, lọc trước khi phân trang, kiểm tra dữ liệu NULL và phiên còn lại sau đăng xuất. Router mẫu chỉ có trong bài thử.
+
 ## Diễn tập cô lập · 15/12/2026
 
 Đầu mã `3074371` đã qua CI Ubuntu và Windows. #38, #39, #41 đã thử hai tab, xung đột 409, nhập lại ZIP và tách tài khoản. #43 đã thử mất broker, hủy và phục hồi với Docker. #44 đã thử 413 và dọn tệp có xác nhận. #45 đạt với cả STARTTLS và TLS trực tiếp cục bộ. #46 đã có kịch bản ENOSPC lặp lại được ở [tests/ops/disk_full.py](../tests/ops/disk_full.py), nâng cấp và phục hồi bằng wheel. Còn thiếu bằng chứng triển khai trên máy đích như [báo cáo](WEB_TEST_REPORT.md).
@@ -85,10 +92,10 @@ Không nhận chủ sở hữu từ JSON hay query. API danh sách hiện lọc 
 
 ### Kiểm thử tập trung
 
-Chạy từ gốc repo sau khi cài theo [HANDOFF.md](HANDOFF.md). 34 bài dưới đây đã đạt.
+Chạy từ gốc repo sau khi cài theo [HANDOFF.md](HANDOFF.md). 42 bài dưới đây đã đạt.
 
 ```bash
-uv run --no-sync pytest -q tests/test_auth_routes.py tests/test_owner_guard.py tests/test_week4_auth_integration.py tests/test_ownership_migration.py tests/test_owned_lists.py tests/test_project_writes.py
+uv run --no-sync pytest -q tests/test_auth_routes.py tests/test_auth_repository.py tests/test_owner_guard.py tests/test_week4_auth_integration.py tests/test_ownership_migration.py tests/test_owned_lists.py tests/test_project_writes.py
 ```
 
 ## Form và điểm khởi động

@@ -1,5 +1,9 @@
 # Kết quả kiểm thử web · 15/12/2026
 
+## Tích hợp công việc nhóm sau `bb16102` · 15/12/2026
+
+Trước sửa #25, cả hai trường hợp ngắt giao dịch đều còn thay đổi bảng users hoặc chỉ mục. Sau sửa, 42 bài Python trong [nhóm kiểm thử tập trung](TEAM_ISSUES.md#kiểm-thử-tập-trung) đều đạt. Ruff toàn kho và uv lock đạt. 42 bài Node đạt, TypeScript và Vite tạo lại static không có diff. Cài wheel vào môi trường mới, uv pip check đạt. Chromium 156 chạy `auth_handoff.py` thành công với đăng ký thật, đối chiếu index và 6 tệp build. Dữ liệu và ảnh thử được tạo trong thư mục tạm riêng.
+
 ## Cài lại, nâng cấp và phục hồi sau `3074371` · 15/12/2026
 
 Đã chạy theo [lệnh #46](#lệnh-chạy-lại-46) trên Linux, Python 3.12.14, Chromium 156, Nginx 1.26.3 và Docker 29.9.2. Chỉ dùng thư mục tạm mới, tài khoản giả, loopback và hộp thư thử. Mã ứng dụng của wheel ở `905cf46`. Commit `3074371` chỉ đổi bootstrap, CI và tài liệu.
