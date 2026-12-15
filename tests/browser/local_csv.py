@@ -65,6 +65,45 @@ def compare(page, runs):
     print("PASS two CSV configurations compared on the same validation split")
 
 
+def prediction_switch(page, runs):
+    picker = page.get_by_label("Chọn run đánh giá")
+    card = page.locator(".tabular-predict")
+    submit = card.locator("button[type=submit]")
+    a, b = [run["id"] for run in runs]
+    for outcome in ("COMPLETED", "FAILED"):
+        held = []
+        job = {"id": "pending-test", "parent_id": b, "state": "QUEUED"}
+        page.route(f"**/runs/{b}/inference", lambda route: route.fulfill(json=job))
+        page.route("**/runs/pending-test", lambda route: held.append(route))
+        submit.click()
+        expect(card).to_contain_text("Đang chờ trong hàng đợi")
+        for _ in range(50):
+            if held:
+                break
+            page.wait_for_timeout(100)
+        picker.select_option(a)
+        expect(card).to_have_attribute("data-run", a)
+        expect(submit).to_be_enabled()
+        picker.select_option(b)
+        expect(card).to_have_attribute("data-run", b)
+        held[0].fulfill(
+            json={
+                **job,
+                "state": outcome,
+                "error": "stale error",
+                "result": [{"label": "stale label", "scores": [0, 1]}],
+            }
+        )
+        page.unroute(f"**/runs/{b}/inference")
+        page.unroute("**/runs/pending-test")
+        expect(card).not_to_contain_text("stale")
+        expect(submit).to_be_enabled()
+    submit.click()
+    expect(card.locator(".predicted-label")).to_be_visible(timeout=30000)
+    expect(card).not_to_contain_text("stale")
+    print("PASS #80 delayed success and failure after switching away and back")
+
+
 def check_export(api, run, python, directory):
     path = "runs/" + run["id"]
     api.job(path + "/export")
@@ -89,6 +128,7 @@ def csv_roundtrip(page, python, directory):
         project, runs = train_pair(api)
         page.goto(url)
         compare(page, runs)
+        prediction_switch(page, runs)
         check_export(api, runs[-1], python, directory / "Python export")
         backup = api.job("system/backup")
         path = "system/backups/" + backup["id"]

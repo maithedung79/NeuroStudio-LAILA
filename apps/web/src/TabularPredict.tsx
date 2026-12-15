@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, FlaskConical, LoaderCircle, Play } from 'lucide-react';
 import type { StudioApi } from './auth/bootstrap/session';
 import { getLanguage } from './i18n';
@@ -24,11 +24,14 @@ export function TabularPredict({
   const [mode, setMode] = useState<'form' | 'json'>('form');
   const [values, setValues] = useState<Record<string, string>>({});
   const [rawJson, setRawJson] = useState('');
+  const mounted = useRef(false);
+  const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<Any>(null);
 
   useEffect(() => {
+    mounted.current = true;
     const initial: Record<string, string> = {};
     for (const col of features) initial[col] = dtypes[col] === 'categorical' ? '' : '0';
     setValues(initial);
@@ -41,6 +44,7 @@ export function TabularPredict({
     );
     setError('');
     setResult(null);
+    return () => { mounted.current = false; };
   }, [run?.id]);
 
   if (!run || run.state !== 'COMPLETED' || manifest?.backend !== 'sklearn' || !features.length) {
@@ -98,10 +102,27 @@ export function TabularPredict({
     try {
       const job = await api(`/runs/${run.id}/inference`, { sample: payload });
       let current = job;
-      for (let i = 0; i < 120; i++) {
-        current = await api(`/runs/${job.id}`);
-        if (terminal.includes(current.state)) break;
-        await new Promise((resolve) => setTimeout(resolve, 250));
+      let pause = 250;
+      while (!terminal.includes(current.state)) {
+        if (!mounted.current) return;
+        setStatus(current.state === 'QUEUED'
+          ? (en ? 'Queued' : 'Đang chờ trong hàng đợi')
+          : (en ? 'Predicting…' : 'Đang dự đoán…'));
+        await new Promise(resolve => setTimeout(resolve, pause));
+        if (!mounted.current) return;
+        try {
+          current = await api(`/runs/${job.id}`);
+          pause = Math.min(2000, pause + 250);
+        } catch (readError: Any) {
+          if (!mounted.current) return;
+          if (readError?.status >= 400 && readError.status < 500) throw readError;
+          setStatus(en ? 'Reconnecting to the existing job…' : 'Đang kết nối lại với tác vụ đã gửi…');
+          await new Promise(resolve => setTimeout(resolve, 2000));
+        }
+      }
+      if (!mounted.current) return;
+      if (current.id !== job.id || current.parent_id !== run.id) {
+        throw new Error(en ? 'Prediction run mismatch.' : 'Dự đoán không thuộc lượt đang xem.');
       }
       if (current.state !== 'COMPLETED') {
         throw new Error(
@@ -111,14 +132,18 @@ export function TabularPredict({
       }
       setResult(current.result);
     } catch (err: Any) {
+      if (!mounted.current) return;
       setError(err?.message || String(err));
     } finally {
-      setBusy(false);
+      if (mounted.current) {
+        setBusy(false);
+        setStatus('');
+      }
     }
   }
 
   return (
-    <section className="card tabular-predict">
+    <section className="card tabular-predict" data-run={run.id}>
       <div className="section-head">
         <h3>
           <FlaskConical size={16} /> {en ? 'Predict a new sample' : 'Dự đoán mẫu mới'}
@@ -193,6 +218,7 @@ export function TabularPredict({
           </button>
         </div>
       </form>
+      {busy && <p role="status">{status}</p>}
       {error && (
         <div className="banner error spaced" role="alert">
           <AlertCircle size={16} />
