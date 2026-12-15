@@ -303,3 +303,27 @@ def test_curriculum_bilingual_integrity_and_offline_flags() -> None:
         combined = " ".join(lesson["steps"] + lesson["steps_en"]).lower()
         assert "thử gan/diffusion" not in combined
         assert "thử nhiều prompt" not in combined
+
+
+@pytest.mark.parametrize("missing", [2, 8])
+def test_synthetic_cluster_sample_with_missing_cells(tmp_path, missing):
+    path = tmp_path / "input.csv"
+    path.write_text("x,y,tag\n" + "".join(
+        f"{i},,\n" if i == missing else f"{i},{i*i},private-{i}\n"
+        for i in range(12)
+    ), encoding="utf-8")
+    run = tmp_path / "run"
+    result = run_exploration(
+        dict(seed=42, sample_limit=100, method="kmeans", projection="pca", clusters=2),
+        {"kind": "csv", "path": str(path)}, run,
+    )
+    assert result["metrics"]["samples"] == 12
+    assert (run / "clusters.csv").is_file()
+    example = json.loads((run / "sample.json").read_text(encoding="utf-8"))
+    assert example[0] == {"x": 0.125, "y": 0.125, "tag": "example-0"}
+    (run / "sample.json").write_text('[{"tag":"private"}]', encoding="utf-8")
+    with ZipFile(export_exploration(run, tmp_path / "export")) as archive:
+        assert json.loads(archive.read("sample.json")) == example
+        archive.extractall(tmp_path / "standalone")
+    subprocess.run([sys.executable, "-E", "inference.py"],
+                   check=True, cwd=tmp_path / "standalone", timeout=60)

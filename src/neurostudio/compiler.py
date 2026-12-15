@@ -88,11 +88,14 @@ def export_run(run_dir,destination):
     if not original_manifest.get('completed'):raise ValueError('RUN_NOT_COMPLETE: Chỉ xuất run đã hoàn tất.')
     shutil.copytree(run_dir/"compiled-project",dest,dirs_exist_ok=True)
     artifacts=dest/"artifacts";artifacts.mkdir(exist_ok=True)
-    names=["config.json","manifest.json","splits.json","pipeline.joblib","model.safetensors","sample.json","sample.npy","evaluation.json","test-evaluation.json","study.json"]
+    names=["config.json","manifest.json","splits.json","pipeline.joblib","model.safetensors","sample.npy","evaluation.json","test-evaluation.json","study.json"]
     for name in names:
         if (run_dir/name).is_file():shutil.copy2(run_dir/name,artifacts/name)
     if not (artifacts/"manifest.json").exists():raise ValueError("RUN_NOT_COMPLETE")
     manifest=json.loads((artifacts/"manifest.json").read_text(encoding='utf-8'));versions=manifest["versions"]
+    if manifest["backend"] == "sklearn":
+        from .engine.portable import example_rows
+        atomic_json(artifacts / "sample.json", example_rows(manifest["features"], manifest.get("feature_dtypes", {})))
     required={"numpy","pandas","scikit-learn","scipy","joblib","threadpoolctl"}
     if manifest["backend"]=="torch":required.update({"torch","torchvision","safetensors","pillow"})
     requirements=[f"{name}=={version}" for name,version in versions.items() if name in required]
@@ -108,6 +111,9 @@ def export_run(run_dir,destination):
     (dest/"README.md").write_text('''# Standalone Neuro Studio export
 Python 3.12. Install `python -m pip install -r requirements.txt`, then run `python inference.py` or `python -m pytest tests/test_inference.py`.
 No Neuro Studio installation is required. Inference uses the included sample, fitted preprocessing and labels.
+Tabular sample.json is synthetic. This archive is not anonymous: fitted models may retain
+training examples, categories and statistics. Evaluation and split files can include row IDs,
+labels, predictions and errors. Inspect the contents before sharing.
 For another input: `python inference.py --input sample.json` (JSON object/list of tabular rows or normalized CHW floats).
 For images, resize RGB to config.data.image_size, divide pixels by 255, then normalize (x-0.5)/0.5 if enabled; use CHW layout.
 `python train.py` retrains; `python evaluate.py` evaluates holdout. Before retraining or evaluating custom datasets, set `path` in `dataset-source.json` to your local dataset file (its SHA-256 is verified against `hash` in `dataset-source.json`; built-in Iris/Diabetes need no path edit).

@@ -4,6 +4,10 @@ from pathlib import Path
 import time
 
 
+def example_rows(columns, numeric):
+    return [{c: i + 0.125 if c in numeric else f"example-{i}" for c in columns} for i in range(2)]
+
+
 def frame_data(descriptor,target='target'):
     import pandas as pd
     if descriptor['kind'] in ['iris','diabetes']:
@@ -79,7 +83,7 @@ def run_exploration(config,descriptor,out,control=lambda:None):
     supports=dict(clustering=method=='kmeans',projection=projection in {'pca','umap'})
     result=dict(metrics=metrics,cluster_counts=cluster_counts,supports_new_samples=supports,input_columns=frame.columns.tolist(),points=[dict(x=float(p[0]),y=float(p[1]),cluster=int(label),row=int(index)) for p,label,index in zip(points,labels,indices)],projection=projection,method=method,note=note,supervised_score=False,elapsed_seconds=time.monotonic()-began,features=prep.get_feature_names_out().tolist())
     dump(dict(preprocessor=prep,model=model,reducer=reducer,method=method,projection=projection,input_columns=frame.columns.tolist()),out/'pipeline.joblib')
-    (out/'sample.json').write_text(json.dumps(frame.iloc[:2].to_dict(orient='records'),allow_nan=False,indent=2)+'\n',encoding='utf-8')
+    (out/'sample.json').write_text(json.dumps(example_rows(frame.columns, numeric),allow_nan=False,indent=2)+'\n',encoding='utf-8')
     for name,value in [('config.json',config),('result.json',result),('dataset-source.json',descriptor)]:
         (out/name).write_text(json.dumps(value,allow_nan=False,indent=2)+'\n', encoding='utf-8')
     pd.DataFrame(result['points']).to_csv(out/'clusters.csv',index=False)

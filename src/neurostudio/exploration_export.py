@@ -7,7 +7,10 @@ def export_exploration(run,destination):
     from .engine import exploration
     source=Path(run);dest=Path(destination);dest.mkdir(parents=True,exist_ok=True)
     for name in ['config.json','result.json','pipeline.joblib','clusters.csv']:shutil.copy2(source/name,dest/name)
-    if (source/'sample.json').is_file():shutil.copy2(source/'sample.json',dest/'sample.json')
+    result = json.loads((source / 'result.json').read_text(encoding='utf-8'))
+    columns = result['input_columns']
+    numeric = {c for c in columns if 'numeric__' + c in result['features']}
+    atomic_json(dest / 'sample.json', exploration.example_rows(columns, numeric))
     shutil.copy2(exploration.__file__,dest/'runtime.py')
     (dest/'inference.py').write_text('''import argparse,json,sys
 from pathlib import Path
@@ -34,6 +37,10 @@ run_exploration(json.loads((here/'config.json').read_text(encoding='utf-8')),jso
     (dest/'README.md').write_text(f'''# Clustering and projections ({cfg.get('method')} · {cfg.get('projection')})
 
 Install `requirements.txt` in Python 3.12. View `clusters.csv` and `result.json`.
+
+The sample is synthetic. The fitted pipeline may retain training rows, categories or statistics.
+The CSV and result JSON contain row indices, cluster assignments and projections.
+Review these artifacts before sharing. This export is not anonymous.
 
 ## Out-of-sample support matrix
 | Step | Method | Supports new samples (`inference.py`) | Notes |

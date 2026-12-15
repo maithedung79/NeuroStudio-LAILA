@@ -23,6 +23,11 @@ except ImportError:
     from layers import make_layer,LAYER_SPECS
 
 
+def example_rows(features, dtypes):
+    """Build a standalone example from the schema alone, including for legacy exports."""
+    return [{name: "example" if dtypes.get(name) == "categorical" else 0.125 for name in features}]
+
+
 def dump(path, value):
     path = Path(path); path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent)
@@ -414,7 +419,7 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
             primary_score(result,t,'classification')
             emit('metric',dict(epoch=1,train_accuracy=float(model.score(frame.iloc[splits['train']],y[splits['train']])),val_accuracy=result['accuracy'],val_f1=result['macro_f1'],validation={k:v for k,v in result.items() if isinstance(v,(int,float))},elapsed=time.monotonic()-started,ram_mb=process_ram(),samples_per_second=len(splits['train'])/max(time.monotonic()-started,.001)))
         manifest["estimator_parameters"]=estimator.get_params(deep=False)
-        dump(out/"sample.json",frame.iloc[[ix[0]]].to_dict(orient="records"))
+        dump(out/"sample.json",example_rows(frame.columns, feature_dtypes))
     else:
         import torch
         from torch.utils.data import DataLoader,Subset

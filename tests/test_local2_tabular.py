@@ -262,8 +262,13 @@ def test_54_and_55_inference_validation_and_standalone_export_parity(tmp_path: P
 
     # Export package & verify exact parity with standalone Python outside repo tree.
     export_dir = tmp_path / "exports" / "cls"
+    sample_path = run_dir / "sample.json"
+    example = [{"độ_dài": 0.125, "độ_rộng": 0.125, "nhóm": "example"}]
+    assert json.loads(sample_path.read_text(encoding="utf-8")) == example
+    sample_path.write_text('[{"private":"sentinel"}]', encoding="utf-8")
     archive = export_run(run_dir, export_dir)
     with ZipFile(archive) as zf:
+        assert json.loads(zf.read("artifacts/sample.json")) == example
         assert not any(name.endswith(".csv") for name in zf.namelist())
         extracted = tmp_path / "standalone_cls"
         zf.extractall(extracted)
