@@ -140,6 +140,7 @@ body:has(dialog[open]) { overflow: hidden; }
   .app .project-bar .learning-toggle { font-size: 0; }
   .app main > .banner { margin: 12px 14px; }
   .app .banner { padding: 12px 14px; font-size: 13px; }
+  .app .banner.save-conflict > button { flex: 1 1 auto; min-height: 44px; margin-left: 0; }
   .app .page-heading { display: block; }
   .app .content { padding: 22px 15px; }
   .app .content.home + .content { padding-top: 0; }
