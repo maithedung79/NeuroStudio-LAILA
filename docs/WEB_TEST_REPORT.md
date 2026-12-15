@@ -1,5 +1,22 @@
 # Kết quả kiểm thử web · 15/12/2026
 
+## Hoàn thiện Local 1–5 (`#49`–`#68`) trên `feat/49-thedung-local-complete`
+
+Triển khai toàn bộ lộ trình Local 1–5 trên nhánh `feat/49-thedung-local-complete` (tách từ `main` ở `13c8305`; đối chiếu từng issue và giới hạn phần cứng xem [ma trận nghiệm thu cục bộ](LOCAL_ACCEPTANCE.md) và [hướng dẫn chạy cục bộ](LOCAL.md)).
+
+- **Frontend Node tests & build (`5677a9d`):** `npm test --prefix apps/web` đạt **42/42**, `tsc --noEmit && vite build` biên dịch **2427 module** (`13.53s`). Toàn bộ asset băm trong `src/neurostudio/static/assets/` dùng line ending LF.
+- **Python & Tabular (`.venv`, Python `3.12.10` không cài PyTorch):**
+  - `ruff check src tests scripts`: **All checks passed** (`exit 0`).
+  - `tests/test_local4b_tasks_and_torch.py`: **3 passed, 6 skipped** (`pytest.importorskip("torch")`).
+  - `tests/test_validation_and_compiler.py` (**4 passed**), `tests/test_local3_install_and_backup.py` (**5 passed**, đã sửa race `WinError 5` bằng `_replace_retry`), `tests/test_local5_diagnostics_and_a11y.py` (**2 passed** xác minh che `<workspace>`/`<home>` trong `/api/v1/system/diagnostics`).
+- **PyTorch CPU + UMAP cô lập (`.venv-torch-cpu` bên ngoài repo: `torch 2.8.0+cpu`, `torchvision 0.23.0+cpu`, `umap-learn 0.5.7`, `scikit-learn 1.6.1`):**
+  - `tests/test_local4b_tasks_and_torch.py` + `tests/test_local4a_exploration_learning.py`: **13 passed, 0 failed, 0 skipped** trong **99.36s** — bao phủ ModelGraph PyTorch + resume checkpoint, MobileNetV3 offline, ConvAutoencoder/VAE, U-Net binary (`LA` mask) & 3-lớp, Faster R-CNN (gồm ảnh 0 box), tiếng Việt UTF-8 BOM/NFC/NFD (BiGRU, Transformer, Causal GRU, Seq2seq GRU), Audio WAV mono/stereo `SpectrogramCNN`, Chuỗi thời gian (scaler fit chỉ trên train, Linear/GRU forecaster), UMAP thật và parity CLI `inference.py` độc lập ngoài repo.
+- **Đa trình duyệt Playwright `1.62.0` (`Chromium 151.0.7922.34`, `Firefox 153.0`, `WebKit 26.5`):**
+  - `tests/browser/local_a11y_and_help.py`: **PASS** trên **Chromium**, **Firefox**, và **WebKit** (9 màn hình `--local`, VI/EN, Light/Dark/High-Contrast, 1440px & 320px không tràn ngang, skip link `#main-content`, Escape drawer khôi phục focus, CSV import, kiểm tra JSON diagnostics không lộ home path/dữ liệu CSV).
+  - `tests/browser/local_journey.py`: **PASS** đủ 11/11 bước trên **Firefox 153.0** (`16ec153`) và **WebKit 26.5** (`5677a9d`).
+  - `tests/browser/local_tabular_e2e.py`: **PASS** trên **Chromium 151.0** (`5677a9d`).
+- **Chưa kiểm chứng trên phần cứng thực tế / con người:** GPU NVIDIA CUDA (máy chỉ có Intel UHD 620), máy thứ hai thật sự tách mạng, điện thoại thật / Apple Safari vật lý, và buổi thử nghiệm người dùng mới (kịch bản ở [NOVICE_USABILITY_SCRIPT.md](NOVICE_USABILITY_SCRIPT.md)).
+
 ## Kiểm tra lại PR #48 ở `87eeaaf`
 
 [CI trên Ubuntu và Windows](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49460307060) đạt trên cả hai hệ điều hành, gồm Chromium, ZIP tải từ giao diện, huấn luyện Iris và mở lại ngoại tuyến. So sánh thư mục static với bản dựng chỉ chạy trên Ubuntu.

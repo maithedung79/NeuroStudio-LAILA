@@ -1,40 +1,105 @@
-# LAILA trên máy cá nhân
+# Hướng dẫn chạy cục bộ — Neuro Studio · LAILA (Local Mode Guide)
 
-Bạn có thể lưu dự án, huấn luyện bằng CPU và xem lại kết quả trên máy của mình. Chế độ `--local` không hỏi tài khoản và chỉ nhận kết nối từ chính máy đó. Hãy dùng trên máy bạn tin cậy.
+> **Phạm vi / Scope:** Chạy trực tiếp trên máy cá nhân (`--local`), chỉ lắng nghe `127.0.0.1` (loopback-only), **không yêu cầu đăng nhập tài khoản**, dữ liệu và mô hình lưu hoàn toàn trên ổ đĩa của bạn.
 
-## Mở ứng dụng
+---
 
-Giải nén toàn bộ thư mục vào nơi bạn có quyền ghi. Tránh mở trực tiếp tệp trong cửa sổ xem ZIP.
+## 1. Yêu cầu hệ thống / System Requirements
 
-| Bản cài | Windows x64 | Linux x86-64 |
-|---|---|---|
-| Mã nguồn, có mạng khi cài lần đầu | Nhấp đúp **Start LAILA Local.cmd** | `bash start-local.sh` |
-| Gói offline đã tạo cho đúng hệ điều hành | Nhấp đúp **Start Local.cmd** | `bash "Start Local.sh"` |
+| Hạng mục | Tối thiểu (CPU · Bảng / CSV / Iris) | Khuyến nghị (PyTorch CPU / Task Studio) | GPU (tùy chọn) |
+| --- | --- | --- | --- |
+| Hệ điều hành | Windows 10/11 x64 hoặc Linux x86-64 | Windows 10/11 x64 hoặc Ubuntu 22.04/24.04 x64 | Windows / Linux x64 |
+| Python | 3.12 (tự động cài bởi `uv` khi dùng bootstrap/offline bundle) | 3.12 | 3.12 |
+| RAM | 4 GB | 8–16 GB | 16 GB+ |
+| Ổ đĩa trống | ≥ 1 GB (tối thiểu 250 MB cho mỗi lượt chạy, 512 MB cho bundle offline) | ≥ 4 GB (PyTorch CPU + dataset cache) | ≥ 8 GB (PyTorch CUDA) |
+| Trình duyệt | Chromium / Chrome / Edge, Firefox, hoặc Safari/WebKit hiện đại | Màn hình 320px–1440px+ | Như trên |
 
-Bản mã nguồn chuẩn bị uv, Python 3.12, giao diện và các thư viện CPU cần cho Iris, Diabetes và CSV. Không cần tự cài Node.js hay Docker. Giữ cửa sổ lệnh mở trong khi làm việc. Lần đầu có thể mất vài phút. Nếu trình duyệt không tự mở, dùng đúng địa chỉ in trong cửa sổ lệnh. Cổng mặc định là 8765, ứng dụng chọn cổng khác khi cần.
+- **Quy trình bảng / CSV / Iris / Diabetes / Khám phá dữ liệu (PCA, KMeans, DBSCAN, Agglomerative) / Học cùng LAILA:** chạy hoàn toàn trên **CPU** và **ngoại tuyến** (không cần PyTorch, không cần Internet sau khi cài xong).
+- **Quy trình Deep Learning / ModelGraph PyTorch / 8 bài toán Task Studio (Ảnh, Phân vùng, Phát hiện vật thể, Văn bản BiGRU/Transformer/GRU, Âm thanh WAV, Chuỗi thời gian):** cần môi trường PyTorch (`Auto GPU/CPU` hoặc `CPU` trong **Máy & cài đặt**). Mô hình có `pretrained=True` hoặc Hugging Face cần mạng **lần đầu** để tải trọng số về bộ nhớ đệm cục bộ (hoặc chọn trọng số cục bộ).
 
-Muốn dùng môi trường Python đã cài sẵn, chạy `uv sync --locked --extra engine`, sau đó `uv run --no-sync neurostudio --local`. Các tác vụ PyTorch, GPU, tải mô hình và tải dữ liệu cần chuẩn bị riêng. Để dùng máy không có mạng, vào phần cài đặt trên máy cùng hệ điều hành, tạo gói offline cho CSV và chuyển ZIP sang máy đích. ZIP cài đặt không kèm dự án cá nhân.
+---
 
-## Mô hình đầu tiên
+## 2. Khởi động nhanh từ mã nguồn hoặc gói cài đặt / Quick Start
 
-1. Chọn mẫu **Iris** trong danh sách dự án. Đổi tên để dễ nhận ra.
-2. Xem dữ liệu và cách chia tập. Trong bước mô hình, giữ cấu hình mặc định cho lần đầu.
-3. Mở **Huấn luyện** và nhấn **Bắt đầu huấn luyện**. Chờ trạng thái hoàn tất.
-4. Xem **Đánh giá** trên tập validation. Chỉ dùng holdout test khi đã chọn xong mô hình. Vào bước xuất để tải mã Python và kết quả.
+### Cách A: Chạy bằng launcher có sẵn (khuyến nghị)
+- **Windows:** mở `Start Local.cmd` (hoặc chạy PowerShell):
+  ```powershell
+  .\scripts\bootstrap-uv.ps1
+  .\.tools\uv.exe run neurostudio --local
+  ```
+- **Linux / macOS (x86-64):**
+  ```bash
+  bash "Start Local.sh"
+  # hoặc:
+  uv run neurostudio --local
+  ```
 
-## Khi lưu dự án bị gián đoạn
+### Cách B: Chỉ định thư mục dữ liệu riêng (`--data-dir`)
+Bạn có thể chạy nhiều workspace độc lập bằng cách trỏ `--data-dir` tới các thư mục khác nhau (hỗ trợ đầy đủ đường dẫn có dấu tiếng Việt và khoảng trắng):
 
-Khi đổi tên hoặc sửa cấu hình, chờ trạng thái **Đã lưu**. Nếu lưu không thành công, chọn **Thử lưu lại** hoặc **Tải JSON** để giữ cấu hình. Nếu trình duyệt cho phép, ứng dụng giữ tạm cấu hình chưa lưu trong sessionStorage của tab cá nhân, theo thư mục dữ liệu. Tải lại cùng địa chỉ trong chính tab đó để mở hộp thoại khôi phục. Bản nháp có thể gồm mã tùy chỉnh, không chứa tệp dữ liệu hay trọng số.
+```powershell
+neurostudio --local --data-dir "D:\DuAn_AI\Lop 11A"
+```
 
-- Chọn **Lưu vào dự án** khi phiên bản gốc chưa thay đổi.
-- Nếu tab khác đã lưu hoặc dự án gốc vào thùng rác, chọn **Lưu thành bản sao** hoặc tải JSON.
-- Khi trình duyệt chặn lưu trữ hoặc báo hết chỗ, tải JSON trước khi rời trang. Đóng tab có thể xóa bản nháp. Bản nháp không thay thế bản sao lưu đầy đủ.
+### Cách C: Chạy từ gói ngoại tuyến (Offline Bundle ZIP)
+1. Trên máy có Internet (cùng hệ điều hành và kiến trúc x86-64), mở **Máy & cài đặt** → **Tạo gói ngoại tuyến** (`tabular`, `analysis`, hoặc `cpu`).
+2. Sao chép tệp ZIP cùng mã SHA-256 sang máy đích.
+3. Giải nén toàn bộ ZIP vào một thư mục có quyền ghi của người dùng (tránh `C:\Program Files` hoặc thư mục chỉ đọc).
+4. Chạy `Start Local.cmd` (Windows) hoặc `bash "Start Local.sh"` (Linux). Bộ khởi chạy tự kiểm tra hệ điều hành, kiến trúc CPU, SHA-256 của từng tệp, quyền ghi và dung lượng trống trước khi khởi tạo `.venv` hoàn toàn offline (`UV_OFFLINE=1`).
 
-Ở bước **Xuất dự án**, nút **Nhân bản dự án** lưu thay đổi trước khi tạo bản sao. Nếu lưu thất bại, bạn vẫn ở dự án hiện tại. Chọn **Sao lưu project JSON** để giữ bản đang sửa, hoặc thử nhân bản lại khi kết nối ổn định.
+> **Lưu ý về gói offline:** Gói offline chỉ gồm Python 3.12, `uv`, mã nguồn ứng dụng và các wheel đã khóa hash theo profile đã chọn (`tabular`, `analysis`, hoặc `cpu`). Gói không chứa sẵn trọng số pretrained tải từ Internet, dữ liệu người dùng, hay profile CUDA GPU.
 
-## Giữ dữ liệu
+---
 
-- Kho mặc định nằm trong `%LOCALAPPDATA%\\NeuroStudio` trên Windows và `~/.local/share/NeuroStudio` trên Linux nếu không đổi XDG_DATA_HOME. Xem đường dẫn thực tế trong cửa sổ lệnh.
-- Thêm `--data-dir "đường dẫn"` để chọn kho. Dùng đúng đường dẫn mỗi lần khởi động. Khi thử nghiệm, chọn một thư mục mới. Mỗi kho chỉ được mở bởi một phiên máy chủ.
-- Đóng tab vẫn để tác vụ chạy. Chờ tác vụ và việc lưu hoàn tất rồi dùng Ctrl+C trong cửa sổ lệnh để dừng. Với kho cũ, sao lưu trước khi nâng cấp. Dự án chưa có chủ vẫn thuộc chế độ cá nhân. Các dự án đã gắn tài khoản chỉ mở trong chế độ tài khoản.
-- Trình khởi động cũ `Start Neuro Studio.cmd` hoặc `bash start.sh` vẫn mở chế độ tài khoản. Không cấu hình cổng công khai, proxy hoặc SMTP cho bản cá nhân.
+## 3. Quy trình làm việc cơ bản / Core Workflows
+
+1. **Dự án bảng (Iris / Diabetes / CSV tùy chỉnh):**
+   - Nhập CSV (hỗ trợ UTF-8 BOM từ Excel, tiếng Việt có dấu, cột nhãn ở bất kỳ vị trí nào) hoặc nhập 3 tệp `train / validation / test` tách biệt.
+   - Kiểm tra cảnh báo thiếu dữ liệu, dòng trùng lặp và rò rỉ dữ liệu giữa các tập.
+   - Chỉnh đồ thị DataGraph / ModelGraph (lỗi được đánh dấu trực tiếp tới từng block).
+   - Huấn luyện, so sánh nhiều lượt chạy trên validation (kèm cảnh báo khi dataset/split/metric khác nhau), đánh giá một lần trên test độc lập, dự đoán mẫu mới trực tiếp trên UI và xuất gói Python độc lập (`inference.py`, `evaluate.py`, `train.py` — **không kèm dữ liệu gốc**).
+2. **Khám phá dữ liệu (Exploration Studio):**
+   - Phân cụm KMeans / DBSCAN / Agglomerative kết hợp giảm chiều PCA / t-SNE / UMAP (UMAP cần cài gói `analysis`; nếu chưa có, giao diện gợi ý chuyển nhanh sang PCA).
+   - Xuất kết quả cụm và script Python độc lập (`clusters.csv`, `inference.py`).
+3. **Học cùng LAILA (Learning Studio):**
+   - Giáo trình song ngữ Việt / Anh gắn cờ rõ bài học ngoại tuyến (`Thực hành offline`) so với tài liệu tham khảo ngoài (`cần mạng`).
+   - Tiến độ học và bài đang mở được lưu bền vững ngay trong workspace cục bộ.
+4. **Bài toán chuyên sâu (Task Studio — yêu cầu PyTorch):**
+   - Hỗ trợ 8 tác vụ: phân loại ảnh, tái tạo ảnh (Autoencoder/VAE), phân vùng ảnh (U-Net binary & multi-class), phát hiện đối tượng (Faster R-CNN), phân loại văn bản (BiGRU/Transformer offline + BERT/LoRA), sinh văn bản (Causal GRU/Seq2seq offline + GPT-2/HF), phân loại âm thanh (Spectrogram CNN cho WAV PCM 16-bit mono/stereo 4–96 kHz, ≤30s), dự báo chuỗi thời gian (Linear/GRU forecaster với chia theo thời gian 70/15/15 và scaler fit chỉ trên train).
+
+---
+
+## 4. Sao lưu, khôi phục & nâng cấp an toàn / Backup, Restore & Upgrade
+
+- **Sao lưu:** Vào **Máy & cài đặt** → tạo bản sao lưu workspace ZIP (hoặc dùng CLI `python -m neurostudio.maintenance backup --data-dir <dir> --output <backup.zip>`). Luôn ghi lại mã **SHA-256** hiển thị trên giao diện.
+- **Khôi phục:** Khôi phục luôn giải nén và kiểm tra tính toàn vẹn trong thư mục staging trước, rồi xuất bản sang **một thư mục đích mới hoàn toàn** (không bao giờ ghi đè workspace hiện có):
+  ```powershell
+  python -m neurostudio.maintenance restore --archive backup.zip --destination "D:\KhoiPhuc_Moi" --sha256 <SHA256>
+  ```
+- **Nâng cấp phiên bản:** Tạo backup → dừng hẳn launcher đang chạy (tránh lỗi `WORKSPACE_BUSY`) → cập nhật mã nguồn / gói cài đặt → khởi động lại với cùng `--data-dir`. Toàn bộ dự án, dataset và lịch sử chạy được giữ nguyên.
+
+---
+
+## 5. Khắc phục sự cố thường gặp / Troubleshooting
+
+| Mã lỗi / Tình huống | Nguyên nhân & Cách xử lý |
+| --- | --- |
+| `PYTORCH_REQUIRED` | Dự án cần PyTorch nhưng máy mới cài môi trường tabular CPU. Mở **Máy & cài đặt** để cài PyTorch (`Auto GPU/CPU` hoặc `CPU`). Quy trình CSV/Iris vẫn chạy bình thường mà không cần PyTorch. |
+| `UMAP_REQUIRED` | Chưa cài gói mở rộng `analysis` (`umap-learn`). Chọn **Chuyển sang PCA** ngay trên thông báo lỗi hoặc cài profile `analysis`. |
+| `PRETRAINED_UNAVAILABLE` | Không tải được trọng số pretrained từ Internet. Kiểm tra kết nối mạng ở lần tải đầu tiên, trỏ tới tệp trọng số cục bộ, hoặc tắt `Pretrained` / dùng mô hình offline (BiGRU, Transformer, GRU). |
+| `MEMORY_BUDGET` | Thiếu RAM hoặc VRAM khi huấn luyện. Giảm `batch_size`, giảm `image_size` (ví dụ 64→32) hoặc chọn mô hình nhẹ hơn (`mobilenet_v3_small`). |
+| `WORKSPACE_BUSY` | Đang có một tiến trình LAILA khác mở cùng thư mục `--data-dir`. Đóng cửa sổ launcher cũ rồi thử lại. |
+| `DISK_FULL` | Dung lượng đĩa trống thấp hơn ngưỡng an toàn (250 MB cho run / 512 MB cho offline bundle). Giải phóng đĩa hoặc chọn `--data-dir` trên phân vùng khác. |
+| `OFFLINE_CHECKSUM` / `OFFLINE_MISSING_FILE` | Tệp ZIP gói offline bị thiếu tệp hoặc sai SHA-256. Kiểm tra lại SHA-256 của ZIP và giải nén lại toàn bộ. |
+| `RESUME_COMPLETED` / `RESUME_UNSUPPORTED` | Checkpoint đã chạy đủ số epoch cấu hình (tăng `epochs` lớn hơn để tiếp tục) hoặc mô hình scikit-learn huấn luyện một bước không hỗ trợ resume. |
+
+---
+
+## 6. Báo lỗi an toàn / Safe Bug Reporting
+
+1. Mở trang **Hướng dẫn (User guide)** trong ứng dụng cục bộ và nhấn **Tải JSON chẩn đoán** (`GET /api/v1/system/diagnostics`).
+2. Tệp `laila-diagnostics.json` **tự động loại bỏ**:
+   - Toàn bộ dữ liệu gốc (CSV, ảnh, WAV, văn bản) và trọng số mô hình.
+   - Đường dẫn thư mục workspace và thư mục người dùng hệ điều hành (`C:\Users\<tên>`, `/home/<tên>`, `/Users/<tên>` được thay bằng `<workspace>` / `<home>`).
+   - Cookie, CSRF token và thông tin xác thực.
+3. Khi gửi báo lỗi, mô tả bước thao tác, hệ điều hành, trình duyệt và đính kèm `laila-diagnostics.json` — **tuyệt đối không gửi kèm tệp dữ liệu riêng tư của bạn**.

@@ -1,6 +1,12 @@
 # Bàn giao Neuro Studio · 15/12/2026
 
-**[Prompt sao chép cho agent tiếp theo](NEXT_AGENT_PROMPT.md)** · [Hướng dẫn từng bước](HUONG_DAN_TIEP_QUAN.md) · [Bảng đối chiếu issue](TEAM_ISSUES.md) · [Kiểm thử](WEB_TEST_REPORT.md). Luôn lấy đầu nhánh hiện tại. Phần “Ghi chú bàn giao trước đây” bên dưới chỉ là lịch sử.
+**[Ma trận nghiệm thu #49–#68](LOCAL_ACCEPTANCE.md)** · **[Hướng dẫn chạy cục bộ](LOCAL.md)** · **[Kịch bản thử nghiệm người dùng mới](NOVICE_USABILITY_SCRIPT.md)** · [Báo cáo kiểm thử](WEB_TEST_REPORT.md) · [Bảng đối chiếu issue](TEAM_ISSUES.md). Luôn lấy đầu nhánh hiện tại. Phần bên dưới từ “Mục tiêu hiện tại” trở xuống là lịch sử các đợt trước.
+
+## Hoàn thành Local 1–5 (`#49`–`#68`) trên `feat/49-thedung-local-complete`
+
+- **Nhánh & PR:** tách từ `main` (`13c8305`) sang `feat/49-thedung-local-complete`, triển khai trọn vẹn cả **20 issue (`#49`–`#68`)** và mở **1 PR chờ review** (**không merge, không đóng issue**).
+- **Các mốc chính:** `e863696` (#50 import CSV/ảnh) → `1ba154f` (#51–#55 bảng/validation/provenance/so sánh/export parity) → `5f27e7f` (#56–#57 offline bundle & atomic backup/restore) → `ecfc44c` (#58–#59 Exploration Studio & Learning Studio) → `d51c12d` (#60–#65 ModelGraph PyTorch & 8 Task Studio workflows) → `16ec153` & `5677a9d` (#66–#67 a11y/contrast/responsive, WebKit local sync, redaction `/api/v1/system/diagnostics`, đa trình duyệt) → tài liệu nghiệm thu & CI.
+- **Việc còn lại cần phần cứng/con người bên ngoài máy hiện tại:** test PyTorch CUDA trên GPU NVIDIA thật, thử nghiệm chuyển sang máy thứ hai thật sự tách mạng, test trên điện thoại vật lý & Apple Safari thật, buổi thử nghiệm với người dùng mới theo [NOVICE_USABILITY_SCRIPT.md](NOVICE_USABILITY_SCRIPT.md), và review + sign-off PR từ con người.
 
 ## Mục tiêu hiện tại · Hoàn thiện local trước khi mở web
 
