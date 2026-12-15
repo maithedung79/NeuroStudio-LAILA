@@ -1,5 +1,25 @@
 # Kết quả kiểm thử web · 15/12/2026
 
+## Nhân bản sau khi lưu thất bại
+
+Trên `f8be60a`, sau khi đổi tên và ngắt PUT, nút **Xuất dự án → Nhân bản dự án** gửi POST tạo bản sao từ tên cũ rồi xóa bản nháp. Bài thử hồi quy thất bại ở bước kiểm tra PUT phải đi trước POST.
+
+Trên `c5604d1`, Chromium 156 với wheel cài mới đã xác nhận khi PUT tiếp tục thất bại, bản nháp còn mở và danh sách dự án không đổi. Thử lại khi có kết nối, dự án gốc tăng đúng một phiên bản. Sau khi tải lại, bản sao có tên mới và cấu hình khớp bản gốc. Chạy từ gốc kho với Playwright và Python đã cài wheel cùng extra `engine` trong `WHEEL_PYTHON`.
+
+```bash
+python tests/browser/local_journey.py --python "$WHEEL_PYTHON" --chromium /usr/bin/chromium
+```
+
+Linux đạt 187 bài Python, bỏ qua 3 bài cần Docker hoặc broker. 42 bài Node, Ruff, TypeScript, Vite, kiểm tra phụ thuộc wheel và `tests/ops/local_launch.py` đều đạt.
+
+## Cài đặt Windows và khôi phục bản nháp
+
+Windows ở `e0cc8bd` lỗi Get-FileHash trong Windows PowerShell. Sau khi chuyển sang .NET, [CI của f8be60a](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49447158094) đạt trên Ubuntu và Windows, gồm cài từ mã nguồn, huấn luyện CPU và mở lại ngoại tuyến. Trên Chromium 156 với wheel, tests/browser/local_journey.py đã thử ngắt PUT, tải JSON, lưu lại, tải lại tab, sửa trong tab khác và tạo bản sao tại 320 px. Không có lỗi trang, HTTP 5xx hay yêu cầu tới API tài khoản.
+
+## Khởi động bản cá nhân · 15/12/2026
+
+Linux x86-64, Python 3.12, uv 0.7.8 và 0.13.9. Chạy `uv run --no-sync python tests/ops/local_launch.py` với đường dẫn có dấu và khoảng trắng. Iris hoàn tất, khởi động lại với UV_OFFLINE=1 giữ nguyên dự án và kết quả. Thử thêm với `--bundle` trên ZIP đã giải nén. Bổ sung --no-bin khi uv hỗ trợ để không cài liên kết Python vào PATH người tạo gói.
+
 ## Bàn giao trước khi gộp PR #42 · 15/12/2026
 
 Tại `08991ed`, [CI](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49444351263) đạt trên Ubuntu và Windows. Linux có image CPU mới và broker riêng đạt **190/190** bài trong 133,89 giây. Không đặt biến Docker, đạt 187 bài và bỏ qua 3 bài trong 25,38 giây. Có một cảnh báo AnyIO từ Starlette. Kiểm thử nâng cấp từ `a4f4b05` qua Nginx với bốn tài khoản giả đạt 256/256 yêu cầu trong 0,63 giây, P95 14,9 ms. Kiểm tra sai chủ, hạn mức, mất broker, khôi phục ZIP 90.155 byte, chạy lại CSV và đọc kho cũ qua --local đều đạt. Các giới hạn máy thử bên dưới vẫn áp dụng.

@@ -40,6 +40,34 @@ if not marker.exists() or marker.read_text(encoding="utf-8") != key:
         check=True,
     )
     marker.write_text(key, encoding="utf-8")
+# Personal launchers include the CPU engine. Keep its marker independent:
+# running the account launcher must neither remove nor reinstall these packages.
+if "--local" in sys.argv[1:] and not {"-h", "--help"}.intersection(sys.argv[1:]):
+    engine = root / "src/neurostudio/engine-base.lock"
+    engine_key = hashlib.sha256(engine.read_bytes() + key.encode()).hexdigest()
+    engine_marker = venv / "neurostudio-tabular"
+    if (
+        not engine_marker.exists()
+        or engine_marker.read_text(encoding="utf-8") != engine_key
+    ):
+        print("LAILA Local · Cài môi trường CPU cho Iris và CSV…", flush=True)
+        subprocess.run(
+            [
+                uv,
+                "pip",
+                "install",
+                "--python",
+                str(python),
+                "--require-hashes",
+                "-r",
+                str(lock),
+                "-r",
+                str(engine),
+            ],
+            check=True,
+        )
+        engine_marker.write_text(engine_key, encoding="utf-8")
+
 raise SystemExit(
     subprocess.call([str(python), "-m", "neurostudio.launcher", *sys.argv[1:]])
 )
