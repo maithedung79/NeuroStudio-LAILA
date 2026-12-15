@@ -264,10 +264,46 @@ def test_account_mode_csv_import(page, python: str, work: Path):
     print("PASS account mode CSV import rejects empty CSV without Iris and creates 1 valid project")
 
 
+def test_import_response_recovery(page, python, work):
+    with studio(python, work / "read-retry", free_port(), local=True) as url:
+        page.goto(url)
+        expect(page.get_by_role("button", name="Nhập CSV", exact=True)).to_be_visible()
+        source = work / "recover.csv"
+        source.write_text(VALID_CSV, encoding="utf-8")
+        writes = []
+
+        def lost_ack(route):
+            if route.request.method == "POST":
+                writes.append(route.request.post_data_json)
+                assert route.fetch().ok
+                route.abort()
+            else:
+                route.continue_()
+
+        page.route("**/api/v1/runs/*", lambda route: route.abort(), times=1)
+        page.route("**/api/v1/datasets", lambda route: route.abort(), times=2)
+        page.route("**/api/v1/projects", lost_ack)
+        _upload_via_button(page, "Nhập CSV", source)
+        retry = page.get_by_role("button", name="Lấy lại kết quả")
+        expect(retry).to_be_visible(timeout=25000)
+        expect(page.get_by_role("button", name="Nhập CSV", exact=True)).to_be_enabled()
+        retry.click()
+        expect(page.locator(".studio")).to_be_visible(timeout=15000)
+        page.unroute("**/api/v1/projects")
+        saved = _projects(page)
+        assert len(saved) == len(writes) == 1
+        dataset = saved[0]["project"]["data"]["dataset_id"]
+        assert dataset != "iris" and dataset == writes[0]["data"]["dataset_id"]
+        assert len([j for j in _runs(page) if j["kind"] == "import"]) == 1
+        page.goto("about:blank")
+    print("PASS #81 bounded read retries, manual retrieval and lost project acknowledgement")
+
+
 def csv_import_checks(page, python: str, directory: Path, *, include_account: bool = False):
     page.set_viewport_size(DESKTOP)
     work = directory / "local-import-checks"
     work.mkdir(parents=True, exist_ok=True)
+    test_import_response_recovery(page, python, work)
     test_empty_and_broken_csv_leave_no_iris_project(page, python, work)
     test_cancelled_import_and_existing_project_protection(page, python, work)
     if include_account:

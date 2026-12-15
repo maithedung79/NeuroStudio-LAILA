@@ -43,6 +43,10 @@ export default function Workspace(props: WorkspaceSession & Preferences){
  const [retry,setRetry]=useState(0);
  const [deleteTarget,setDeleteTarget]=useState<Any>(null),[trashed,setTrashed]=useState<Any[]>([]);
  const [hardware,setHardware]=useState<Any>(null);
+ const importReads=useRef(new Map<string,number>());
+ const [pausedImports,setPausedImports]=useState<string[]>([]);
+ const importContext=useRef(new Map<string,{page:number;draft:Any}>());
+ const navigation=useRef(0);
  const pendingImports=useRef<Record<string,PendingImport>>({});
  const activeHomeImport=useRef<string|null>(null);
  const importSubmitting=useRef(false);
@@ -112,6 +116,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
      seen.current.add(job.id);
      const intent=pendingImports.current[job.id];
      if(intent){
+      importContext.current.delete(job.id);
       delete pendingImports.current[job.id];
       if(activeHomeImport.current===job.id){activeHomeImport.current=null;setImporting(false)}
       setNotice('');
@@ -130,25 +135,60 @@ export default function Workspace(props: WorkspaceSession & Preferences){
      }
      continue;
     }
-    if(job.state!=='COMPLETED'||seen.current.has(job.id))continue;seen.current.add(job.id);const detail=await api('/runs/'+job.id);
+    if(job.state!=='COMPLETED'||seen.current.has(job.id))continue;
+    const importingData=['import','download','clean'].includes(job.kind);
+    let detail;
+    try{
+     detail=await api('/runs/'+job.id);
+     if(importingData)setDatasets(await api('/datasets'));
+    }catch(e){
+     if(!pendingImports.current[job.id])throw e;
+     const attempts=(importReads.current.get(job.id)??0)+1;
+     importReads.current.set(job.id,attempts);
+     if(attempts>=3){
+      seen.current.add(job.id);
+      setPausedImports(ids=>[...ids,job.id]);
+      if(activeHomeImport.current===job.id){activeHomeImport.current=null;setImporting(false)}
+      setNotice('');
+     }
+     continue;
+    }
+    importReads.current.delete(job.id);
+    seen.current.add(job.id);
     if(job.kind==='doctor')setDoctor(detail.result);
     if(job.kind==='preview')setTransformPreview(detail.result);
     if(job.kind==='explain')setExplanation(detail.result);
     if(job.kind==='feature_maps')setFeatureMaps(detail.result);
     if(job.kind==='restore')setNotice(detail.result.directory+' · '+detail.result.message);
     if(job.kind==='profile'&&detail.spec.dataset.id===draftRef.current?.data.dataset_id&&detail.spec.target===draftRef.current?.data.target){setProfile(detail.result);if(draftRef.current.task!=='regression'&&detail.result.classes>1&&draftRef.current.classes!==detail.result.classes)edit(p=>{p.classes=detail.result.classes})}
-    if(job.kind==='import'||job.kind==='download'||job.kind==='clean'){
-     setDatasets(await api('/datasets'));
+    if(importingData){
+     const context=importContext.current.get(job.id);
+     importContext.current.delete(job.id);
+     const unchanged=()=>context?.page===navigation.current&&context.draft===draftRef.current;
      const intent=pendingImports.current[job.id];
      delete pendingImports.current[job.id];
      if(activeHomeImport.current===job.id){activeHomeImport.current=null;setImporting(false)}
      const data=detail.result?.dataset,preview=detail.result?.profile;
      if(intent?.mode==='create'&&data){
-      const stillOnHome=pageRef.current==='home'&&(recordRef.current?.id??null)===intent.activeProjectIdAtStart;
+      const stillOnHome=unchanged()&&pageRef.current==='home'&&(recordRef.current?.id??null)===intent.activeProjectIdAtStart;
       if(stillOnHome){
        if(recordRef.current)await save();
+       if(!unchanged())continue;
        const project=buildImportedProject(intent.image,intent.task,data,preview,intent.target);
-       const saved=await api('/projects',project);
+       // The server may have committed before the response was lost. Never replay the POST.
+       let saved;
+       try{saved=await api('/projects',project)}
+       catch(e){
+        const entries=await api('/projects');
+        setProjects(entries);
+        saved=entries.find((p:Any)=>p.project.data.dataset_id===data.id);
+        if(!saved){setNotice('');throw e}
+       }
+       if(!unchanged()){
+        setProjects(prev=>[saved,...prev.filter(p=>p.id!==saved.id)]);
+        setNotice(langTxt('Dự án đã có trong Dự án của tôi.','The project is available in My projects.'));
+        continue;
+       }
        addAndOpen(saved);
        setProfile(preview||null);setLab(0);pageRef.current='studio';setPage('studio');
        setNotice(t('Đã chọn dữ liệu vừa nhập. Kiểm tra nhãn, số lớp và chia tập trước khi huấn luyện.'));
@@ -156,7 +196,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
       }else{
        setNotice(langTxt(`Dữ liệu "${data.name}" đã nhập xong và có sẵn trong danh sách dataset để chọn khi cần.`,`Dataset "${data.name}" finished importing and is ready in the dataset list.`));
       }
-     }else if(intent?.mode==='attach'&&data&&intent.projectId===recordRef.current?.id&&pageRef.current==='studio'){
+     }else if(intent?.mode==='attach'&&data&&unchanged()&&intent.projectId===recordRef.current?.id&&pageRef.current==='studio'){
       edit(p=>{p.data.dataset_id=data.id;p.data.features=[];
        if(preview?.kind==='tabular'&&!preview.columns.some((c:Any)=>c.name===p.data.target))p.data.target=preview.columns.at(-1).name;
        if(p.task!=='regression'&&preview?.classes>1){p.classes=preview.classes;if(p.backend==='torch'){const model=p.graphs.find((g:Any)=>g.kind==='model');const head=[...model.nodes].reverse().find((n:Any)=>n.type==='Linear');if(head)head.params.out_features=p.classes}}
@@ -343,7 +383,10 @@ export default function Workspace(props: WorkspaceSession & Preferences){
   if(importSubmitting.current)return;
   importSubmitting.current=true;setError('');setNotice('');setBusy(true);
   try{
+   const context={page:navigation.current,draft:draftRef.current};
    const j=await submit();
+   importContext.current.set(j.id,context);
+   seen.current.delete(j.id);
    pendingImports.current[j.id]=intent;
    if(intent.mode==='create'){activeHomeImport.current=j.id;setImporting(true)}
    setNotice(noticeText);
@@ -408,7 +451,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
   <button className="text-btn" onClick={()=>downloadJson('LAILA-draft.json',draft)}>
    <Download size={16}/>{txt('Tải JSON','Download JSON')}
   </button>;
- function navigate(next:string){setNotice('');setError('');pageRef.current=next;setPage(next)}
+ function navigate(next:string){if(next!==pageRef.current)navigation.current++;setNotice('');setError('');pageRef.current=next;setPage(next)}
  const nav={user,labs,page,lab,navigate,setLab,count:projects.length,disabled:!draft||busy};
  const tabularOnly=system?.worker_mode==='docker-cpu';
  const workerOffline=tabularOnly&&!system.engine_ready;
@@ -449,6 +492,14 @@ export default function Workspace(props: WorkspaceSession & Preferences){
    {user&&page==='account'&&<AccountSettings {...props} user={user} save={save} reload={refreshLibrary}/>}
    {user&&page==='setup'&&<Environment system={system}/>}
    {error&&!deleteTarget&&!conflict&&!(localFolder&&dirty&&saveFailed)&&<div className="banner error" role="alert"><AlertCircle size={18}/><span>{error}</span><button onClick={()=>setError('')} aria-label={t("Đóng lỗi")}><X size={16}/></button></div>}
+   {pausedImports.map(id=><div key={id} role="alert" className="banner warning">
+    <span>{txt('Đã nhập nhưng chưa đọc được kết quả. Không cần gửi lại tệp.','Import complete but the result is unavailable. No need to upload again.')} {id.slice(0,8)}</span>
+    <button className="secondary" onClick={()=>{
+     importReads.current.delete(id);seen.current.delete(id);
+     setPausedImports(ids=>ids.filter(v=>v!==id));
+     setNotice(txt('Đang đọc lại kết quả…','Retrieving import result…'));
+    }}>{txt('Lấy lại kết quả','Retrieve result')}</button>
+   </div>)}
    {notice&&<div className="banner notice" role="status"><Check size={17}/><span>{notice}</span><button onClick={()=>setNotice('')} aria-label={t("Đóng thông báo")}><X size={16}/></button></div>}
    {!user&&system&&(!system.engine_ready||(draft?.backend==='torch'&&!system.engine_torch))&&<div className="banner warning"><Cpu size={18}/><span>{t("Một bước trước khi bắt đầu: chuẩn bị môi trường Python để train model. API và giao diện đã sẵn sàng.")}</span><button className="primary" disabled={system.setup?.state==='RUNNING'} onClick={()=>{setPage('setup');act(()=>api('/system/setup',{profile:draft?.backend==='torch'?'auto':'tabular'}))}}>{draft?.backend==='torch'?t('Cài PyTorch tự động'):t('Cài ML nhẹ · Iris / CSV')}</button></div>}
    {!user&&page==='studio'&&draft?.backend==='torch'&&hardware?.gpus?.length>0&&system?.torch_version?.includes('+cpu')&&<div className="banner warning"><Cpu size={18}/><span>{t("Máy có")} {hardware.gpus.length} {t("GPU NVIDIA, nhưng engine đang dùng PyTorch CPU.")}</span><button className="secondary" onClick={()=>setPage('setup')}>{t("Thiết lập GPU")}</button></div>}
