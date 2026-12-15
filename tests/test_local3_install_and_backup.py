@@ -100,6 +100,8 @@ def test_offline_bundle_validation_and_bootstrap_checks(tmp_path: Path, monkeypa
 
     unpack = tmp_path / "unpacked"
     with zipfile.ZipFile(archive) as z:
+        for launcher in ("Start Local.cmd", "Start Local.sh"):
+            assert b"--local" in z.read(launcher)
         assert z.read("Start Local.cmd").endswith(b"\r\n")
         assert b"\r\n" not in z.read("Start Local.sh")
         assert b"-LiteralPath" in z.read("Start Offline.ps1")
@@ -427,3 +429,13 @@ def test_interrupted_backup_copy_removes_only_own_zip(tmp_path, monkeypatch):
     Store(root)
     retry = tmp_path / "retry.zip"
     assert snapshot(root, retry)["sha256"] == file_hash(retry)
+
+
+def test_local_source_launchers_and_guide():
+    root = Path(__file__).resolve().parents[1]
+    guide = (root / "docs/LOCAL.md").read_text(encoding="utf-8")
+    for name in ("Start LAILA Local.cmd", "start-local.sh"):
+        assert name in guide
+        assert "--local" in (root / name).read_text(encoding="utf-8")
+    assert "bootstrap-uv.ps1 --local" in guide
+    assert "neurostudio-diagnostics.json" in guide

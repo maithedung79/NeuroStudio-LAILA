@@ -21,24 +21,22 @@
 
 ## 2. Khởi động nhanh từ mã nguồn hoặc gói cài đặt / Quick Start
 
-### Cách A: Chạy bằng launcher có sẵn (khuyến nghị)
-- **Windows:** mở `Start Local.cmd` (hoặc chạy PowerShell):
-  ```powershell
-  .\scripts\bootstrap-uv.ps1
-  .\.tools\uv.exe run neurostudio --local
-  ```
-- **Linux / macOS (x86-64):**
-  ```bash
-  bash "Start Local.sh"
-  # hoặc:
-  uv run neurostudio --local
-  ```
+### Cách A · Mã nguồn
+
+Giải nén toàn bộ mã nguồn. Lần đầu cần mạng để chuẩn bị Python và thư viện CPU. Mở thư mục chứa `pyproject.toml`.
+
+- Windows x64 — nhấp đúp `Start LAILA Local.cmd`. Nếu dùng PowerShell, chạy `.\scripts\bootstrap-uv.ps1 --local`.
+- Linux x86-64 — chạy `bash start-local.sh`.
+
+Kiểm tra địa chỉ trình duyệt bắt đầu bằng `http://127.0.0.1:` (loopback của chính máy này). Trang **Dự án của tôi** mở trực tiếp. Nếu thấy đăng nhập, hãy dừng launcher và kiểm tra lại tùy chọn `--local`. Vào **Máy & cài đặt** để đối chiếu đường dẫn thư mục dữ liệu trước khi làm việc.
+
+Khi lưu lỗi, giữ tab mở, chọn **Thử lưu lại** hoặc **Tải JSON**. Nếu hai tab xung đột, chọn **Lưu thành bản sao** để giữ cả hai. **Tải lại bản mới** sẽ bỏ bản nháp sau khi xác nhận. Nếu trình duyệt báo không giữ được bản nháp, tải JSON trước khi đóng hoặc tải lại tab. JSON chỉ giữ cấu hình dự án.
 
 ### Cách B: Chỉ định thư mục dữ liệu riêng (`--data-dir`)
 Bạn có thể chạy nhiều workspace độc lập bằng cách trỏ `--data-dir` tới các thư mục khác nhau (hỗ trợ đầy đủ đường dẫn có dấu tiếng Việt và khoảng trắng):
 
 ```powershell
-neurostudio --local --data-dir "D:\DuAn_AI\Lop 11A"
+& ".\Start LAILA Local.cmd" --data-dir "D:\Dự án AI\Lớp 11A"
 ```
 
 ### Cách C: Chạy từ gói ngoại tuyến (Offline Bundle ZIP)
@@ -97,9 +95,9 @@ neurostudio --local --data-dir "D:\DuAn_AI\Lop 11A"
 
 ## 6. Báo lỗi an toàn / Safe Bug Reporting
 
-1. Mở trang **Hướng dẫn (User guide)** trong ứng dụng cục bộ và nhấn **Tải JSON chẩn đoán** (`GET /api/v1/system/diagnostics`).
-2. Tệp `laila-diagnostics.json` **tự động loại bỏ**:
+1. Vào **Máy & cài đặt** và chọn **Xuất chẩn đoán (không có dataset)** (`GET /api/v1/system/diagnostics`).
+2. Tệp `neurostudio-diagnostics.json` **tự động loại bỏ**:
    - Toàn bộ dữ liệu gốc (CSV, ảnh, WAV, văn bản) và trọng số mô hình.
    - Đường dẫn thư mục workspace và thư mục người dùng hệ điều hành (`C:\Users\<tên>`, `/home/<tên>`, `/Users/<tên>` được thay bằng `<workspace>` / `<home>`).
    - Cookie, CSRF token và thông tin xác thực.
-3. Khi gửi báo lỗi, mô tả bước thao tác, hệ điều hành, trình duyệt và đính kèm `laila-diagnostics.json` — **tuyệt đối không gửi kèm tệp dữ liệu riêng tư của bạn**.
+3. Mở JSON bằng trình soạn thảo và kiểm tra thông tin riêng tư trước khi chia sẻ. Khi gửi báo lỗi, mô tả bước thao tác, hệ điều hành, trình duyệt và đính kèm `neurostudio-diagnostics.json` — **tuyệt đối không gửi kèm tệp dữ liệu riêng tư của bạn**.

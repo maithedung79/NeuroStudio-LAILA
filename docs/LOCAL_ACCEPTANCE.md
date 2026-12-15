@@ -27,8 +27,8 @@
 | **#64** | Phân loại âm thanh (WAV PCM 16-bit mono/stereo 4–96 kHz, ≤30s, `audio_audit`, `SpectrogramCNN` & export) | `d51c12d` | `test_64_audio_classification_cpu` (`AUDIO_FORMAT`, `AUDIO_LENGTH`, mono 8 kHz + stereo 16 kHz + standalone `inference.py`). | Đã xong & kiểm thử (CPU) |
 | **#65** | Chuỗi thời gian (chia tuần tự thời gian 70/15/15 không trộn, scaler fit chỉ trên train, `SERIES_INPUT`, Linear/GRU forecaster & export) | `d51c12d` | `test_65_time_series_train_only_scaler_and_export_cpu` (chứng minh đầu độc val/test `1e6` không đổi mean/std của `series_scaler`, CLI khớp API `< 1e-5`). | Đã xong & kiểm thử (CPU) |
 | **#66** | Tiếp cận (skip link `#main-content`, `textarea:focus-visible`, khôi phục focus dialog, độ tương phản status/legend, bọc bảng ngang `.table-scroll`, responsive 320px/1440px, 3 theme Light/Dark/High-Contrast) | `16ec153`, `5677a9d` | `tests/browser/local_a11y_and_help.py` pass trên **Chromium 151.0**, **Firefox 153.0**, **WebKit 26.5**; `tests/browser/local_journey.py` pass 11/11 trên **Firefox 153.0** & **WebKit 26.5**. | Đã xong & kiểm thử (giả lập viewport) |
-| **#67** | Tài liệu vận hành cục bộ & báo lỗi an toàn (che đường dẫn workspace/home/`Users` trong `/api/v1/system/diagnostics`, sửa điều hướng Guide/Breadcrumb) | `16ec153`, commit 7B | `tests/test_local5_diagnostics_and_a11y.py` (2/2 pass), `docs/LOCAL.md`, `local_a11y_and_help.py`. | Đã xong & kiểm thử |
-| **#68** | Kịch bản thử nghiệm người dùng mới & bảng tổng hợp nghiệm thu trước review | Commit 7B | `docs/NOVICE_USABILITY_SCRIPT.md`, `docs/LOCAL_ACCEPTANCE.md`, `docs/WEB_TEST_REPORT.md`, `docs/HANDOFF.md`. | Đã chuẩn bị tài liệu (chờ chạy với người dùng thật) |
+| **#67** | Thử cài đặt, huấn luyện và khôi phục với người mới | — | `docs/NOVICE_USABILITY_SCRIPT.md` là kịch bản đã chuẩn bị | Chưa có kết quả người thật |
+| **#68** | Tổng hợp nghiệm thu Windows và Ubuntu | — | Đối chiếu kết quả tự động bên dưới với thử máy sạch và thử người mới | Chưa nghiệm thu |
 
 ---
 
@@ -60,5 +60,5 @@ Các mục dưới đây được tách riêng để người review biết rõ 
 1. **Huấn luyện PyTorch CUDA trên GPU NVIDIA thật:** Máy kiểm thử chỉ có **Intel UHD 620** (CPU-only `torch 2.8.0+cpu`), không có GPU NVIDIA rời nên chưa kiểm tra thực tế thực thi CUDA, quản lý VRAM, hay `requirements-gpu.txt` với GPU vật lý.
 2. **Thử nghiệm chuyển máy thật sự không có Internet (second air-gapped PC):** Đã kiểm chứng logic kiểm tra checksum/OS/disk/bootstrap và `UV_OFFLINE=1` trên cùng máy Windows; chưa sao chép vật lý sang một máy thứ hai hoàn toàn tách mạng.
 3. **Điện thoại vật lý & trình duyệt Safari thật trên macOS/iOS:** Đã kiểm thử bằng **WebKit 26.5** trên Windows và viewport **320×568**, chưa thử thao tác cảm ứng trên thiết bị di động hoặc Safari trên phần cứng Apple.
-4. **Buổi thử nghiệm người dùng mới (Novice Usability Pilot · `#68`):** Kịch bản 6 nhiệm vụ, tiêu chí đạt và mẫu ghi nhận đã viết sẵn tại [docs/NOVICE_USABILITY_SCRIPT.md](NOVICE_USABILITY_SCRIPT.md), chưa tổ chức thử nghiệm với học sinh/người dùng thật.
+4. **Buổi thử nghiệm người dùng mới (Novice Usability Pilot · `#67`):** Kịch bản 6 nhiệm vụ, tiêu chí đạt và mẫu ghi nhận đã viết sẵn tại [docs/NOVICE_USABILITY_SCRIPT.md](NOVICE_USABILITY_SCRIPT.md), chưa tổ chức thử nghiệm với học sinh/người dùng thật.
 5. **Review PR, kiểm tra cuối và sign-off phát hành:** PR giữ nguyên trạng thái mở chờ con người review, không tự merge hay đóng issue `#49`–`#68`.
