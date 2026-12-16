@@ -39,6 +39,7 @@ class OpsThresholds:
     min_free_mib: float = 1024.0
     min_free_inodes_percent: float = 10.0
     max_backup_age_hours: float = 26.0
+    max_backup_clock_skew_seconds: float = 300.0
 
     @classmethod
     def from_env(cls, **overrides) -> OpsThresholds:
@@ -52,6 +53,7 @@ class OpsThresholds:
             ("min_free_mib", "NEUROSTUDIO_OPS_MIN_FREE_MIB", float, 1024.0),
             ("min_free_inodes_percent", "NEUROSTUDIO_OPS_MIN_FREE_INODES_PERCENT", float, 10.0),
             ("max_backup_age_hours", "NEUROSTUDIO_OPS_MAX_BACKUP_AGE_HOURS", float, 26.0),
+            ("max_backup_clock_skew_seconds", "NEUROSTUDIO_OPS_MAX_BACKUP_CLOCK_SKEW_SECONDS", float, 300.0),
         )
         resolved = {}
         for field, env_key, cast, default in specs:
@@ -129,24 +131,25 @@ def _parse_manifest_timestamp(raw: object) -> tuple[float, str] | None:
     text = raw.strip()
     try:
         parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError:
+        if parsed.tzinfo is None:
+            return None
+        utc = parsed.astimezone(timezone.utc)
+        return utc.timestamp(), utc.isoformat().replace("+00:00", "Z")
+    except (ValueError, OverflowError, OSError):
         return None
-    if parsed.tzinfo is None:
-        return None
-    utc = parsed.astimezone(timezone.utc)
-    return utc.timestamp(), utc.isoformat().replace("+00:00", "Z")
 
 
-def _read_backup_timestamp(archive: Path) -> tuple[float, str | None, str]:
+def _read_backup_timestamp(archive: Path) -> tuple[float, str | None, str] | None:
     """Prefer UTC created_at recorded in BACKUP_MANIFEST.json over copyable file mtime."""
     try:
         with zipfile.ZipFile(archive) as zf:
             if "BACKUP_MANIFEST.json" in zf.namelist():
                 manifest = json.loads(zf.read("BACKUP_MANIFEST.json"))
-                if isinstance(manifest, dict):
-                    parsed = _parse_manifest_timestamp(manifest.get("created_at"))
-                    if parsed is not None:
-                        return parsed[0], parsed[1], "manifest_utc"
+                if isinstance(manifest, dict) and "created_at" in manifest:
+                    parsed = _parse_manifest_timestamp(manifest["created_at"])
+                    if parsed is None:
+                        return None
+                    return parsed[0], parsed[1], "manifest_utc"
     except (zipfile.BadZipFile, json.JSONDecodeError, KeyError, OSError, UnicodeError):
         pass
     return archive.stat().st_mtime, None, "file_mtime_estimated"
@@ -471,20 +474,34 @@ def inspect_workspace(
     backup_report = None
     if backup_dir is not None:
         bdir = Path(backup_dir)
-        candidates = (
-            [
-                (p, *_read_backup_timestamp(p))
-                for p in bdir.glob("*.zip")
-                if p.is_file() and not p.is_symlink()
-            ]
-            if bdir.is_dir()
-            else []
-        )
+        candidates = []
+        present = False
+        for archive in sorted(bdir.glob("*.zip")):
+            if archive.is_symlink() or not archive.is_file():
+                continue
+            present = True
+            stamp = _read_backup_timestamp(archive)
+            if stamp is None:
+                add_alert(
+                    "BACKUP_TIMESTAMP_INVALID",
+                    "Backup created_at cannot be converted to UTC",
+                    archive.name,
+                    "ISO 8601 timestamp with timezone",
+                )
+            elif stamp[0] > now_ts + thresholds.max_backup_clock_skew_seconds:
+                add_alert(
+                    "BACKUP_TIMESTAMP_FUTURE",
+                    "Backup timestamp exceeds allowed clock skew in seconds",
+                    {"file": archive.name, "ahead_seconds": round(stamp[0] - now_ts, 3)},
+                    thresholds.max_backup_clock_skew_seconds,
+                )
+            else:
+                candidates.append((archive, *stamp))
         candidates.sort(
             key=lambda item: (item[1], 1 if item[3] == "manifest_utc" else 0, item[0].name),
             reverse=True,
         )
-        if not candidates:
+        if not present:
             backup_report = {"present": False}
             add_alert(
                 "BACKUP_MISSING",
@@ -492,6 +509,8 @@ def inspect_workspace(
                 False,
                 True,
             )
+        elif not candidates:
+            backup_report = {"present": True, "latest_file": None, "age_hours": None}
         else:
             latest, captured_ts, created_at_iso, timestamp_source = candidates[0]
             stat_res = latest.stat()
@@ -532,7 +551,7 @@ def inspect_workspace(
                     integrity_err,
                     True,
                 )
-            if age_hours > thresholds.max_backup_age_hours:
+            if now_ts - captured_ts > thresholds.max_backup_age_hours * 3600:
                 add_alert(
                     "BACKUP_STALE",
                     "Latest backup age in hours exceeds maximum threshold",

@@ -149,6 +149,8 @@ WantedBy=timers.target
 
 ### Bảng ngưỡng cảnh báo mặc định
 
+Khi chọn ZIP mới nhất, lệnh `check` bỏ qua mốc giờ không thể đổi sang UTC (`BACKUP_TIMESTAMP_INVALID`) hoặc đi trước đồng hồ kiểm tra quá 300 giây (`BACKUP_TIMESTAMP_FUTURE`). Điều chỉnh giới hạn bằng `--max-backup-clock-skew-seconds` hoặc `NEUROSTUDIO_OPS_MAX_BACKUP_CLOCK_SKEW_SECONDS`. Kiểm tra đồng bộ giờ trên máy tạo bản sao. Cảnh báo quá hạn vẫn dựa trên bản có thời gian hợp lệ gần nhất. Nếu mọi mốc giờ đều bị loại, `age_hours` là `null`.
+
 | Chỉ số | Cờ CLI / Biến môi trường (`NEUROSTUDIO_OPS_*`) | Ngưỡng mặc định | Mã cảnh báo | Xử lý khuyến nghị |
 |---|---|---|---|---|
 | Toàn vẹn SQLite (`quick_check`, schema `2`) | Tự động (`--data-dir`) | `"ok"`, schema `"1"`/`"2"` | `DATABASE_MISSING`, `DATABASE_UNHEALTHY`, `DATABASE_SHM_PERMISSION`, `DATABASE_SNAPSHOT_UNAVAILABLE` | Khi chỉ có DB và WAL, lệnh đọc cả hai trên bản sao tạm riêng (`ro_wal_snapshot`). Nếu không tạo được bản sao ổn định, kiểm tra dung lượng thư mục tạm, chờ kho ổn định rồi thử lại. Giữ nguyên WAL để tránh bỏ sót tác vụ. |

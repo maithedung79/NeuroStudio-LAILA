@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -243,8 +244,6 @@ def test_ops_check_queue_pending_disk_inodes_and_broker_thresholds(tmp_path, mon
 
 def test_ops_check_copied_stale_zip_with_fresh_mtime_still_alerts_backup_stale(tmp_path):
     """Regression for #101 review: copying an old ZIP with a fresh mtime must not mask BACKUP_STALE."""
-    import shutil
-
     ws, backups, archive, _, now = _setup_healthy_workspace(tmp_path)
     future_now = now + 30 * 3600.0
 
@@ -278,6 +277,49 @@ def test_ops_check_copied_stale_zip_with_fresh_mtime_still_alerts_backup_stale(t
     assert {a["code"] for a in r_copied["alerts"]} == {"BACKUP_STALE"}
     assert r_copied["backup"]["timestamp_source"] == "manifest_utc"
     assert r_copied["backup"]["age_hours"] >= 29.9
+
+
+def test_backup_time_outliers_do_not_hide_the_latest_usable_backup(tmp_path):
+    ws, backups, archive, _, now = _setup_healthy_workspace(tmp_path)
+    checked_at = now + 30 * 3600
+
+    def check():
+        return ops_check.inspect_workspace(
+            ws, backup_dir=backups, now=checked_at, thresholds=ops_check.OpsThresholds(min_free_mib=1)
+        )
+
+    def write_time(value):
+        with zipfile.ZipFile(archive) as src, zipfile.ZipFile(backups / "clock.zip", "w") as dst:
+            for name in src.namelist():
+                data = src.read(name)
+                if name == "BACKUP_MANIFEST.json":
+                    data = json.dumps({**json.loads(data), "created_at": value}).encode()
+                dst.writestr(name, data)
+
+    write_time(datetime.fromtimestamp(checked_at + 7200, timezone.utc).isoformat())
+    report = check()
+    assert not report["ok"]
+    assert {a["code"] for a in report["alerts"]} == {"BACKUP_TIMESTAMP_FUTURE", "BACKUP_STALE"}
+    assert report["backup"]["latest_file"] == archive.name
+    assert report["backup"]["age_hours"] >= 29.9
+
+    # Small clock differences are tolerated, with an explicit zero-skew option.
+    write_time(datetime.fromtimestamp(checked_at + 5, timezone.utc).isoformat())
+    assert check()["ok"]
+    strict = ops_check.inspect_workspace(
+        ws, backup_dir=backups, now=checked_at,
+        thresholds=ops_check.OpsThresholds(min_free_mib=1, max_backup_clock_skew_seconds=0),
+    )
+    assert {a["code"] for a in strict["alerts"]} == {"BACKUP_TIMESTAMP_FUTURE", "BACKUP_STALE"}
+
+    # An invalid explicit timestamp must not silently fall back to mtime.
+    write_time("0001-01-01T03:00:00+07:00")
+    assert {a["code"] for a in check()["alerts"]} == {"BACKUP_TIMESTAMP_INVALID", "BACKUP_STALE"}
+    archive.unlink()
+    only_invalid = check()
+    assert only_invalid["backup"]["present"]
+    assert only_invalid["backup"]["age_hours"] is None
+    assert {a["code"] for a in only_invalid["alerts"]} == {"BACKUP_TIMESTAMP_INVALID"}
 
 
 def test_ops_check_closed_store_creates_no_wal_shm_and_succeeds_in_readonly_dir(tmp_path):

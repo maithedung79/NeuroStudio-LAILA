@@ -40,6 +40,7 @@ def _run_check(args):
         min_free_mib=args.min_free_mib,
         min_free_inodes_percent=args.min_free_inodes_percent,
         max_backup_age_hours=args.max_backup_age_hours,
+        max_backup_clock_skew_seconds=args.max_backup_clock_skew_seconds,
     )
     return inspect_workspace(
         args.data_dir,
@@ -85,6 +86,7 @@ def main():
     check.add_argument("--min-free-mib", type=float)
     check.add_argument("--min-free-inodes-percent", type=float)
     check.add_argument("--max-backup-age-hours", type=float)
+    check.add_argument("--max-backup-clock-skew-seconds", type=float)
     check.set_defaults(operation=_run_check, is_check=True)
     args = parser.parse_args()
     try:
