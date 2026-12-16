@@ -175,6 +175,45 @@ def test_experiment_write_rechecks_run_and_project_after_concurrent_removal(
         assert result.status_code == 404
 
 
+def test_cleanup_requires_fresh_confirmation_after_notebook_edits(tmp_path):
+    app = create_app(tmp_path, accounts=True, start_worker=False)
+    with account(app, "alice") as a, account(app, "bob") as b:
+        workspace = app.state.store.for_owner(a.headers["X-Neuro-Account"])
+        project = create(a, "Iris")
+        pid = project["id"]
+        run = _completed_train_run(workspace, pid)
+        path = f"{API}/experiments/{pid}"
+        other = status(b)["actions"]
+
+        def edit(revision, text):
+            reply = a.put(
+                f"{path}/notes/{run}",
+                json={"title": "Iris", "note": text, "revision": revision},
+            )
+            assert reply.status_code == 200
+
+        edit(0, "old")
+        before = status(a)
+        edit(1, "new")  # Unchanged run IDs and byte count.
+        assert cleanup(a, "runs", before).status_code == 409
+        assert a.get(path).json()["runs"][0]["note"] == "new"
+        before_choice = status(a)
+        assert a.put(f"{path}/selection", json={"previous": None, "chosen": run}).is_success
+        assert cleanup(a, "runs", before_choice).status_code == 409
+        assert a.get(path).json()["chosen"] == run
+        for target in ("trash", "unused"):
+            assert status(a)["actions"][target] == before["actions"][target]
+
+        workspace.archive_project(pid, project["revision"])
+        trash = status(a)
+        workspace.restore_project(pid)
+        edit(2, "rev")
+        workspace.archive_project(pid, workspace.project(pid)["revision"])
+        assert cleanup(a, "trash", trash).status_code == 409
+        assert cleanup(a, "trash").status_code == 200
+        assert status(b)["actions"] == other
+
+
 def test_account_cleanup_and_close_erase_experiment_metadata(tmp_path):
     local = Store(tmp_path)
     local_proj = local.create(template("iris").model_dump())

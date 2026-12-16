@@ -89,8 +89,24 @@ def choices(db, workspace):
     }
 
 
-def _confirmation(workspace, target, ids):
-    return fingerprint([workspace.owner_id, target, sorted(ids)])
+def _confirmation(db, workspace, target, ids):
+    owner = workspace.owner_id
+    snapshot = [owner, target, sorted(ids)]
+    if ids and target in ("trash", "runs"):
+        # Notebook edits do not change job IDs. Bind the confirmation to the
+        # affected revisions and best-run choices without reading note contents.
+        archived = " AND j.project_id IN (SELECT id FROM archived_projects WHERE owner_id=?)"
+        rows = db.execute(
+            "SELECT j.id, n.revision, c.project_id FROM jobs j "
+            "LEFT JOIN experiment_notes n ON n.run_id=j.id "
+            "LEFT JOIN experiment_choices c ON c.project_id=j.project_id AND c.run_id=j.id "
+            "WHERE j.owner_id=? AND (n.run_id IS NOT NULL OR c.project_id IS NOT NULL)"
+            + (archived if target == "trash" else "")
+            + " ORDER BY j.id",
+            (owner, owner) if target == "trash" else (owner,),
+        )
+        snapshot.extend(tuple(row) for row in rows)
+    return fingerprint(snapshot)
 
 
 def storage_status(workspace):
@@ -102,7 +118,7 @@ def storage_status(workspace):
             actions={
                 target: {
                     "count": len(ids),
-                    "confirmation": _confirmation(workspace, target, ids),
+                    "confirmation": _confirmation(db, workspace, target, ids),
                 }
                 for target, ids in choices(db, workspace).items()
             },
@@ -209,7 +225,7 @@ def cleanup(store: CurrentWorkspace, body: Cleanup):
     with store.connect(write=True) as db:
         idle(db, store)
         selected = choices(db, store)[target]
-        if body.confirmation != _confirmation(store, target, selected):
+        if body.confirmation != _confirmation(db, store, target, selected):
             raise Conflict(
                 "ACCOUNT_CHANGED: Dữ liệu đã thay đổi. Cập nhật lại trước khi xác nhận."
             )
