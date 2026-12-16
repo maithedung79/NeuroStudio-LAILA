@@ -63,7 +63,7 @@ class Supervisor:
         for job in self.store.pending_jobs():
             workspace=self.store.for_owner(job['owner_id'])
             if job['state']=='QUEUED' and not (self.directory(job['id'])/'ready').exists():
-                workspace.state(job['id'],'FAILED','Job staging bị gián đoạn. Hãy tạo lần chạy mới.');continue
+                workspace.state(job['id'],'FAILED','Job staging bị gián đoạn. Hãy tạo lần chạy mới.',compute_seconds=0.0);continue
             if job['state'] not in TERMINAL|{'QUEUED'}:
                 if self.worker_socket or job['id'] in recovered:
                     workspace.state(job['id'], 'INTERRUPTED', 'Docker worker bị gián đoạn.')
@@ -210,12 +210,17 @@ class Supervisor:
                     import psutil
                     if not self.image:
                         atomic_json(out/'process.json',dict(pid=self.process.pid,created=psutil.Process(self.process.pid).create_time()))
-                    cancel_started=None;began=time.monotonic()
+                    cancel_started=None;began=time.monotonic();last_beat=began
                     timeout=job['spec'].get('timeout_seconds',job['spec'].get('project',{}).get('training',{}).get('timeout_seconds',3600))
                     while self.process.poll() is None:
                         state=read_json(out/'status.json',{}).get('state','PREPARING')
                         current=workspace.job(job['id'])['state']
-                        if current not in {'CANCEL_REQUESTED','STOP_REQUESTED'} and state not in TERMINAL:workspace.worker_progress(job['id'],state)
+                        if current not in {'CANCEL_REQUESTED','STOP_REQUESTED'} and state not in TERMINAL:
+                            workspace.worker_progress(job['id'],state)
+                            last_beat=time.monotonic()
+                        elif time.monotonic()-last_beat>=1.0:
+                            workspace.heartbeat(job['id'])
+                            last_beat=time.monotonic()
                         if self.halt.is_set() or (out/'cancel').exists() or time.monotonic()-began>timeout:
                             if cancel_started is None:cancel_started=time.monotonic()
                             if time.monotonic()-cancel_started>3:kill_tree(self.process);break

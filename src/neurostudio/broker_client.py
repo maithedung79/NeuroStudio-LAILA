@@ -293,6 +293,7 @@ def execute(path, workspace, job, halt):
         cancelled = threading.Event()
 
         def watch():
+            last_beat = 0.0
             while not finished.wait(0.2):
                 if (
                     halt.is_set()
@@ -304,6 +305,13 @@ def execute(path, workspace, job, halt):
                     except OSError:
                         pass
                     return
+                last_beat += 0.2
+                if last_beat >= 1.0:
+                    last_beat = 0.0
+                    try:
+                        workspace.heartbeat(job["id"])
+                    except Exception:
+                        pass
 
         watcher = threading.Thread(target=watch, daemon=True)
         watcher.start()

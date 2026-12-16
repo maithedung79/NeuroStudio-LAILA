@@ -264,3 +264,87 @@ def test_status_queue_position_and_privacy_isolation(tmp_path):
 
         # Silence unused variable warning cleanly.
         assert a2["id"] != b1["id"]
+
+
+def test_restart_after_long_downtime_never_charges_downtime_and_keeps_confirmed_work(
+    tmp_path, monkeypatch
+):
+    """Regression for #97 review: server downtime must not count toward CPU quota."""
+    monkeypatch.setenv("NEUROSTUDIO_CPU_SECONDS_DAILY", "3600")
+    monkeypatch.setenv("NEUROSTUDIO_CPU_WINDOW_SECONDS", "86400")
+    app = create_app(tmp_path, accounts=True, start_worker=False)
+    store: Store = app.state.store
+
+    with account(app, "alice") as a:
+        owner = a.headers["X-Neuro-Account"]
+        ws = store.for_owner(owner)
+
+        # Enqueue and claim all three jobs before simulating a long server outage.
+        j_prep = a.post(API + "/explain").json()
+        j_ran = a.post(API + "/explain").json()
+        j_old = a.post(API + "/explain").json()
+        assert store.claim(j_prep["id"])
+        assert store.claim(j_ran["id"])
+        ws.worker_progress(j_ran["id"], "RUNNING")
+        assert store.claim(j_old["id"])
+
+        t0 = time.time() - 7200.0
+        t_old = time.time() - 90000.0
+        with store.connect(write=True) as db:
+            # Case 1: Claimed into PREPARING at T, server died before worker ran, restarts at T + 2h.
+            db.execute(
+                "UPDATE jobs SET created=?, updated=? WHERE id=?",
+                (t0, t0, j_prep["id"]),
+            )
+            db.execute(
+                "UPDATE job_compute SET queued_at=?, started_at=?, last_heartbeat_at=NULL WHERE job_id=?",
+                (t0, t0, j_prep["id"]),
+            )
+            # Case 2: Claimed at T, worker ran and heartbeated for 45s (T -> T+45), then 2h downtime.
+            db.execute(
+                "UPDATE jobs SET created=?, updated=? WHERE id=?",
+                (t0, t0 + 45.0, j_ran["id"]),
+            )
+            db.execute(
+                "UPDATE job_compute SET queued_at=?, started_at=?, last_heartbeat_at=? WHERE job_id=?",
+                (t0, t0, t0 + 45.0, j_ran["id"]),
+            )
+            # Case 3: Older crash 25 hours ago (outside 24h window) after running 120s.
+            db.execute(
+                "UPDATE jobs SET state='RUNNING', created=?, updated=? WHERE id=?",
+                (t_old, t_old + 120.0, j_old["id"]),
+            )
+            db.execute(
+                "UPDATE job_compute SET queued_at=?, started_at=?, last_heartbeat_at=? WHERE job_id=?",
+                (t_old, t_old, t_old + 120.0, j_old["id"]),
+            )
+
+        # Simulate server restart via Supervisor.start().
+        recovered = Supervisor(store)
+        recovered.start()
+        try:
+            prep_after = ws.job(j_prep["id"])
+            ran_after = ws.job(j_ran["id"])
+            old_after = ws.job(j_old["id"])
+            assert prep_after["state"] == "INTERRUPTED"
+            assert prep_after["compute_seconds"] == 0.0
+            assert prep_after["finished_at"] == pytest.approx(t0, abs=1.0)
+
+            assert ran_after["state"] == "INTERRUPTED"
+            assert ran_after["compute_seconds"] == pytest.approx(45.0, abs=0.1)
+            assert ran_after["finished_at"] == pytest.approx(t0 + 45.0, abs=1.0)
+
+            assert old_after["state"] == "INTERRUPTED"
+            assert old_after["compute_seconds"] == pytest.approx(120.0, abs=0.1)
+            assert old_after["finished_at"] == pytest.approx(t_old + 120.0, abs=1.0)
+
+            # Rolling 24h usage includes ONLY the 45s from j_ran (0s for PREPARING, 0s for 25h-old crash).
+            usage = ws.compute_usage()
+            assert usage["used_seconds"] == pytest.approx(45.0, abs=0.2)
+            assert usage["remaining_seconds"] == pytest.approx(3555.0, abs=0.2)
+
+            # Submitting a new job succeeds (200), never falsely blocked by 429 downtime.
+            res = a.post(API + "/explain")
+            assert res.status_code == 200
+        finally:
+            recovered.close()

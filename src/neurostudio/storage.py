@@ -324,9 +324,14 @@ class Workspace:
                 )
             return changed.rowcount == 1
 
-    def state(self, id, state, error=None, *, compute_seconds=None):
+    def state(self, id, state, error=None, *, compute_seconds=None, finished_at=None):
         now = time.time()
         with self.connect(write=True) as db:
+            prev = db.execute(
+                "SELECT updated FROM jobs WHERE id=? AND owner_id IS ?",
+                (id, self.owner_id),
+            ).fetchone()
+            prev_updated = float(prev["updated"]) if prev and prev["updated"] is not None else None
             changed = db.execute(
                 "UPDATE jobs SET state=?,updated=?,error=? WHERE id=? AND owner_id IS ?",
                 (state, now, error, id, self.owner_id),
@@ -339,15 +344,31 @@ class Workspace:
                     state=state,
                     now=now,
                     compute_seconds=compute_seconds,
+                    finished_at=finished_at,
+                    last_activity=prev_updated,
                 )
 
     def worker_progress(self, id, state):
-        with self.connect() as db:
-            db.execute(
+        now = time.time()
+        with self.connect(write=True) as db:
+            changed = db.execute(
                 "UPDATE jobs SET state=?,updated=? WHERE id=? AND owner_id IS ? "
                 "AND state IN ('PREPARING','RUNNING','EVALUATING')",
-                (state, time.time(), id, self.owner_id),
+                (state, now, id, self.owner_id),
             )
+            if changed.rowcount == 1:
+                quota.record_compute_heartbeat(db, job_id=id, now=now)
+
+    def heartbeat(self, id):
+        now = time.time()
+        with self.connect(write=True) as db:
+            changed = db.execute(
+                "UPDATE jobs SET updated=? WHERE id=? AND owner_id IS ? "
+                "AND state IN ('PREPARING','RUNNING','EVALUATING','CANCEL_REQUESTED','STOP_REQUESTED')",
+                (now, id, self.owner_id),
+            )
+            if changed.rowcount == 1:
+                quota.record_compute_heartbeat(db, job_id=id, now=now)
 
     def _dataset_key(self, id):
         # User uploads have UUIDs. The downloadable template uses a fixed public name.
@@ -455,6 +476,7 @@ class Store(Workspace):
                     kind TEXT NOT NULL,
                     queued_at REAL NOT NULL,
                     started_at REAL,
+                    last_heartbeat_at REAL,
                     finished_at REAL,
                     compute_seconds REAL NOT NULL DEFAULT 0.0,
                     terminal_state TEXT
@@ -468,6 +490,9 @@ class Store(Workspace):
                        CASE WHEN state IN {_TERMINAL_SQL} THEN state ELSE NULL END
                 FROM jobs;
             """)
+            cols = {row[1] for row in db.execute("PRAGMA table_info(job_compute)").fetchall()}
+            if "last_heartbeat_at" not in cols:
+                db.execute("ALTER TABLE job_compute ADD COLUMN last_heartbeat_at REAL")
             db.execute(
                 "CREATE INDEX IF NOT EXISTS idx_jobs_active ON jobs(owner_id, created) "
                 f"WHERE state NOT IN {_TERMINAL_SQL}"

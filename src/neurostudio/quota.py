@@ -280,6 +280,24 @@ def _has_compute_table(db) -> bool:
     )
 
 
+def _has_compute_heartbeat_column(db) -> bool:
+    return any(
+        row[1] == "last_heartbeat_at"
+        for row in db.execute("PRAGMA table_info(job_compute)").fetchall()
+    )
+
+
+def record_compute_heartbeat(db, *, job_id: str, now: float) -> None:
+    if not _has_compute_table(db) or not _has_compute_heartbeat_column(db):
+        return
+    db.execute(
+        "UPDATE job_compute SET last_heartbeat_at=? "
+        "WHERE job_id=? AND finished_at IS NULL AND started_at IS NOT NULL "
+        "AND (last_heartbeat_at IS NULL OR last_heartbeat_at < ?)",
+        (now, job_id, now),
+    )
+
+
 def record_compute_state(
     db,
     *,
@@ -289,11 +307,19 @@ def record_compute_state(
     now: float,
     kind: str = "",
     compute_seconds: float | None = None,
+    finished_at: float | None = None,
+    last_activity: float | None = None,
 ):
     if not _has_compute_table(db):
         return
+    has_heartbeat = _has_compute_heartbeat_column(db)
+    cols = (
+        "started_at, finished_at, compute_seconds, last_heartbeat_at"
+        if has_heartbeat
+        else "started_at, finished_at, compute_seconds"
+    )
     row = db.execute(
-        "SELECT started_at, finished_at, compute_seconds FROM job_compute WHERE job_id=?",
+        f"SELECT {cols} FROM job_compute WHERE job_id=?",
         (job_id,),
     ).fetchone()
     if row is None:
@@ -308,15 +334,30 @@ def record_compute_state(
             (job_id, job_row["owner_id"], kind or job_row["kind"], job_row["created"]),
         )
         row = db.execute(
-            "SELECT started_at, finished_at, compute_seconds FROM job_compute WHERE job_id=?",
+            f"SELECT {cols} FROM job_compute WHERE job_id=?",
             (job_id,),
         ).fetchone()
     if state in {"PREPARING", "RUNNING", "EVALUATING"}:
-        db.execute(
-            "UPDATE job_compute SET started_at=coalesce(started_at,?), finished_at=NULL, terminal_state=NULL "
-            "WHERE job_id=?",
-            (now, job_id),
-        )
+        if has_heartbeat:
+            if state == "PREPARING":
+                db.execute(
+                    "UPDATE job_compute SET started_at=coalesce(started_at,?), "
+                    "finished_at=NULL, terminal_state=NULL WHERE job_id=?",
+                    (now, job_id),
+                )
+            else:
+                db.execute(
+                    "UPDATE job_compute SET started_at=coalesce(started_at,?), "
+                    "last_heartbeat_at=coalesce(last_heartbeat_at,?), "
+                    "finished_at=NULL, terminal_state=NULL WHERE job_id=?",
+                    (now, now, job_id),
+                )
+        else:
+            db.execute(
+                "UPDATE job_compute SET started_at=coalesce(started_at,?), finished_at=NULL, terminal_state=NULL "
+                "WHERE job_id=?",
+                (now, job_id),
+            )
         return
     if state == "QUEUED":
         delta = (
@@ -328,26 +369,56 @@ def record_compute_state(
                 else 0.0
             )
         )
-        db.execute(
-            "UPDATE job_compute SET started_at=NULL, finished_at=NULL, terminal_state=NULL, "
-            "compute_seconds=coalesce(compute_seconds,0.0)+? WHERE job_id=?",
-            (delta, job_id),
-        )
+        if has_heartbeat:
+            db.execute(
+                "UPDATE job_compute SET started_at=NULL, last_heartbeat_at=NULL, "
+                "finished_at=NULL, terminal_state=NULL, "
+                "compute_seconds=coalesce(compute_seconds,0.0)+? WHERE job_id=?",
+                (delta, job_id),
+            )
+        else:
+            db.execute(
+                "UPDATE job_compute SET started_at=NULL, finished_at=NULL, terminal_state=NULL, "
+                "compute_seconds=coalesce(compute_seconds,0.0)+? WHERE job_id=?",
+                (delta, job_id),
+            )
         return
     if state in TERMINAL_STATES and row["finished_at"] is None:
-        delta = (
-            max(0.0, float(compute_seconds))
-            if compute_seconds is not None
-            else (
+        if compute_seconds is not None:
+            delta = max(0.0, float(compute_seconds))
+            effective_finished_at = now if finished_at is None else float(finished_at)
+        elif state == "INTERRUPTED":
+            # Recovery after an outage must never charge server downtime to user CPU quota.
+            started = row["started_at"]
+            heartbeat = row["last_heartbeat_at"] if has_heartbeat else None
+            if started is None:
+                delta = 0.0
+                effective_finished_at = (
+                    now if finished_at is None else float(finished_at)
+                )
+            else:
+                started_ts = float(started)
+                if heartbeat is not None:
+                    anchor = max(started_ts, float(heartbeat))
+                elif last_activity is not None:
+                    anchor = max(started_ts, float(last_activity))
+                else:
+                    anchor = started_ts
+                delta = max(0.0, anchor - started_ts)
+                effective_finished_at = (
+                    anchor if finished_at is None else float(finished_at)
+                )
+        else:
+            delta = (
                 max(0.0, now - row["started_at"])
                 if row["started_at"] is not None
                 else 0.0
             )
-        )
+            effective_finished_at = now if finished_at is None else float(finished_at)
         db.execute(
             "UPDATE job_compute SET finished_at=?, terminal_state=?, "
             "compute_seconds=coalesce(compute_seconds,0.0)+? WHERE job_id=?",
-            (now, state, delta, job_id),
+            (effective_finished_at, state, delta, job_id),
         )
 
 
