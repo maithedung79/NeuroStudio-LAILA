@@ -59,7 +59,7 @@ export function Experiments({api,project,run,compare,select,copy,blocked,notes}:
   api:StudioApi;project:string;run:Item|null;compare:Item|null;select:(id:string)=>void;
   copy:(run:Item)=>void;blocked:boolean;notes:ReturnType<typeof useExperimentDrafts>;
 }) {
-  const path='/local/experiments/'+project;
+  const path='/experiments/'+project;
   const [history,setHistory]=useState<Item>({runs:[],chosen:null});
   const [filter,setFilter]=useState('');
   const [error,setError]=useState<{id?:string;message:string}|null>(null);

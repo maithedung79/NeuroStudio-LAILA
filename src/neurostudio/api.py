@@ -125,6 +125,7 @@ def create_app(
     configure_accounts(app, accounts, trusted_origin, mailer=mailer)
     workspace = APIRouter(dependencies=[Depends(current_workspace)])
     workspace.include_router(project_routes.router)
+    workspace.include_router(experiments.router)
     if accounts:
         quota.Limits.configured()
         workspace.include_router(account_data.router)
@@ -873,7 +874,7 @@ def create_app(
         return sanitize_diagnostics(payload,store.root)
     app.include_router(workspace)
     maintenance.include_router(restore_file_routes(store, enqueue))
-    maintenance.include_router(experiments.router)
+    maintenance.include_router(experiments.legacy_local_router)
     app.include_router(maintenance)
     static=Path(__file__).with_name('static')
     if static.exists():app.mount('/',StaticFiles(directory=static,html=True),name='web')

@@ -173,6 +173,15 @@ def erase_personal_data(db, workspace):
         raise ValueError("Account required")
     schedule(db, workspace, quota.locations(db, workspace.root, owner))
     db.execute(
+        "DELETE FROM experiment_notes WHERE run_id IN (SELECT id FROM jobs WHERE owner_id=?)",
+        (owner,),
+    )
+    db.execute(
+        "DELETE FROM experiment_choices WHERE project_id IN "
+        "(SELECT id FROM projects WHERE owner_id=? UNION SELECT id FROM archived_projects WHERE owner_id=?)",
+        (owner, owner),
+    )
+    db.execute(
         "DELETE FROM versions WHERE project_id IN (SELECT id FROM projects WHERE owner_id=? "
         "UNION SELECT id FROM archived_projects WHERE owner_id=?)",
         (owner, owner),
@@ -198,6 +207,17 @@ def cleanup(store: CurrentWorkspace, body: Cleanup):
             )
         before = quota.locations(db, store.root, owner)
         if target == "trash":
+            db.execute(
+                "DELETE FROM experiment_notes WHERE run_id IN "
+                "(SELECT id FROM jobs WHERE project_id IN "
+                "(SELECT id FROM archived_projects WHERE owner_id=?) AND owner_id=?)",
+                (owner, owner),
+            )
+            db.execute(
+                "DELETE FROM experiment_choices WHERE project_id IN "
+                "(SELECT id FROM archived_projects WHERE owner_id=?)",
+                (owner,),
+            )
             for table in ("versions", "jobs"):
                 db.execute(
                     f"DELETE FROM {table} WHERE project_id IN "
@@ -207,6 +227,16 @@ def cleanup(store: CurrentWorkspace, body: Cleanup):
                 )
             db.execute("DELETE FROM archived_projects WHERE owner_id=?", (owner,))
         elif target == "runs":
+            db.execute(
+                "DELETE FROM experiment_notes WHERE run_id IN "
+                "(SELECT id FROM jobs WHERE owner_id=?)",
+                (owner,),
+            )
+            db.execute(
+                "DELETE FROM experiment_choices WHERE project_id IN "
+                "(SELECT id FROM projects WHERE owner_id=? UNION SELECT id FROM archived_projects WHERE owner_id=?)",
+                (owner, owner),
+            )
             db.execute("DELETE FROM jobs WHERE owner_id=?", (owner,))
         else:
             db.executemany(

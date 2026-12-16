@@ -1,4 +1,4 @@
-"""Local experiment annotations. Keep training jobs and artifacts immutable."""
+"""Experiment annotations. Keep training jobs and artifacts immutable."""
 
 import json
 
@@ -8,7 +8,8 @@ from pydantic import BaseModel, Field
 from .auth.permissions import CurrentWorkspace
 from .storage import Conflict
 
-router = APIRouter(prefix="/api/v1/local/experiments")
+router = APIRouter(prefix="/api/v1/experiments")
+legacy_local_router = APIRouter(prefix="/api/v1/local/experiments")
 
 
 class Annotation(BaseModel):
@@ -30,15 +31,16 @@ def selected(db, project):
 
 
 @router.get("/{project}")
+@legacy_local_router.get("/{project}")
 def experiments(project: str, store: CurrentWorkspace):
     store.project(project)
     with store.connect(snapshot=True) as db:
         rows = db.execute(
             "SELECT j.id,j.spec,j.state,n.title,n.note,n.revision FROM jobs j "
             "LEFT JOIN experiment_notes n ON n.run_id=j.id "
-            "WHERE j.project_id=? AND j.owner_id IS NULL AND j.kind='train' "
+            "WHERE j.project_id=? AND j.owner_id IS ? AND j.kind='train' "
             "ORDER BY j.created DESC",
-            (project,),
+            (project, store.owner_id),
         )
         history = []
         for row in rows:
@@ -68,12 +70,13 @@ def experiments(project: str, store: CurrentWorkspace):
 
 
 @router.put("/{project}/notes/{run}")
+@legacy_local_router.put("/{project}/notes/{run}")
 def annotate(project: str, run: str, body: Annotation, store: CurrentWorkspace):
     store.project(project)
     job = store.job(run)
     if job["kind"] != "train" or job["project_id"] != project:
         raise KeyError(run)
-    with store.connect(write=True) as db:
+    with store.connect(charge=True) as db:
         current = db.execute(
             "SELECT revision FROM experiment_notes WHERE run_id=?", (run,)
         ).fetchone()
@@ -87,9 +90,12 @@ def annotate(project: str, run: str, body: Annotation, store: CurrentWorkspace):
 
 
 @router.put("/{project}/selection")
+@legacy_local_router.put("/{project}/selection")
 def choose(project: str, body: Selection, store: CurrentWorkspace):
     store.project(project)
-    with store.connect(write=True) as db:
+    if body.chosen is not None:
+        store.job(body.chosen)
+    with store.connect(charge=body.chosen is not None, write=True) as db:
         if selected(db, project) != body.previous:
             raise Conflict("Lựa chọn đã thay đổi ở tab khác. Hãy tải lại.")
         if body.chosen is None:
@@ -97,8 +103,8 @@ def choose(project: str, body: Selection, store: CurrentWorkspace):
         else:
             if not db.execute(
                 "SELECT 1 FROM jobs WHERE id=? AND project_id=? AND kind='train' "
-                "AND state='COMPLETED' AND owner_id IS NULL",
-                (body.chosen, project),
+                "AND state='COMPLETED' AND owner_id IS ?",
+                (body.chosen, project, store.owner_id),
             ).fetchone():
                 raise ValueError("Chỉ chọn lượt hoàn tất thuộc dự án này.")
             db.execute(

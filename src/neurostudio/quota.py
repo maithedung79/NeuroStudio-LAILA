@@ -157,6 +157,17 @@ def metadata_size(db, owner):
         "(SELECT id FROM projects WHERE owner_id=? UNION SELECT id FROM archived_projects WHERE owner_id=?)",
         (owner, owner),
     ).fetchone()[0]
+    total += db.execute(
+        "SELECT coalesce(sum(length(CAST(title AS BLOB)) + length(CAST(note AS BLOB))),0) "
+        "FROM experiment_notes WHERE run_id IN (SELECT id FROM jobs WHERE owner_id=?)",
+        (owner,),
+    ).fetchone()[0]
+    total += db.execute(
+        "SELECT coalesce(sum(length(CAST(project_id AS BLOB)) + length(CAST(run_id AS BLOB))),0) "
+        "FROM experiment_choices WHERE project_id IN "
+        "(SELECT id FROM projects WHERE owner_id=? UNION SELECT id FROM archived_projects WHERE owner_id=?)",
+        (owner, owner),
+    ).fetchone()[0]
     return total
 
 
