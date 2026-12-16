@@ -391,7 +391,193 @@ def run_broker_outage_rehearsal(base_dir: Path) -> dict:
     }
 
 
-def run_disk_full_and_rollback_rehearsal(base_dir: Path) -> dict:
+def _read_project_versions(client: TestClient, project_id: str) -> tuple[list[int], dict[int, dict]]:
+    """Fetch version listing and full payload for every stored revision via API."""
+    list_res = client.get(f"{API}/projects/{project_id}/versions")
+    assert list_res.status_code == 200, list_res.text
+    revisions = sorted(int(entry["revision"]) for entry in list_res.json())
+    details: dict[int, dict] = {}
+    for rev in revisions:
+        ver_res = client.get(f"{API}/projects/{project_id}/versions/{rev}")
+        assert ver_res.status_code == 200, f"Missing revision {rev}: {ver_res.status_code} {ver_res.text}"
+        details[rev] = ver_res.json()["project"]
+    return revisions, details
+
+
+def verify_rolled_back_workspace(
+    rolled_back: Path,
+    *,
+    owner_id: str,
+    project_id: str,
+    expected_revisions: list[int],
+    expected_versions: dict[int, dict],
+    lesson_id: str,
+    correct_choice: int,
+    old_cookie: str | None,
+    python_exe: str | None = None,
+) -> list[int]:
+    """Verify rolled-back workspace sessions, project head, every version payload, and learning progress."""
+    if python_exe is not None:
+        payload = json.dumps(
+            {
+                "rolled_back": str(rolled_back),
+                "owner_id": owner_id,
+                "project_id": project_id,
+                "expected_revisions": expected_revisions,
+                "expected_versions": {str(k): v for k, v in expected_versions.items()},
+                "lesson_id": lesson_id,
+                "correct_choice": correct_choice,
+                "old_cookie": old_cookie,
+            }
+        )
+        probe = r"""
+import json, sys
+from pathlib import Path
+from fastapi.testclient import TestClient
+from neurostudio.api import create_app
+
+cfg = json.loads(sys.argv[1])
+API = "/api/v1"
+app = create_app(Path(cfg["rolled_back"]), accounts=True, start_worker=False)
+with TestClient(app, base_url="http://localhost") as client:
+    client.headers["X-NeuroStudio"] = client.get(API + "/session").json()["token"]
+    if cfg["old_cookie"]:
+        client.cookies.set("neuro_auth", cfg["old_cookie"], domain="localhost.local", path="/")
+    assert client.get(API + "/auth/me").status_code == 401
+    login = client.post(
+        API + "/auth/login",
+        json={"identifier": "rb_alice", "password": "rollback-pass-1"},
+    )
+    assert login.status_code == 200, login.text
+    client.headers["X-Neuro-Account"] = cfg["owner_id"]
+    projs = client.get(API + "/projects").json()
+    expected_revs = cfg["expected_revisions"]
+    latest_rev = expected_revs[-1]
+    assert len(projs) == 1 and projs[0]["id"] == cfg["project_id"], projs
+    assert projs[0]["revision"] == latest_rev, projs
+    assert projs[0]["project"] == cfg["expected_versions"][str(latest_rev)]
+    ver_list_res = client.get(f"{API}/projects/{cfg['project_id']}/versions")
+    assert ver_list_res.status_code == 200, ver_list_res.text
+    actual_revs = sorted(int(v["revision"]) for v in ver_list_res.json())
+    assert actual_revs == expected_revs, (actual_revs, expected_revs)
+    for rev in expected_revs:
+        ver_res = client.get(f"{API}/projects/{cfg['project_id']}/versions/{rev}")
+        assert ver_res.status_code == 200, (rev, ver_res.status_code, ver_res.text)
+        assert ver_res.json()["project"] == cfg["expected_versions"][str(rev)]
+    assert client.get(API + "/learning").json()[cfg["lesson_id"]] == {
+        "completed": True,
+        "quiz_answer": cfg["correct_choice"],
+    }
+    print(json.dumps({"verified_revisions": actual_revs}))
+"""
+        env = {k: v for k, v in os.environ.items() if not k.startswith("NEUROSTUDIO_")}
+        proc = subprocess.run(
+            [python_exe, "-I", "-X", "utf8", "-c", probe, payload],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=60,
+        )
+        assert proc.returncode == 0, f"Rollback verification failed in {python_exe}:\n{proc.stderr}\n{proc.stdout}"
+        return json.loads(proc.stdout.strip().splitlines()[-1])["verified_revisions"]
+
+    with TestClient(
+        create_app(rolled_back, accounts=True, start_worker=False),
+        base_url="http://localhost",
+    ) as rb_client:
+        rb_client.headers["X-NeuroStudio"] = rb_client.get(API + "/session").json()["token"]
+        if old_cookie:
+            rb_client.cookies.set("neuro_auth", old_cookie, domain="localhost.local", path="/")
+        assert rb_client.get(API + "/auth/me").status_code == 401
+        assert (
+            rb_client.post(
+                API + "/auth/login",
+                json={"identifier": "rb_alice", "password": "rollback-pass-1"},
+            ).status_code
+            == 200
+        )
+        rb_client.headers["X-Neuro-Account"] = owner_id
+        projs = rb_client.get(API + "/projects").json()
+        latest_rev = expected_revisions[-1]
+        assert len(projs) == 1 and projs[0]["id"] == project_id, projs
+        assert projs[0]["revision"] == latest_rev, projs
+        assert projs[0]["project"] == expected_versions[latest_rev]
+        restored_revisions, restored_details = _read_project_versions(rb_client, project_id)
+        assert restored_revisions == expected_revisions, (restored_revisions, expected_revisions)
+        for rev in expected_revisions:
+            assert restored_details[rev] == expected_versions[rev], f"Mismatch on revision {rev}"
+        assert rb_client.get(API + "/learning").json()[lesson_id] == {
+            "completed": True,
+            "quiz_answer": correct_choice,
+        }
+        return restored_revisions
+
+
+def _seed_pre_upgrade_in_subprocess(live: Path, python_exe: str) -> dict:
+    seed_code = r"""
+import json, sys
+from pathlib import Path
+from fastapi.testclient import TestClient
+from neurostudio.api import create_app
+from neurostudio.core.templates import template
+
+live = Path(sys.argv[1])
+API = "/api/v1"
+app = create_app(live, accounts=True, start_worker=False)
+with TestClient(app, base_url="http://localhost") as client:
+    client.headers["X-NeuroStudio"] = client.get(API + "/session").json()["token"]
+    u1 = client.post(
+        API + "/auth/register",
+        json={"username": "rb_alice", "email": "rb_alice@example.org", "password": "rollback-pass-1"},
+    ).json()["user"]["id"]
+    client.headers["X-Neuro-Account"] = u1
+    p1 = client.post(API + "/projects", json=template("iris").model_dump()).json()
+    lesson = client.get(f"{API}/curriculum").json()["lessons"][0]
+    lesson_id, correct_choice = lesson["id"], lesson["correct"]
+    p1 = client.put(
+        f"{API}/projects/{p1['id']}",
+        json={"revision": p1["revision"], "project": dict(p1["project"], name="Pre-Upgrade Rev2")},
+    ).json()
+    prog = client.put(
+        f"{API}/learning/{lesson_id}",
+        json={"completed": True, "quiz_answer": correct_choice},
+    )
+    assert prog.status_code == 200, prog.text
+    ver_list = client.get(f"{API}/projects/{p1['id']}/versions").json()
+    revs = sorted(int(v["revision"]) for v in ver_list)
+    versions = {
+        str(rev): client.get(f"{API}/projects/{p1['id']}/versions/{rev}").json()["project"]
+        for rev in revs
+    }
+    print(json.dumps({
+        "owner_id": u1,
+        "project_id": p1["id"],
+        "revisions": revs,
+        "versions": versions,
+        "lesson_id": lesson_id,
+        "correct_choice": correct_choice,
+        "old_cookie": client.cookies.get("neuro_auth"),
+    }))
+"""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("NEUROSTUDIO_")}
+    proc = subprocess.run(
+        [python_exe, "-I", "-X", "utf8", "-c", seed_code, str(live)],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+    )
+    assert proc.returncode == 0, f"Pre-upgrade seed failed in {python_exe}:\n{proc.stderr}\n{proc.stdout}"
+    data = json.loads(proc.stdout.strip().splitlines()[-1])
+    data["versions"] = {int(k): v for k, v in data["versions"].items()}
+    return data
+
+
+def run_disk_full_and_rollback_rehearsal(
+    base_dir: Path,
+    *,
+    legacy_python: str | None = None,
+) -> dict:
     # 1. Simulated ENOSPC during backup and restore (complements Linux tmpfs disk_full.py).
     src = base_dir / "disk_src"
     Store(src)
@@ -425,72 +611,80 @@ def run_disk_full_and_rollback_rehearsal(base_dir: Path) -> dict:
 
     # 2. Pre-upgrade snapshot -> mutated workspace -> offline rollback into new directory.
     live = base_dir / "live_ws"
-    app = create_app(live, accounts=True, start_worker=False)
-    with TestClient(app, base_url="http://localhost") as client:
-        tok = client.get(API + "/session").json()["token"]
-        client.headers["X-NeuroStudio"] = tok
-        u1 = client.post(
-            API + "/auth/register",
-            json={"username": "rb_alice", "email": "rb_alice@example.org", "password": "rollback-pass-1"},
-        ).json()["user"]["id"]
-        client.headers["X-Neuro-Account"] = u1
-        p1 = client.post(API + "/projects", json=template("iris").model_dump()).json()
-        lesson = client.get(f"{API}/curriculum").json()["lessons"][0]
-        lesson_id, correct_choice = lesson["id"], lesson["correct"]
-        p1 = client.put(
-            f"{API}/projects/{p1['id']}",
-            json={"revision": p1["revision"], "project": dict(p1["project"], name="Pre-Upgrade Rev2")},
-        ).json()
-        prog = client.put(
-            f"{API}/learning/{lesson_id}",
-            json={"completed": True, "quiz_answer": correct_choice},
-        )
-        assert prog.status_code == 200, prog.text
-        old_cookie = client.cookies.get("neuro_auth")
+    if legacy_python:
+        seeded = _seed_pre_upgrade_in_subprocess(live, legacy_python)
+        u1 = seeded["owner_id"]
+        project_id = seeded["project_id"]
+        pre_revisions = seeded["revisions"]
+        pre_versions = seeded["versions"]
+        lesson_id = seeded["lesson_id"]
+        correct_choice = seeded["correct_choice"]
+        old_cookie = seeded["old_cookie"]
+    else:
+        app = create_app(live, accounts=True, start_worker=False)
+        with TestClient(app, base_url="http://localhost") as client:
+            tok = client.get(API + "/session").json()["token"]
+            client.headers["X-NeuroStudio"] = tok
+            u1 = client.post(
+                API + "/auth/register",
+                json={"username": "rb_alice", "email": "rb_alice@example.org", "password": "rollback-pass-1"},
+            ).json()["user"]["id"]
+            client.headers["X-Neuro-Account"] = u1
+            p1 = client.post(API + "/projects", json=template("iris").model_dump()).json()
+            lesson = client.get(f"{API}/curriculum").json()["lessons"][0]
+            lesson_id, correct_choice = lesson["id"], lesson["correct"]
+            p1 = client.put(
+                f"{API}/projects/{p1['id']}",
+                json={"revision": p1["revision"], "project": dict(p1["project"], name="Pre-Upgrade Rev2")},
+            ).json()
+            prog = client.put(
+                f"{API}/learning/{lesson_id}",
+                json={"completed": True, "quiz_answer": correct_choice},
+            )
+            assert prog.status_code == 200, prog.text
+            project_id = p1["id"]
+            pre_revisions, pre_versions = _read_project_versions(client, project_id)
+            old_cookie = client.cookies.get("neuro_auth")
 
+    assert pre_revisions == [1, 2], pre_revisions
     pre_zip = base_dir / "pre_upgrade.zip"
     snap_info = snapshot(live, pre_zip)
 
-    # Simulate an upgrade writing new incompatible/extra state on live.
+    # Simulate an upgrade writing new incompatible/extra state on live using the current build.
     Store(live).for_owner(u1).create(dict(template("iris").model_dump(), name="Post-Upgrade Mutation"))
 
     rolled_back = base_dir / "rolled_back_ws"
     restore_workspace(pre_zip, rolled_back, snap_info["sha256"])
 
-    # Verify rolled-back workspace preserves v1/v2 projects & learning progress and invalidates sessions.
-    with TestClient(
-        create_app(rolled_back, accounts=True, start_worker=False),
-        base_url="http://localhost",
-    ) as rb_client:
-        rb_client.headers["X-NeuroStudio"] = rb_client.get(API + "/session").json()["token"]
-        rb_client.cookies.set("neuro_auth", old_cookie, domain="localhost.local", path="/")
-        assert rb_client.get(API + "/auth/me").status_code == 401
-        assert (
-            rb_client.post(
-                API + "/auth/login",
-                json={"identifier": "rb_alice", "password": "rollback-pass-1"},
-            ).status_code
-            == 200
-        )
-        rb_client.headers["X-Neuro-Account"] = u1
-        projs = rb_client.get(API + "/projects").json()
-        assert len(projs) == 1 and projs[0]["project"]["name"] == "Pre-Upgrade Rev2"
-        assert projs[0]["revision"] == 2
-        assert rb_client.get(API + "/learning").json()[lesson_id] == {
-            "completed": True,
-            "quiz_answer": correct_choice,
-        }
+    verified_revisions = verify_rolled_back_workspace(
+        rolled_back,
+        owner_id=u1,
+        project_id=project_id,
+        expected_revisions=pre_revisions,
+        expected_versions=pre_versions,
+        lesson_id=lesson_id,
+        correct_choice=correct_choice,
+        old_cookie=old_cookie,
+        python_exe=legacy_python,
+    )
 
     return {
         "enospc_clean_rollback": True,
-        "rollback_restored_revisions": 2,
+        "rollback_restored_revisions": len(verified_revisions),
+        "rollback_verified_revisions": verified_revisions,
         "rollback_session_invalidated": True,
+        "cross_wheel_verified": bool(legacy_python),
     }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python", default=sys.executable)
+    parser.add_argument(
+        "--legacy-python",
+        default=None,
+        help="Optional Python executable from an older wheel environment to verify cross-wheel rollback.",
+    )
     parser.add_argument("--accounts", type=int, default=4)
     parser.add_argument("--iterations", type=int, default=3)
     parser.add_argument("--report-json", type=Path)
@@ -509,7 +703,9 @@ def main():
         if not args.skip_outage:
             report["broker_outage"] = run_broker_outage_rehearsal(base)
         if not args.skip_disk_rollback:
-            report["disk_full_and_rollback"] = run_disk_full_and_rollback_rehearsal(base)
+            report["disk_full_and_rollback"] = run_disk_full_and_rollback_rehearsal(
+                base, legacy_python=args.legacy_python
+            )
     text = json.dumps(report, ensure_ascii=False, indent=2)
     if args.report_json:
         args.report_json.write_text(text + "\n", encoding="utf-8")
