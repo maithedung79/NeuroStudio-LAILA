@@ -33,6 +33,7 @@ import {RestoreFile} from './RestoreFile';
 import {OfflineReadiness} from './OfflineReadiness';
 import {HardwarePanel} from './HardwarePanel';
 import {BatchPredict} from './BatchPredict';
+import {computeQuotaMessage} from './computeFormat';
 import {TabularPredict} from './TabularPredict';
 import '@xyflow/react/dist/style.css';
 import {AreaChart,Area,LineChart,Line,CartesianGrid,XAxis,YAxis,Tooltip,ResponsiveContainer,BarChart,Bar} from 'recharts';
@@ -96,7 +97,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
  const langTxt=(vi:string,en:string)=>getLanguage()==='en'?en:vi;
  const storageError=()=>langTxt('Đã hết dung lượng hoặc số tệp cho phép. Mở Tài khoản để dọn dữ liệu.','Storage limit reached. Open My account to free up space.');
  const workerError=()=>langTxt('Dịch vụ CPU đang tạm dừng. Hãy thử lại khi kết nối được khôi phục.','The CPU service is offline. Try again when the connection returns.');
- const formatError=(e:Any)=>e?.code==='WORKER_UNAVAILABLE'?workerError():e?.code==='STORAGE_LIMIT'?storageError():e?.code==='JOB_LIMIT_REACHED'?langTxt(e.message,'Your queue is full. Wait for a job to finish or cancel one in Task Manager, then try again.'):/Failed to fetch|NetworkError|Load failed/.test(e?.message||'')?t('Mất kết nối với ứng dụng. Kiểm tra launcher còn chạy rồi tải lại trang.'):typeof e==='string'?t(e):e?.message||String(e);
+ const formatError=(e:Any)=>e?.code==='WORKER_UNAVAILABLE'?workerError():e?.code==='STORAGE_LIMIT'?storageError():e?.code==='CPU_QUOTA_EXCEEDED'?computeQuotaMessage(getLanguage()==='en',e?.payload?.reset_at):e?.code==='JOB_LIMIT_REACHED'?langTxt(e.message,'Your queue is full. Wait for a job to finish or cancel one in Task Manager, then try again.'):/Failed to fetch|NetworkError|Load failed/.test(e?.message||'')?t('Mất kết nối với ứng dụng. Kiểm tra launcher còn chạy rồi tải lại trang.'):typeof e==='string'?t(e):e?.message||String(e);
  const importErrorMessage=(e:Any)=>{const base=formatError(e);const hint=langTxt('Không có thay đổi dự án nào được lưu. Kiểm tra hoặc sửa tệp rồi thử nhập lại.','No project changes were saved. Check or fix the file and try importing again.');return base.includes(hint)?base:`${base} ${hint}`};
  const alertError=(e:Any)=>{if(e?.name==='AbortError')return;setError(formatError(e))};
  const act=async(fn:()=>Promise<Any>)=>{setError('');setBusy(true);try{return await fn()}catch(e){alertError(e)}finally{setBusy(false)}};
@@ -658,7 +659,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
     <DemoGallery tabularOnly={tabularOnly} onCreate={create} busy={busy}/>
     <section className="card custom-import"><div><h2>{t("Dùng dữ liệu của bạn")}</h2><p>{tabularOnly?txt('Tải tệp CSV lên không gian làm việc của bạn.','Upload a CSV file to your workspace.'):user?txt('Tải CSV hoặc bộ ảnh lên máy chủ vào không gian làm việc của tài khoản.','Upload a CSV or image dataset to your workspace on the server.'):t('Tạo dự án từ CSV hoặc bộ ảnh. Dữ liệu được nhập vào workspace và chỉ xử lý trên máy này.')}</p></div><div className="row"><button className="primary" disabled={busy||importing||workerOffline} onClick={()=>{if(importRef.current){importRef.current.accept='.csv';importRef.current.click()}}}><Upload size={16}/>{t("Nhập CSV")}</button>{!tabularOnly&&<><button className="secondary" disabled={busy||importing} onClick={()=>{if(importRef.current){importRef.current.accept='.zip';importRef.current.click()}}}>{t("Nhập ZIP ảnh")}</button><button className="secondary" disabled={busy||importing} onClick={()=>folderRef.current?.click()}><FolderOpen size={16}/>{t("Chọn thư mục ảnh")}</button></>}</div></section></div>:null}
    {page==='home'&&<div className="content"><SplitImport offline={workerOffline} disabled={busy||importing} tabularOnly={tabularOnly} onSubmit={uploadSplits}/></div>}
-   {page==='about'&&<AboutUs/>}{page==='guide'&&<UserGuide onNavigate={navigate}/>} {page==='monitor'&&<TaskManager queue={system?.queue} api={api} jobs={jobs} onError={alertError} onOpenRun={job=>job.project_id&&select(job.project_id,2,job.id)} onRetryRun={retryRunJob}/>}
+   {page==='about'&&<AboutUs/>}{page==='guide'&&<UserGuide onNavigate={navigate}/>} {page==='monitor'&&<TaskManager queue={system?.queue} queuePosition={system?.queue_position} compute={system?.compute} api={api} jobs={jobs} onError={alertError} onOpenRun={job=>job.project_id&&select(job.project_id,2,job.id)} onRetryRun={retryRunJob}/>}
    {tabularOnly&&['exploration','tasks'].includes(page)&&<section className="content">
     <h1>{txt('Máy chủ chỉ hỗ trợ dữ liệu bảng','This server runs tabular projects only')}</h1>
     <p className="subtitle">{txt('Chọn mẫu Iris, Diabetes hoặc nhập CSV để huấn luyện bằng CPU.','Choose Iris, Diabetes or a CSV file to train on CPU.')}</p>

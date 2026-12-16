@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Activity, ArrowRight, RotateCcw, Square } from 'lucide-react';
 import type { StudioApi } from './auth/bootstrap/session';
+import { formatComputeDuration, formatResetTime, type ComputeUsage } from './computeFormat';
 import { getLanguage, t } from './i18n';
 import { statusNames, taskNames, terminal } from './jobLabels';
 
@@ -10,6 +11,7 @@ type Job = {
   kind: string;
   state: string;
   created: number;
+  compute_seconds?: number;
   error?: string;
   project_id?: string | null;
   project_revision?: number | null;
@@ -27,12 +29,14 @@ type Props = {
   api: StudioApi;
   jobs: Job[];
   queue?: { active: number; limit: number } | null;
+  queuePosition?: number | null;
+  compute?: ComputeUsage | null;
   onError: (error: unknown) => void;
   onOpenRun?: (job: Job) => void;
   onRetryRun?: (job: Job) => void;
 };
 
-export function TaskManager({ api, jobs, onError, queue, onOpenRun, onRetryRun }: Props) {
+export function TaskManager({ api, jobs, onError, queue, queuePosition, compute, onOpenRun, onRetryRun }: Props) {
   const en = getLanguage() === 'en';
   const [usage, setUsage] = useState<Resources | null>(null);
   const [filter, setFilter] = useState('active');
@@ -82,7 +86,7 @@ export function TaskManager({ api, jobs, onError, queue, onOpenRun, onRetryRun }
       </div>
       <Activity size={30}/>
     </div>
-    <div className="stats three">
+    <div className={compute ? 'stats' : 'stats three'}>
       <div className="stat"><span>CPU</span><strong>{usage?.cpu_percent ?? '-'}%</strong></div>
       <div className="stat"><span>RAM</span><strong>{usage?.ram?.used_gb ?? '-'} / {usage?.ram?.total_gb ?? '-'} GB</strong></div>
       <div className="stat queue-summary">
@@ -91,7 +95,29 @@ export function TaskManager({ api, jobs, onError, queue, onOpenRun, onRetryRun }
         {queue && <small role="status">{free
           ? (en ? 'Available slots: ' : 'Còn trống: ') + free
           : en ? 'Queue full. Wait for a job to finish or cancel one.' : 'Đã đầy. Hãy chờ hoặc hủy một tác vụ.'}</small>}
+        {queuePosition != null && queuePosition > 0 && (
+          <small className="queue-turn">
+            {en ? `Queue turn: #${queuePosition}` : `Vị trí lượt chờ: #${queuePosition}`}
+          </small>
+        )}
       </div>
+      {compute && (
+        <div className="stat compute-summary">
+          <span>{en ? 'CPU quota' : 'Hạn mức CPU'}</span>
+          <strong>
+            {formatComputeDuration(compute.used_seconds, en)} / {formatComputeDuration(compute.limit_seconds, en)}
+          </strong>
+          <small>
+            {compute.remaining_seconds > 0
+              ? (en
+                  ? `Remaining: ${formatComputeDuration(compute.remaining_seconds, en)}`
+                  : `Còn lại: ${formatComputeDuration(compute.remaining_seconds, en)}`)
+              : (en
+                  ? `Quota reached${compute.reset_at ? ' · resets ' + formatResetTime(compute.reset_at, en) : ''}`
+                  : `Hết hạn mức${compute.reset_at ? ' · hồi ' + formatResetTime(compute.reset_at, en) : ''}`)}
+          </small>
+        </div>
+      )}
     </div>
     <section className="card">
       <div className="section-head">
@@ -115,7 +141,11 @@ export function TaskManager({ api, jobs, onError, queue, onOpenRun, onRetryRun }
               </div>
             )}
             {job.error && <p className="error-text">{t(job.error)}</p>}</td>
-          <td>{t(statusNames[job.state] || job.state)}</td>
+          <td>{t(statusNames[job.state] || job.state)}
+            {typeof job.compute_seconds === 'number' && job.compute_seconds > 0 && (
+              <div className="fine">CPU: {formatComputeDuration(job.compute_seconds, en)}</div>
+            )}
+          </td>
           <td>{new Date(job.created * 1000).toLocaleString(en ? 'en-US' : 'vi-VN')}</td>
           <td><div className="row">{!terminal.includes(job.state) && <button className="secondary"
             disabled={busy || job.state === 'CANCEL_REQUESTED'} onClick={() => void cancel(job.id)}>

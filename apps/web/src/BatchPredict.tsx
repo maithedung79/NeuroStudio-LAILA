@@ -1,5 +1,6 @@
 import {useContext,useEffect,useRef,useState} from 'react';
 import {AccountMode} from './auth/AccountMode';
+import {computeQuotaMessage} from './computeFormat';
 import {getLanguage} from './i18n';
 import {csvCell,maxBytes,maxRows,predictionHeaders,readCsv} from './csv';
 import type {StudioApi} from './auth/bootstrap/session';
@@ -115,6 +116,8 @@ export function BatchPredict({api,run,offline}:{api:StudioApi;run:any;offline:bo
         active.current=null;
         const msg=e?.code==='JOB_LIMIT_REACHED'
           ?tr('Hàng đợi tài khoản đã đầy (tối đa 3 tác vụ). Bạn vẫn có thể tải phần kết quả đã xử lý hoặc thử lại sau khi tác vụ kết thúc.','Your account queue is full (up to 3 active jobs). You can download partial results or retry once a job finishes.')
+          :e?.code==='CPU_QUOTA_EXCEEDED'
+          ?computeQuotaMessage(getLanguage()==='en',e?.payload?.reset_at)
           :e?.code==='WORKER_UNAVAILABLE'
           ?tr('Dịch vụ CPU đang tạm dừng. Bạn vẫn có thể tải phần kết quả đã xử lý hoặc thử lại sau.','CPU service is offline. You can download partial results or retry later.')
           :e?.code==='STORAGE_LIMIT'

@@ -99,11 +99,13 @@ export async function emailRequest(
 export class WorkspaceError extends Error {
   readonly code: string;
   readonly status: number;
+  readonly payload?: Record<string, any>;
 
-  constructor(code: string, status: number, message: string) {
+  constructor(code: string, status: number, message: string, payload?: Record<string, any>) {
     super(message);
     this.code = code;
     this.status = status;
+    this.payload = payload;
   }
 }
 
@@ -139,7 +141,7 @@ export function workspaceApi(
       // Do not replay a write after a restart, an expired session or an account switch.
       if (!signal.aborted && (response.status === 401 || data?.code === 'CSRF_REJECTED')) invalidate();
       const detail = typeof data?.detail === 'string' ? data.detail : data?.detail?.[0]?.msg;
-      throw new WorkspaceError(data?.code ?? 'HTTP_ERROR', response.status, detail || 'HTTP ' + response.status);
+      throw new WorkspaceError(data?.code ?? 'HTTP_ERROR', response.status, detail || 'HTTP ' + response.status, data ?? undefined);
     }
     return data;
   };

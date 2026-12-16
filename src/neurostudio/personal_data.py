@@ -98,6 +98,7 @@ def storage_status(workspace):
         report = quota.usage(db, workspace)
         report.update(
             busy=bool(workspace._active_count(db)),
+            compute=quota.compute_usage(db, workspace),
             actions={
                 target: {
                     "count": len(ids),
@@ -186,7 +187,14 @@ def erase_personal_data(db, workspace):
         "UNION SELECT id FROM archived_projects WHERE owner_id=?)",
         (owner, owner),
     )
-    for table in ("jobs", "datasets", "projects", "archived_projects", "progress"):
+    for table in (
+        "job_compute",
+        "jobs",
+        "datasets",
+        "projects",
+        "archived_projects",
+        "progress",
+    ):
         db.execute(f"DELETE FROM {table} WHERE owner_id=?", (owner,))
 
 

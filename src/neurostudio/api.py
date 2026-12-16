@@ -2,6 +2,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -128,6 +129,7 @@ def create_app(
     workspace.include_router(experiments.router)
     if accounts:
         quota.Limits.configured()
+        quota.ComputeLimits.configured()
         workspace.include_router(account_data.router)
         workspace.include_router(personal_data.router)
     maintenance = APIRouter(dependencies=[Depends(local_only)])
@@ -204,6 +206,20 @@ def create_app(
             'code': 'JOB_LIMIT_REACHED',
             'detail': 'Tài khoản đã hết chỗ chạy tác vụ. Hãy chờ hoặc hủy một tác vụ trong Task Manager rồi thử lại.',
         }, status_code=429)
+    @app.exception_handler(quota.CpuQuotaExceeded)
+    async def compute_quota_exceeded(request, error):
+        retry_after = max(1, math.ceil((error.reset_at or time.time()) - time.time()))
+        return JSONResponse(
+            {
+                'code': 'CPU_QUOTA_EXCEEDED',
+                'detail': str(error),
+                'used_seconds': error.used_seconds,
+                'limit_seconds': error.limit_seconds,
+                'reset_at': error.reset_at,
+            },
+            status_code=429,
+            headers={'Retry-After': str(retry_after)},
+        )
     @app.exception_handler(Conflict)
     async def conflict(request,e):return JSONResponse({'detail':str(e),'code':'REVISION_CONFLICT'},status_code=409)
     @app.exception_handler(KeyError)
@@ -242,7 +258,10 @@ def create_app(
                 engine_profile="tabular", engine_ready=supervisor.worker_available(),
                 engine_torch=False, engine_nlp=False, data_directory=None, engine_python=None,
                 worker_mode="docker-cpu", worker_service=bool(supervisor.worker_socket),
-                queue=store.queue_usage(), active_job=active,
+                queue=store.queue_usage(),
+                queue_position=supervisor.queue_position(store.owner_id),
+                compute=store.compute_usage(),
+                active_job=active,
                 disk_free_gb=round(shutil.disk_usage(store.root).free/1024**3, 2), setup={"state": "IDLE"},
             )
         import importlib.util
@@ -270,7 +289,9 @@ def create_app(
         engine_peft = installed('peft')
         profile = read_json(store.root/'engine.json',{}).get('profile')
         return dict(version=__version__,progress=progress,torch_version=torch_version,engine_profile=profile,engine_ready=engine_ready,engine_torch=engine_torch,engine_nlp=engine_nlp,engine_peft=engine_peft,data_directory=None if accounts else str(store.root),engine_python=None if accounts else supervisor.engine_python,
-                    worker_mode="process",worker_service=False,queue=store.queue_usage(),active_job=active,disk_free_gb=round(shutil.disk_usage(store.root).free/1024**3,2),setup={'state':'IDLE'} if accounts else read_json(store.root/'setup.json',{'state':'IDLE'}))
+                    worker_mode="process",worker_service=False,queue=store.queue_usage(),
+                    queue_position=supervisor.queue_position(store.owner_id),compute=store.compute_usage(),
+                    active_job=active,disk_free_gb=round(shutil.disk_usage(store.root).free/1024**3,2),setup={'state':'IDLE'} if accounts else read_json(store.root/'setup.json',{'state':'IDLE'}))
     @maintenance.post('/api/v1/system/offline-bundle')
     def offline_bundle(store: CurrentWorkspace, body:dict):
         profile=body.get('profile','tabular')

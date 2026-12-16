@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { HardDrive, RefreshCw, Trash2 } from 'lucide-react';
+import { formatComputeDuration, formatResetTime, type ComputeUsage } from '../computeFormat';
 import { getLanguage } from '../i18n';
 import { WorkspaceError, type StudioApi } from './bootstrap/session';
 
@@ -13,6 +14,7 @@ type Report = {
   reserved_files: number;
   categories: Record<string, number>;
   busy: boolean;
+  compute?: ComputeUsage | null;
   pending: number;
   actions: Record<Target, {count: number; confirmation: string}>;
 };
@@ -115,6 +117,30 @@ export function StoragePanel({ api, reload, disabled }: {
             <dt>{name}</dt><dd>{size(report.categories[key])}</dd>
           </div>)}
         </dl>
+        {report.compute && (
+          <div className="compute-quota-block">
+            <div className="storage-header">
+              <span>{en ? 'CPU compute time' : 'Thời gian CPU chu kỳ'}</span>
+              <strong>
+                {formatComputeDuration(report.compute.used_seconds, en)} / {formatComputeDuration(report.compute.limit_seconds, en)}
+              </strong>
+            </div>
+            <progress
+              aria-label={en ? 'Used CPU compute time' : 'Thời gian CPU đã dùng'}
+              value={Math.min(report.compute.limit_seconds, report.compute.used_seconds)}
+              max={report.compute.limit_seconds}
+            />
+            <small>
+              {report.compute.remaining_seconds > 0
+                ? (en
+                    ? `Remaining ${formatComputeDuration(report.compute.remaining_seconds, en)} in rolling ${Math.round(report.compute.window_seconds / 3600)}h window.`
+                    : `Còn ${formatComputeDuration(report.compute.remaining_seconds, en)} trong cửa sổ ${Math.round(report.compute.window_seconds / 3600)} giờ.`)
+                : (en
+                    ? `CPU quota exceeded${report.compute.reset_at ? '. Resets at ' + formatResetTime(report.compute.reset_at, en) : ''}.`
+                    : `Đã hết hạn mức CPU${report.compute.reset_at ? '. Hồi lúc ' + formatResetTime(report.compute.reset_at, en) : ''}.`)}
+            </small>
+          </div>
+        )}
         {report.busy && <p role="status">
           {en ? 'Wait for active jobs or cancel them to free reserved space.' : 'Chờ hoặc hủy tác vụ để giải phóng phần dung lượng đã giữ chỗ.'}
           {' '}{size(report.reserved_bytes)} · {report.reserved_files} {en ? 'files' : 'tệp'}
