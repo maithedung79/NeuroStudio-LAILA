@@ -1,5 +1,13 @@
 # Kết quả kiểm thử web · 15/12/2026
 
+## Diễn tập tải đa tài khoản & sự cố Web 2 (`#99`, 16/12/2026)
+
+Chạy trên Windows (`win32`, Python `3.12.10`, SQLite + tiến trình worker loopback, dữ liệu tổng hợp giả, kho tạm, hộp thư bộ nhớ — không đại diện phần cứng Linux/Docker sản phẩm):
+
+- **Tải đồng thời 4 tài khoản** (`uv run --no-sync python tests/ops/load_rehearsal.py --accounts 4 --iterations 3`): hoàn tất trong **`24.42s`** với `http_5xx = 0`, `12/12` lượt lưu dự án đạt (`p50 = 35.98 ms`, `p95 = 112.58 ms`, `max = 112.58 ms`), `4/4` lượt nhập CSV + huấn luyện tabular luân phiên (`queue_wait p50 = 7.73 s`, `p95 = 12.255 s`, `28` sự kiện SSE) và `4/4` ZIP tài khoản hợp lệ.
+- **Mất broker giữa chừng:** `/health/live` giữ `200`, `/health/ready` chuyển `503`, đọc/lưu dự án giữ `200`, toàn bộ tác vụ tính toán mới nhận `503 WORKER_UNAVAILABLE`, `host_ml_fallback_calls = 0`, hàng đợi giữ tác vụ chờ và phục hồi về `200` khi broker trở lại.
+- **Đầy đĩa & quay lui:** giả lập `ENOSPC` trong `backup_workspace`/`restore_workspace` không để lại tệp dở và giữ nguyên nguồn/SHA-256 ZIP; quay lui bản snapshot trước nâng cấp sang thư mục mới bảo toàn 2 phiên bản dự án, tiến độ học và vô hiệu hóa cookie phiên cũ.
+
 ## Kiểm thử đầy đủ Local 1–8 (`#49`–`#68`, `#76`–`#90`) trên `fix/local-issues`
 
 Kiểm chứng toàn diện trên nhánh `fix/local-issues` (từ `f00f2d4` + `5d496ea` khôi phục `feature_dtypes` cho export sklearn cũ `#82` + `04800e2` mở rộng kiểm tra A11y/320px cho các bảng Local 6–8 `#66` + `af59907` ngắt request/timer/SSE khi `pagehide` cho WebKit `#66`; chi tiết theo từng issue xem [ma trận nghiệm thu cục bộ](LOCAL_ACCEPTANCE.md)).

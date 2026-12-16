@@ -110,6 +110,16 @@ Kịch bản dùng kho giả trên ổ 16 MiB và tệp ngẫu nhiên 2 MiB. C�
 
 Nếu sao lưu báo lỗi đọc thư mục, kiểm tra quyền của tài khoản chạy lệnh với từng thư mục cha. Sửa quyền hoặc khôi phục khả năng đọc trước khi thử lại. Với ZIP tạo trước `905cf46`, so sánh danh sách dữ liệu với nguồn cùng thời điểm vì bản cũ có thể bỏ qua thư mục không đọc được mà vẫn báo thành công.
 
+## Diễn tập tải đa tài khoản và sự cố tự động
+
+Bổ sung cho bài `bwrap` ở trên, bộ [tests/ops/load_rehearsal.py](../tests/ops/load_rehearsal.py) và [tests/test_web2_rehearsal.py](../tests/test_web2_rehearsal.py) chạy lặp lại được trên kho tạm với dữ liệu giả, hộp thư bộ nhớ và loopback (không mở cổng công cộng, không gửi thư thật, không cấp quyền Docker cho web):
+
+| Bài diễn tập | Lệnh chạy lại | Điều kiện xác nhận |
+|---|---|---|
+| Tải đa tài khoản đồng thời (tạo/lưu dự án, nhập CSV, train, SSE, xuất ZIP) | `uv run --no-sync python tests/ops/load_rehearsal.py --accounts 4 --iterations 3` | Xuất độ trễ lưu `p50`/`p95`, thời gian chờ hàng đợi `p50`/`p95`, `http_5xx == 0` |
+| Mất `neurostudio-broker` giữa chừng & phục hồi | `uv run --no-sync python tests/ops/load_rehearsal.py --skip-load --skip-disk-rollback` | Đọc/lưu dự án giữ `200`, tác vụ mới trả `503 WORKER_UNAVAILABLE`, `0` lần fallback `subprocess.Popen` trên web, tự phục hồi về `200` |
+| Giả lập đầy đĩa `ENOSPC` & nâng cấp/quay lui kho tạm | `uv run --no-sync pytest -q tests/test_web2_rehearsal.py tests/test_production.py tests/test_maintenance.py` | Đích lỗi sạch, giữ nguyên nguồn và SHA-256 ZIP, quay lui phiên bản dự án/tiến độ học và vô hiệu hóa cookie cũ |
+
 ## Trước khi mở dịch vụ
 
 - Xác nhận người phụ trách, máy đích, tên miền, chứng chỉ, cơ chế gia hạn và máy chủ thư thật. Thử gửi đến hộp thư kiểm soát được, kiểm tra cả khả năng nhận thư, giới hạn, SPF, DKIM và DMARC. Chỉ nhận HTTPS sau khi xác nhận origin và cookie.
