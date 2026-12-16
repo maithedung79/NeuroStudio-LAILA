@@ -80,6 +80,7 @@ def main():
             trigger.click()
             expect(dialog).to_be_visible()
             expect(dialog).to_contain_text("Privacy & data policy")
+            expect(dialog).to_contain_text("free enough space before saving a new project version")
             fits(page)
             dialog.get_by_role("button", name="Close", exact=True).click()
             expect(dialog).to_be_hidden()
@@ -96,6 +97,7 @@ def main():
             nav(page, "Quyền riêng tư")
             expect(page.get_by_role("heading", name="Quyền riêng tư & Chính sách dữ liệu")).to_be_visible()
             expect(page.locator(".privacy-policy")).to_contain_text("close-account")
+            expect(page.locator(".privacy-policy")).to_contain_text("cần giải phóng đủ chỗ trước khi lưu phiên bản mới")
             fits(page)
 
             page.get_by_role("button", name="Mở Tài khoản của tôi").click()

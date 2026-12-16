@@ -30,7 +30,7 @@ export function PrivacyPolicy({
         ],
         [
           '2. Storage, queue, and CPU compute quotas',
-          'Default per-account limits are 5 GiB and 20,000 managed files across projects, datasets, runs, exports, and samples, plus up to 3 active/queued jobs scheduled round-robin fairly across accounts, and a configurable rolling CPU time quota. Exceeding compute or storage quotas blocks new heavy runs until cleanup or window reset while keeping project viewing, saving, cleanup, and existing downloads available.',
+          'Default per-account limits are 5 GiB and 20,000 managed files across projects, datasets, runs, exports, and samples, plus up to 3 active/queued jobs scheduled round-robin fairly across accounts, and a configurable rolling CPU time quota. When the CPU time quota is reached, new compute jobs pause until the window resets, while you can still view, edit, and save projects if storage space remains. When storage or file limits are reached, you can still view projects, download existing artifacts, and clean up data, but you must free enough space before saving a new project version or uploading files.',
         ],
         [
           '3. Deletion & permanent closure',
@@ -52,7 +52,7 @@ export function PrivacyPolicy({
         ],
         [
           '2. Hạn mức dung lượng, hàng đợi và thời gian CPU',
-          'Mặc định mỗi tài khoản có 5 GiB và 20.000 tệp, tối đa 3 tác vụ chờ/chạy điều phối luân phiên công bằng giữa các tài khoản và hạn mức thời gian CPU tích lũy theo cửa sổ trượt do quản trị viên cấu hình. Khi chạm hạn mức, bạn vẫn có thể xem, lưu dự án, dọn dữ liệu và tải các kết quả cũ.',
+          'Mặc định mỗi tài khoản có 5 GiB và 20.000 tệp, tối đa 3 tác vụ chờ/chạy điều phối luân phiên công bằng giữa các tài khoản và hạn mức thời gian CPU tích lũy theo cửa sổ trượt do quản trị viên cấu hình. Khi hết thời gian CPU, các tác vụ tính toán mới tạm dừng chờ hồi hạn mức nhưng bạn vẫn có thể xem, chỉnh sửa và lưu dự án nếu còn dung lượng lưu trữ. Khi hết dung lượng hoặc số tệp cho phép, bạn vẫn có thể xem dự án, tải kết quả cũ và dọn dữ liệu, nhưng cần giải phóng đủ chỗ trước khi lưu phiên bản mới.',
         ],
         [
           '3. Quy trình xóa dữ liệu & đóng tài khoản vĩnh viễn',
