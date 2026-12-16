@@ -536,7 +536,10 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
                 prep.fit(frame.iloc[splits["train"]],y[splits["train"]])
             tmp_prep=out/"preprocessor.pending";joblib.dump(prep,tmp_prep);os.replace(tmp_prep,out/"preprocessor.joblib")
             if labels and len(np.unique(y[splits['train']])) < len(labels):
-                emit("log", dict(message="Tập huấn luyện thiếu lớp. Xác suất của lớp thiếu sẽ bằng 0. Hãy kiểm tra cách chia tập hoặc bật chia phân tầng."))
+                emit("log", dict(message=(
+                    "Tập huấn luyện thiếu lớp. Mô hình PyTorch vẫn có thể dự đoán lớp chưa có mẫu huấn luyện. "
+                    "Hãy kiểm tra cách chia tập hoặc bật chia phân tầng."
+                )))
             x_train=transform_to_tensor_array(prep,frame.iloc[splits["train"]],in_shape,mode)
             x_val=transform_to_tensor_array(prep,frame.iloc[splits["validation"]],in_shape,mode)
             extra_manifest["transformed_features"]=int(math.prod(x_train.shape[1:]))

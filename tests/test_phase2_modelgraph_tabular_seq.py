@@ -22,6 +22,7 @@ from neurostudio.core.templates import chain, template
 from neurostudio.core.validation import validate
 from neurostudio.docker_worker import validate_task
 from neurostudio.engine import portable, preview
+from neurostudio.util import file_hash
 
 
 def _run_standalone(cwd: Path, script: str, *args: str) -> str:
@@ -252,6 +253,34 @@ def test_102_check_sparse_shape_before_dense_allocation(tmp_path: Path, monkeypa
     np.testing.assert_allclose(tensor.reshape(64, -1), matrix.toarray(), rtol=1e-6)
 
 
+def test_102_torch_warns_unseen_class_can_still_receive_probability(tmp_path: Path) -> None:
+    pytest.importorskip("torch")
+    path = tmp_path / "unseen.csv"
+    path.write_text(
+        "a,b,c,d,target\n"
+        + "".join(f"{i},{i+1},{i%3},{i%5},{i%2 if i < 30 else i%3}\n" for i in range(45)),
+        encoding="utf-8",
+    )
+    desc = {
+        "id": "unseen", "kind": "csv", "path": str(path), "hash": file_hash(path),
+        "splits": {"train": list(range(30)), "validation": list(range(30, 39)), "test": list(range(39, 45))},
+    }
+    project = template("iris_mlp")
+    project.data.dataset_id = desc["id"]
+    project.training.epochs = 1
+    run = tmp_path / "run"
+    spec = compile_project(project, run / "compiled-project")
+    messages = []
+    portable.train(
+        spec, desc, run,
+        emit=lambda kind, data: messages.append(data["message"]) if kind == "log" else None,
+    )
+    scores = portable.inference(run, {"a": 1, "b": 2, "c": 3, "d": 4})[0]["scores"]
+    assert scores[2] > 0 and sum(scores) == pytest.approx(1.0)
+    warning = next(msg for msg in messages if "thiếu lớp" in msg)
+    assert "vẫn có thể dự đoán" in warning and "bằng 0" not in warning
+
+
 def test_102_torch_cpu_tabular_seq_train_eval_export_parity_and_no_leakage(tmp_path: Path) -> None:
     torch = pytest.importorskip("torch")
     assert torch is not None
@@ -384,11 +413,9 @@ def test_102_torch_cpu_tabular_seq_train_eval_export_parity_and_no_leakage(tmp_p
         "kind": "csv",
         "name": "Mixed",
         "path": str(csv_clean),
-        "hash": portable.file_hash(csv_clean) if hasattr(portable, "file_hash") else __import__("neurostudio.util").util.file_hash(csv_clean),
+        "hash": file_hash(csv_clean),
         "splits": explicit,
     }
-    from neurostudio.util import file_hash
-    desc_clean["hash"] = file_hash(csv_clean)
     desc_dirty = {**desc_clean, "id": "mixed_dirty", "path": str(csv_dirty), "hash": file_hash(csv_dirty)}
 
     # 3 numeric + 3 one-hot categories = 6 features -> shape [B, 3, 2]
