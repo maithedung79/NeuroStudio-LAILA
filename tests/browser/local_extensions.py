@@ -324,6 +324,43 @@ def strict_batch_csv(page, python, root):
     )
 
 
+def numeric_batch_csv(page, python, root):
+    import csv
+
+    with studio(python, root, free_port(), local=True) as url:
+        api = LocalApi(page, url)
+        config = api.get("templates").json()["iris_rf"]
+        run = api.train(api.write("projects", data=config))
+        features = run["manifest"]["features"]
+        sample = dict(zip(features, [5.1, 3.5, 1.4, 0.2], strict=True))
+        expected = api.job("runs/" + run["id"] + "/inference", data={"sample": sample})["result"][0]
+        page.goto(url)
+        page.locator(".open-project").click()
+        nav(page, "Đánh giá")
+        panel = page.locator(".batch-predict")
+        panel.locator("summary").click()
+        data = ["5.1,3.5,1.4,0.2"] * 129
+        data[1] = "1e50,3.5,1.4,0.2"
+        content = ",".join(features) + "\n" + "\n".join(data)
+        panel.locator("input[type=file]").set_input_files(
+            {"name": "range.csv", "mimeType": "text/csv", "buffer": content.encode()}
+        )
+        panel.get_by_role("button", name="Dự đoán theo lô").click()
+        expect(panel).to_contain_text("Hoàn tất · 129/129", timeout=45000)
+        with page.expect_download() as download:
+            panel.get_by_role("button", name="Tải kết quả CSV").click()
+        with download.value.path().open(encoding="utf-8-sig", newline="") as file:
+            rows = list(csv.DictReader(file))
+        assert [int(r["line"]) for r in rows] == list(range(2, 131))
+        assert rows[1]["status"] == "error" and "giới hạn số" in rows[1]["error"]
+        for row in rows[:1] + rows[2:]:
+            assert row["status"] == "ok" and row["label"] == expected["label"]
+            for label, score in zip(run["manifest"]["labels"], expected["scores"], strict=True):
+                assert abs(float(row["probability_" + label]) - score) < 1e-5
+        page.goto("about:blank")
+    print("PASS #87 float32 overflow on CSV line 3 preserves 128 predictions across two batches")
+
+
 def notebook(page, python, root):
     from local_csv import train_pair, compare
 
@@ -658,6 +695,7 @@ def main():
         dataset_library(page, python, Path(folder) / "Kho dữ liệu")
         run_selection(page, python, Path(folder) / "run selection")
         strict_batch_csv(page, python, Path(folder) / "strict")
+        numeric_batch_csv(page, python, Path(folder) / "range")
         notebook(page, python, Path(folder) / "notebook")
         offline_reports(page, python, Path(folder) / "reports")
         file_restore(page, python, Path(folder) / "A")

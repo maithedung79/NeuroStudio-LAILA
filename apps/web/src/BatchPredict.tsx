@@ -100,6 +100,8 @@ export function BatchPredict({api,run,offline}:{api:StudioApi;run:any;offline:bo
             const prediction=status.result[index++];
             if(prediction.error==='INFERENCE_UNKNOWN_CATEGORY'){
               item.error=tr('Giá trị chưa có trong dữ liệu huấn luyện','Unknown category')+' · '+prediction.column;
+            }else if(prediction.error==='INFERENCE_NUMERIC_RANGE'){
+              item.error=tr('Giá trị vượt giới hạn số của mô hình','Value outside the model’s numeric range');
             }else Object.assign(item,prediction);
           }
         }

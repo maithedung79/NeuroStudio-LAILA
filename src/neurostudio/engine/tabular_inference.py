@@ -160,8 +160,31 @@ def predict(model, frame, labels, regression):
     ]
 
 
+def _predict_chunk(model, frame, labels, regression):
+    """Keep the vectorized path unless the estimator rejects a numeric range."""
+    try:
+        predictions = predict(model, frame, labels, regression)
+    except ValueError as exc:
+        # A finite CSV number can overflow after scaling or a tree's float32
+        # conversion. Only split sklearn's input range error, never arbitrary
+        # model failures. The API bounds the initial chunk at 128 rows.
+        if "contains infinity or a value too large for dtype" not in str(exc):
+            raise
+        if len(frame) == 1:
+            return [{"error": "INFERENCE_NUMERIC_RANGE"}]
+        middle = len(frame) // 2
+        return _predict_chunk(model, frame.iloc[:middle], labels, regression) + _predict_chunk(
+            model, frame.iloc[middle:], labels, regression
+        )
+    for index, result in enumerate(predictions):
+        values = [result["value"]] if regression else result["scores"]
+        if not all(math.isfinite(value) for value in values):
+            predictions[index] = {"error": "INFERENCE_NUMERIC_RANGE"}
+    return predictions
+
+
 def predict_batch(model, rows, expected, dtypes, labels, regression):
-    """Validate rows separately and predict all accepted rows in one call."""
+    """Validate each row and preserve its position in the original CSV chunk."""
     import pandas as pd
 
     known = {name: set(values) for name, values in fitted_categories(model, strict_only=True)}
@@ -184,7 +207,7 @@ def predict_batch(model, rows, expected, dtypes, labels, regression):
     if not valid:
         return results
     # A model or infrastructure error must still fail the job.
-    predictions = predict(
+    predictions = _predict_chunk(
         model, pd.DataFrame(valid, columns=expected), labels, regression
     )
     positions = (i for i, result in enumerate(results) if result is None)

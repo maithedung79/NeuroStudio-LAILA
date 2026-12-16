@@ -567,6 +567,32 @@ def test_87_bad_category_keeps_other_predictions_in_order(strict_run):
         inference(strict_run, rows, row_errors=True)
 
 
+def test_87_float32_overflow_is_local_to_its_row(tmp_path, monkeypatch):
+    from sklearn.pipeline import Pipeline
+
+    project = template("iris_rf")
+    run = tmp_path / "forest"
+    desc = dict(id="iris", kind="iris", hash="sklearn-iris-v1")
+    train(compile_project(project, run / "compiled-project"), desc, run)
+    features = json.loads((run / "manifest.json").read_bytes())["features"]
+    first = dict(zip(features, [5.1, 3.5, 1.4, 0.2], strict=True))
+    last = dict(zip(features, [6.3, 3.3, 6.0, 2.5], strict=True))
+    bad = {**first, features[0]: 1e50}
+    with np.errstate(over="ignore"):
+        result = inference(run, [bad, first, bad, last], row_errors=True)
+        with pytest.raises(ValueError, match="float32"):
+            inference(run, [first, bad])
+    assert result[0] == result[2] == {"error": "INFERENCE_NUMERIC_RANGE"}
+    assert [result[1], result[3]] == inference(run, [first, last])
+
+    def broken_pipeline(*args, **kwargs):
+        raise ValueError("broken pipeline")
+
+    monkeypatch.setattr(Pipeline, "predict_proba", broken_pipeline)
+    with pytest.raises(ValueError, match="broken pipeline"):
+        inference(run, [bad, first], row_errors=True)
+
+
 def test_87_csv_mode_is_opt_in_and_bounded(tmp_path):
     app = create_app(tmp_path / "local", start_worker=False)
     store = app.state.store
