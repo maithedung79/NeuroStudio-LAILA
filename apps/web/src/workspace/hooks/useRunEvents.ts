@@ -31,67 +31,69 @@ export function useRunEvents({
   useEffect(() => {
     if (!runId) return;
     setEvents([]);
-    let after = 0;
-    let disposed = false;
-    let unloading = false;
+    let generation = 0;
     let resumeTimer: number | undefined;
     let source: EventSource | undefined;
 
-    const pauseForUnload = () => {
-      unloading = true;
-      source?.close();
-      source = undefined;
-      window.clearTimeout(resumeTimer);
-      resumeTimer = window.setTimeout(() => {
-        unloading = false;
-      }, 3000);
-    };
     const stop = () => {
-      disposed = true;
-      unloading = true;
+      generation++;
       window.clearTimeout(resumeTimer);
       source?.close();
       source = undefined;
     };
-    const eventError = (error: unknown) => {
-      if (!disposed && !unloading && selectedRunRef.current === runId) onError(error);
+    const pauseForUnload = () => {
+      stop();
+      // If navigation is declined, replay everything missed while the stream
+      // was closed. A real pagehide or a change of selection cancels the retry.
+      resumeTimer = window.setTimeout(load, 3000);
     };
 
     window.addEventListener('beforeunload', pauseForUnload);
     window.addEventListener('pagehide', stop);
 
     async function load() {
-      const old = await api<RunEvent[]>('/runs/' + runId + '/events');
-      if (disposed || unloading) return;
+      const request = generation;
+      const current = () => generation === request && selectedRunRef.current === runId;
+      const eventError = (error: unknown) => {
+        if (current()) onError(error);
+      };
+      if (!current()) return;
+      const old = await api<RunEvent[]>('/runs/' + runId + '/events').catch(eventError);
+      if (!old || !current()) return;
       setEvents(old);
-      after = old.at(-1)?.seq || 0;
+      const last = old.at(-1);
       if (runState && terminal.includes(runState)) return;
+      if (last?.type === 'status' && last.data.state && terminal.includes(last.data.state)) return;
 
-      source = new EventSource('/api/v1/runs/' + runId + '/events?stream=true&after_seq=' + after);
-      source.onmessage = (event) => {
+      const stream = new EventSource('/api/v1/runs/' + runId + '/events?stream=true&after_seq=' + (last?.seq ?? 0));
+      source = stream;
+      stream.onmessage = (event) => {
+        if (!current() || source !== stream) return;
         const parsed = JSON.parse(event.data) as RunEvent;
         setEvents((prev) => (prev.some((v) => v.seq === parsed.seq) ? prev : [...prev, parsed]));
         if (parsed.type === 'status' && parsed.data.state && terminal.includes(parsed.data.state)) {
-          source?.close();
+          stream.close();
+          source = undefined;
           api<RunDetail>('/runs/' + runId)
             .then((detail) => {
-              if (!disposed && !unloading && selectedRunRef.current === detail.id) setRun(detail);
+              if (current() && detail.id === runId) setRun(detail);
             })
             .catch(eventError);
         }
       };
-      source.onerror = () => {
-        source?.close();
-        if (disposed || unloading) return;
+      stream.onerror = () => {
+        if (!current() || source !== stream) return;
+        stream.close();
+        source = undefined;
         api<RunEvent[]>('/runs/' + runId + '/events')
           .then((list) => {
-            if (!disposed && !unloading) setEvents(list);
+            if (current()) setEvents(list);
           })
           .catch(eventError);
       };
     }
 
-    load().catch(eventError);
+    void load();
     return () => {
       window.removeEventListener('beforeunload', pauseForUnload);
       window.removeEventListener('pagehide', stop);

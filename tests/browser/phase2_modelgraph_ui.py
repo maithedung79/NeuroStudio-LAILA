@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
@@ -51,8 +52,30 @@ def run_phase2_modelgraph_ui(page, url: str, tmp: Path) -> None:
     nav(page, "Huấn luyện")
     train_btn = page.get_by_role("button", name="Bắt đầu huấn luyện")
     expect(train_btn).to_be_enabled(timeout=15000)
-    train_btn.click()
+    with page.expect_request("**/events?stream=true&after_seq=*") as stream:
+        train_btn.click()
+    events_url = stream.value.url.split("?")[0]
+    # Leave the draft unsaved so Chromium asks before navigating away.
+    nav(page, "Dữ liệu")
+    page.get_by_label("train %", exact=True).fill("65")
+    expect(page.locator(".diagnostics")).to_contain_text("95%")
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    with page.expect_event("dialog") as prompt:
+        page.evaluate("location.reload()")
+    assert prompt.value.type == "beforeunload"
+    page.get_by_label("validation %", exact=True).fill("20")
+    expect(page.locator(".saved")).to_have_text("Đã lưu", timeout=15000)
+    nav(page, "Huấn luyện")
     expect(page.locator(".run-status .pill")).to_have_text("Hoàn tất", timeout=120000)
+    log = page.locator(".training-main details pre").first
+    expect(log).to_contain_text("COMPLETED", timeout=15000)
+    recorded = page.evaluate("async url => (await fetch(url)).json()", events_url)
+    displayed = [json.loads(line) for line in log.text_content().splitlines()]
+    assert [event["seq"] for event in displayed] == [event["seq"] for event in recorded]
+    points = [event["data"]["epoch"] for event in recorded if event["type"] == "metric"]
+    assert points and points == [event["data"]["epoch"] for event in displayed if event["type"] == "metric"]
+    expect(page.locator(".training-main .chart-caption")).to_have_count(0)
+    print(f"PASS #103 kept all {len(recorded)} events including {len(points)} metrics after cancelled unload")
 
     # 4. Evaluation Lab + TabularPredict single sample prediction
     nav(page, "Đánh giá")
