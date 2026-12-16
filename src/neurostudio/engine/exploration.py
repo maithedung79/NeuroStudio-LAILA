@@ -85,7 +85,10 @@ def run_exploration(config,descriptor,out,control=lambda:None):
         except ImportError as e:raise ValueError('UMAP_REQUIRED: Thiếu gói umap-learn. Mở Máy & cài đặt → Cài công cụ khám phá · UMAP, hoặc chọn phép chiếu PCA / t-SNE sẵn có.') from e
         if len(matrix)<3:raise ValueError('UMAP_SAMPLES: UMAP cần ít nhất 3 mẫu.')
         if config['neighbors']>=len(matrix):raise ValueError(f"NEIGHBORS: Số láng giềng UMAP ({config['neighbors']}) phải nhỏ hơn số mẫu ({len(matrix)}). Giảm neighbors hoặc chọn PCA.")
-        reducer=UMAP(n_components=2,n_neighbors=config['neighbors'],random_state=config['seed'],n_jobs=1)
+        # Spectral initialization needs three eigenvectors for a 2D plot,
+        # and scipy's sparse solver requires fewer eigenvectors than rows.
+        init = 'random' if len(matrix) == 3 else 'spectral'
+        reducer=UMAP(n_components=2,n_neighbors=config['neighbors'],random_state=config['seed'],n_jobs=1,init=init)
         points=reducer.fit_transform(matrix);note='UMAP is stochastic; the seed and preprocessing are recorded.'
     selected=labels>=0;k=len(set(labels[selected]))
     cluster_counts={}

@@ -215,6 +215,30 @@ def test_exploration_umap_missing_invalid_or_real(tmp_path: Path, monkeypatch) -
             )
 
 
+def test_umap_three_samples_can_project_another_row(tmp_path: Path) -> None:
+    pytest.importorskip("umap")
+    import math
+
+    path = tmp_path / "tiny.csv"
+    path.write_text("x,y\n1,2\n2,4\n3,1\n", encoding="utf-8")
+    config = dict(
+        method="kmeans", clusters=2, projection="umap",
+        neighbors=2, sample_limit=10, seed=42,
+    )
+    descriptor = {"kind": "csv", "path": str(path)}
+    run = tmp_path / "tiny"
+    result = run_exploration(config, descriptor, run)
+    assert len(result["points"]) == 3
+    extra = transform_projection(run, [{"x": 1.5, "y": 2.5}])
+    assert len(extra) == 1
+    for point in result["points"] + extra:
+        assert math.isfinite(point["x"]) and math.isfinite(point["y"])
+
+    path.write_text("x,y\n1,2\n2,4\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="UMAP_SAMPLES"):
+        run_exploration(dict(config, method="dbscan", eps=1, min_samples=2), descriptor, run)
+
+
 def test_exploration_export_runs_standalone_outside_repo(tmp_path: Path) -> None:
     csv_path = _write_clustered_csv(tmp_path / "clusters.csv")
     run_dir = tmp_path / "run"
