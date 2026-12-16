@@ -197,3 +197,69 @@ def test_batch_predict_queue_limit_and_broker_wire_contract(tmp_path):
         assert denied.status_code == 429 and denied.json()["code"] == "JOB_LIMIT_REACHED"
         for job in queued:
             ws.cancel_queued(job["id"])
+
+
+def test_long_vietnamese_headers_128_rows_require_byte_chunking_and_preserve_order(tmp_path):
+    """Regression for #95 review: 128 long Vietnamese survey headers exceed 4 MiB as one 128-row JSON batch."""
+    import csv
+    from neurostudio.util import canonical
+
+    headers = [
+        f"Câu hỏi khảo sát chi tiết số {c + 1:03d}: Bạn đánh giá mức độ hài lòng về trải nghiệm xây dựng mô hình học máy và hướng dẫn xử lý dữ liệu cùng tài liệu thực hành trực quan trên thang điểm 1-10 như thế nào?"
+        for c in range(128)
+    ]
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow([*headers, "target"])
+    for r in range(64):
+        cls = "A" if r % 2 == 0 else "B"
+        vals = [round((r % 2) * 10 + (c % 3) + (r * 0.01 if c == 0 else 0.0), 2) for c in range(128)]
+        writer.writerow([*vals, cls])
+    train_csv = buf.getvalue().encode("utf-8")
+
+    app = create_app(tmp_path, accounts=True, engine_python=sys.executable)
+    with account(app, "survey_user") as a:
+        _, run = _train_csv_project(a, "Survey 128 Cols", "classification", train_csv)
+        inf_url = f"{API}/runs/{run['id']}/inference"
+
+        predict_rows = [
+            {headers[c]: round((r % 2) * 10 + (c % 3) + (r * 0.01 if c == 0 else 0.0), 2) for c in range(128)}
+            for r in range(128)
+        ]
+        # Confirm 128 rows in one JSON payload exceeds the 4 MiB API cap and gets 422 INFERENCE_BATCH_LIMIT.
+        raw_bytes = len(canonical(predict_rows).encode("utf-8"))
+        assert raw_bytes > 4 * 1024 * 1024, raw_bytes
+        rejected = a.post(inf_url, json={"sample": predict_rows, "row_errors": True})
+        assert rejected.status_code == 422
+        assert "INFERENCE_BATCH_LIMIT" in rejected.json().get("detail", "")
+
+        # Splitting into byte-bounded chunks (< 3 MiB each) completes cleanly and preserves exact 128-row order.
+        chunks: list[list[dict]] = []
+        current: list[dict] = []
+        current_bytes = 2
+        byte_cap = 3 * 1024 * 1024
+        for row in predict_rows:
+            row_bytes = len(canonical(row).encode("utf-8"))
+            added = row_bytes if not current else row_bytes + 1
+            if current and (len(current) >= 128 or current_bytes + added > byte_cap):
+                chunks.append(current)
+                current = [row]
+                current_bytes = 2 + row_bytes
+            else:
+                current.append(row)
+                current_bytes += added
+        if current:
+            chunks.append(current)
+        assert len(chunks) >= 2
+
+        all_results = []
+        for chunk in chunks:
+            res = wait_for_job(a, a.post(inf_url, json={"sample": chunk, "row_errors": True}))
+            assert res["state"] == "COMPLETED"
+            all_results.extend(res["result"])
+        assert len(all_results) == 128
+        # Alternating pattern (r % 2) should yield consistent alternating predictions across chunk boundaries.
+        labels = [item["label"] for item in all_results]
+        assert labels[0] != labels[1]
+        for idx, lbl in enumerate(labels):
+            assert lbl == (labels[0] if idx % 2 == 0 else labels[1])
