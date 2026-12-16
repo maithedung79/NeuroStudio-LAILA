@@ -45,6 +45,7 @@ Neuros_Studio_LAILA_Source_and_Preview.pdf
 /scripts/*
 !/scripts/bootstrap.py
 !/scripts/bootstrap-uv.ps1
+!/scripts/run_browser_suite.py
 /packaging/*
 !/packaging/core.lock
 !/packaging/uv.json

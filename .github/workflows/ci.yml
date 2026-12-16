@@ -4,7 +4,23 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: '0 3 * * 1'
   workflow_dispatch:
+    inputs:
+      run_torch_cpu:
+        description: 'Run PyTorch CPU + UMAP regression job'
+        type: boolean
+        default: true
+      run_cross_browser:
+        description: 'Run cross-browser Firefox + WebKit Playwright job'
+        type: boolean
+        default: true
+      run_docker_worker:
+        description: 'Run Linux Docker CPU worker integration job'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -56,13 +72,13 @@ jobs:
           git status --short -- src/neurostudio/static
           test -z "$(git status --porcelain -- src/neurostudio/static)"
 
-      - name: Sync Python engine and dev dependencies
+      - name: Sync Python engine and dev dependencies (tabular-only, no UMAP/torch)
         run: uv sync --extra engine --extra dev --locked
 
       - name: Lint Python with Ruff
-        run: uv run --no-sync ruff check src tests scripts
+        run: uv run --no-sync ruff check src tests scripts hatch_build.py
 
-      - name: Run Backend test suite
+      - name: Run Backend test suite (tabular-only)
         run: uv run --no-sync pytest -v
 
       - name: Verify CLI entrypoint
@@ -99,3 +115,254 @@ jobs:
 
       - name: Start the downloaded ZIP with a fresh cache, train Iris and restart offline
         run: uv run --no-sync python tests/ops/local_launch.py --bundle dist/laila-local.zip
+
+  browser-local-regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
+      WHEEL_PYTHON: '.venv-wheel/bin/python'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.7.8'
+          python-version: '3.12'
+
+      - name: Sync dev dependencies and build wheel
+        run: |
+          uv sync --extra engine --extra dev --locked
+          uv build --wheel
+
+      - name: Install wheel in isolated tabular engine venv
+        run: |
+          uv venv .venv-wheel --python 3.12
+          uv pip install --python "$WHEEL_PYTHON" --require-hashes \
+            -r src/neurostudio/core-runtime.lock -r src/neurostudio/engine-base.lock
+          uv pip install --python "$WHEEL_PYTHON" --no-deps dist/*.whl
+          uv pip check --python "$WHEEL_PYTHON"
+
+      - name: Install Chromium browser
+        run: uv run --no-project --python 3.12 --with playwright==1.62.0 python -m playwright install --only-shell chromium
+
+      - name: Run local browser regression suites (Local 4-8)
+        run: |
+          uv run --no-project --python 3.12 --with playwright==1.62.0 python -u scripts/run_browser_suite.py \
+            --python "$WHEEL_PYTHON" --browser chromium --suite local-regressions --report reports/local-chromium.json \
+            tests/browser/local_extensions.py \
+            tests/browser/local_4a_e2e.py \
+            tests/browser/local_tabular_e2e.py \
+            tests/browser/local_a11y_and_help.py \
+            tests/browser/local_task_studio_ui.py \
+            tests/browser/local_run_history_200.py
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: report-local-chromium
+          path: reports/local-chromium.json
+          if-no-files-found: warn
+
+  browser-account-regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
+      WHEEL_PYTHON: '.venv-wheel/bin/python'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.7.8'
+          python-version: '3.12'
+
+      - name: Sync dev dependencies and build wheel
+        run: |
+          uv sync --extra engine --extra dev --locked
+          uv build --wheel
+
+      - name: Install wheel in isolated tabular engine venv
+        run: |
+          uv venv .venv-wheel --python 3.12
+          uv pip install --python "$WHEEL_PYTHON" --require-hashes \
+            -r src/neurostudio/core-runtime.lock -r src/neurostudio/engine-base.lock
+          uv pip install --python "$WHEEL_PYTHON" --no-deps dist/*.whl
+          uv pip check --python "$WHEEL_PYTHON"
+
+      - name: Install Chromium browser
+        run: uv run --no-project --python 3.12 --with playwright==1.62.0 python -m playwright install --only-shell chromium
+
+      - name: Run account-mode browser regression suites (Web 1-3)
+        run: |
+          uv run --no-project --python 3.12 --with playwright==1.62.0 python -u scripts/run_browser_suite.py \
+            --python "$WHEEL_PYTHON" --browser chromium --suite account-regressions --report reports/account-chromium.json \
+            tests/browser/web_journey.py \
+            tests/browser/queue_journey.py \
+            tests/browser/web1_accounts.py \
+            tests/browser/web23_ops_privacy.py \
+            tests/browser/web2_compute_ui.py
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: report-account-chromium
+          path: reports/account-chromium.json
+          if-no-files-found: warn
+
+  torch-cpu-and-umap:
+    if: >-
+      github.event_name == 'push' ||
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && inputs.run_torch_cpu) ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci:torch-cpu'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: '1'
+      TORCH_PYTHON: '.venv-torch/bin/python'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.7.8'
+          python-version: '3.12'
+
+      - name: Build wheel
+        run: uv build --wheel
+
+      - name: Install locked PyTorch CPU, analysis UMAP, and dev test deps
+        run: |
+          uv venv .venv-torch --python 3.12
+          uv pip install --python "$TORCH_PYTHON" --require-hashes \
+            -r src/neurostudio/core-runtime.lock \
+            -r src/neurostudio/engine-base.lock \
+            -r src/neurostudio/torch-cpu.lock
+          uv pip install --python "$TORCH_PYTHON" --no-deps --require-hashes -r src/neurostudio/engine-analysis.lock
+          uv pip install --python "$TORCH_PYTHON" pytest==8.3.5 httpx==0.28.1
+          uv pip install --python "$TORCH_PYTHON" --no-deps dist/*.whl
+          uv pip check --python "$TORCH_PYTHON"
+          "$TORCH_PYTHON" -c "import torch, umap; print('torch=', torch.__version__, 'umap=', umap.__version__)"
+
+      - name: Run PyTorch + UMAP backend integration tests
+        run: |
+          "$TORCH_PYTHON" -m pytest -v \
+            tests/test_local4a_exploration_learning.py \
+            tests/test_local4b_tasks_and_torch.py \
+            tests/test_phase2_modelgraph_tabular_seq.py
+
+      - name: Install Chromium browser
+        run: uv run --no-project --python 3.12 --with playwright==1.62.0 python -m playwright install --only-shell chromium
+
+      - name: Run PyTorch CPU Playwright UI & training regressions
+        run: |
+          uv run --no-project --python 3.12 --with playwright==1.62.0 python -u scripts/run_browser_suite.py \
+            --python "$TORCH_PYTHON" --browser chromium --suite torch-cpu-ui --report reports/torch-cpu-chromium.json \
+            tests/browser/local_task_runs.py \
+            tests/browser/phase2_modelgraph_ui.py
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: report-torch-cpu
+          path: reports/torch-cpu-chromium.json
+          if-no-files-found: warn
+
+  cross-browser-firefox-webkit:
+    if: >-
+      github.event_name == 'push' ||
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && inputs.run_cross_browser) ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci:cross-browser'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    env:
+      PYTHONUTF8: '1'
+      WHEEL_PYTHON: '.venv-wheel/bin/python'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.7.8'
+          python-version: '3.12'
+
+      - name: Build and install wheel with locked tabular deps
+        run: |
+          uv build --wheel
+          uv venv .venv-wheel --python 3.12
+          uv pip install --python "$WHEEL_PYTHON" --require-hashes \
+            -r src/neurostudio/core-runtime.lock -r src/neurostudio/engine-base.lock
+          uv pip install --python "$WHEEL_PYTHON" --no-deps dist/*.whl
+
+      - name: Install Playwright browser engine and OS dependencies
+        run: uv run --no-project --python 3.12 --with playwright==1.62.0 python -m playwright install --with-deps "${{ matrix.browser }}"
+
+      - name: Run cross-browser regression checks
+        run: |
+          uv run --no-project --python 3.12 --with playwright==1.62.0 python -u scripts/run_browser_suite.py \
+            --python "$WHEEL_PYTHON" --browser "${{ matrix.browser }}" \
+            --suite "cross-browser-${{ matrix.browser }}" \
+            --report "reports/cross-${{ matrix.browser }}.json" \
+            --note "Desktop Linux Playwright engine verification only; does not replace real macOS Safari or mobile sign-off (#66)." \
+            tests/browser/local_journey.py \
+            tests/browser/web_journey.py \
+            tests/browser/local_task_studio_ui.py
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: report-cross-${{ matrix.browser }}
+          path: reports/cross-${{ matrix.browser }}.json
+          if-no-files-found: warn
+
+  docker-cpu-worker:
+    if: >-
+      github.event_name != 'workflow_dispatch' || inputs.run_docker_worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.7.8'
+          python-version: '3.12'
+
+      - name: Sync dev dependencies
+        run: uv sync --extra engine --extra dev --locked
+
+      - name: Build isolated CPU Docker worker image
+        run: |
+          python3.12 -m pip --version || (sudo apt-get update && sudo apt-get install -y python3-pip)
+          bash packaging/worker/build.sh
+
+      - name: Start Linux broker and run Docker worker integration suite
+        shell: bash
+        run: |
+          mkdir -p /tmp/laila-ci-broker reports
+          chmod 750 /tmp/laila-ci-broker
+          uv run --no-sync neurostudio-broker --socket /tmp/laila-ci-broker/worker.sock --image neurostudio-worker:cpu &
+          broker_pid=$!
+          trap 'kill "$broker_pid" 2>/dev/null || true; rm -rf /tmp/laila-ci-broker' EXIT
+          for _ in $(seq 1 30); do
+            [[ -S /tmp/laila-ci-broker/worker.sock ]] && break
+            sleep 0.5
+          done
+          test -S /tmp/laila-ci-broker/worker.sock
+          export NEUROSTUDIO_TEST_BROKER=/tmp/laila-ci-broker/worker.sock
+          export NEUROSTUDIO_TEST_WORKER_IMAGE=neurostudio-worker:cpu
+          uv run --no-sync pytest -v -rs --junitxml=reports/docker-worker-junit.xml \
+            tests/test_docker_worker.py \
+            tests/test_worker_broker.py \
+            tests/test_broker_recovery.py \
+            tests/test_web2_exploration_worker.py
+          uv run --no-sync python -c "import xml.etree.ElementTree as ET; s = ET.parse('reports/docker-worker-junit.xml').find('.//testsuite'); assert int(s.attrib['tests']) > 0 and int(s.attrib['skipped']) == 0, s.attrib"

@@ -103,6 +103,8 @@ def run_history_e2e(args: argparse.Namespace) -> None:
             try:
                 with studio(python, data_dir, free_port(), local=True) as url:
                     page.goto(url)
+                    # Wait for the workspace session bootstrap to finish before querying /api/v1/runs.
+                    expect(page.get_by_role("button", name="Huấn luyện").first).to_be_visible(timeout=20000)
                     # Confirm legacy /api/v1/runs (200 cap) dropped the older runs.
                     legacy_ids = page.evaluate(
                         "() => fetch('/api/v1/runs').then(r => r.json()).then(xs => xs.map(x => x.id))"
