@@ -6,8 +6,9 @@ import type {StudioApi} from './auth/bootstrap/session';
 type Item = Record<string, any>;
 const fold = (s:string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/đ/g,'d').trim();
 
-export function DatasetLibrary({api,datasets,projects,jobs,create,explore,disabled}:{
+export function DatasetLibrary({api,datasets,projects,jobs,create,explore,disabled,accountMode=false,tabularOnly=false,offline=false}:{
   api:StudioApi; datasets:Item[]; projects:Item[]; jobs:Item[]; disabled:boolean;
+  accountMode?:boolean; tabularOnly?:boolean; offline?:boolean;
   create:(data:Item,profile:Item,target:string,task:string)=>void;
   explore:(id:string,target:string)=>void;
 }) {
@@ -51,7 +52,8 @@ export function DatasetLibrary({api,datasets,projects,jobs,create,explore,disabl
   const invalid=!!profile&&(profile.target_missing>0||!profile.columns.some((c:Item)=>c.name===label)||
     (task==='classification'?(profile.classes<2||profile.classes>1000):!profile.summary?.[label]));
   return <details className="card dataset-library">
-    <summary><strong>{t('Dữ liệu trên máy','Local datasets')}</strong></summary>
+    <summary><strong>{accountMode?t('Thư viện dữ liệu của bạn','Your datasets'):t('Dữ liệu trên máy','Local datasets')}</strong></summary>
+    {offline&&<p role="status">{t('Dịch vụ CPU đang tạm dừng nên chưa thể kiểm tra hoặc tạo dự án từ dữ liệu mới.','CPU service is offline; dataset verification is paused.')}</p>}
     {jobs.some(j=>j.kind==='import'&&!terminal.includes(j.state))&&
       <p role="status">{t('Đang nhập tệp. Xem tiến độ trong Quản lý tác vụ.','Import in progress. Check Task manager.')}</p>}
     {!data?<><label>{t('Tìm bộ dữ liệu','Find a dataset')}<input value={query} onChange={e=>setQuery(e.target.value)}/></label>
@@ -60,7 +62,7 @@ export function DatasetLibrary({api,datasets,projects,jobs,create,explore,disabl
         const users=projects.filter(p=>p.project.data.dataset_id===d.id);
         const rows=d.rows??(d.kind==='iris'?150:d.kind==='diabetes'?442:null);
         return <div className="row spaced" key={d.id}>
-          <button className="secondary" disabled={disabled} onClick={()=>{
+          <button className="secondary" disabled={disabled||offline} onClick={()=>{
             setProfile(null);setFailed(false);choose(d);setTask(d.task||'classification');setTarget(d.target||'');
           }}>{d.name} · {d.hash?.slice(0,12)}</button>
           <span>{d.kind==='csv'?'CSV':t('Mẫu','Example')} · {rows!=null?rows+' '+t('dòng','rows')+' · ':''}
@@ -71,7 +73,7 @@ export function DatasetLibrary({api,datasets,projects,jobs,create,explore,disabl
     </>:<>
       <h3>{data.name} · {data.hash?.slice(0,12)}</h3>
       {failed?<div role="alert">{t('Không đọc được tệp. Kiểm tra tệp gốc, mã băm hoặc nhập lại.','Cannot read dataset. Check the file and checksum or re-import.')}
-        <button className="secondary" onClick={()=>retry(n=>n+1)}>{t('Thử lại','Retry')}</button></div>:
+        <button className="secondary" disabled={offline} onClick={()=>retry(n=>n+1)}>{t('Thử lại','Retry')}</button></div>:
         !profile?<p role="status">{t('Đang kiểm tra dữ liệu…','Checking data…')}</p>:<>
           <p>{profile.rows} {t('dòng','rows')}</p>
           <div className="table-scroll"><table><thead><tr>{profile.columns.map((c:Item)=><th key={c.name}>{c.name}</th>)}</tr></thead>
@@ -86,8 +88,8 @@ export function DatasetLibrary({api,datasets,projects,jobs,create,explore,disabl
           </div>
           {invalid&&<p role="alert">{t('Chọn cột không thiếu nhãn, có 2–1000 lớp hoặc giá trị số cho hồi quy.','Choose a complete target with 2–1000 classes or numeric values for regression.')}</p>}
           <div className="row spaced">
-            <button className="primary" disabled={disabled||invalid} onClick={()=>create(data,profile,label,task)}>{t('Tạo dự án từ dữ liệu','Create project from dataset')}</button>
-            <button className="secondary" disabled={disabled} onClick={()=>explore(data.id,label)}>{t('Khám phá dữ liệu','Explore data')}</button>
+            <button className="primary" disabled={disabled||offline||invalid} onClick={()=>create(data,profile,label,task)}>{t('Tạo dự án từ dữ liệu','Create project from dataset')}</button>
+            {!tabularOnly&&<button className="secondary" disabled={disabled||offline} onClick={()=>explore(data.id,label)}>{t('Khám phá dữ liệu','Explore data')}</button>}
           </div>
         </>}
       <button className="text-btn" disabled={disabled} onClick={()=>choose(null)}>{t('Hủy','Cancel')}</button>
