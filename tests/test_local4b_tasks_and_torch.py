@@ -109,6 +109,41 @@ def test_60_layers_negative_reduce_dims_and_graph_validation() -> None:
     assert rep["ok"] is True
 
 
+def test_63_equivalent_vietnamese_text_cannot_cross_splits(tmp_path: Path) -> None:
+    csv = tmp_path / "text.csv"
+    lines = ["text,label"]
+    for label in ("A", "B"):
+        for i in range(10):
+            text = f"Tiếng Việt {label} {i}"
+            lines.extend(f"{unicodedata.normalize(form, text)},{label}" for form in ("NFC", "NFD"))
+    csv.write_text("\n".join(lines), encoding="utf-8")
+    manifest = task_datasets.create_text_csv(csv, tmp_path / "import", seed=42)
+    data = tasks.load_dataset(manifest)
+    assert data["deduplication"]["removed"] == 20
+    assert sum(data["counts"].values()) == 20
+    seen = set()
+    for rows in data["splits"].values():
+        for row in rows:
+            key = tuple(tasks.tokens(row["text"]))
+            assert key not in seen
+            seen.add(key)
+
+    # A manually supplied manifest bypasses CSV import. Check it independently.
+    raw = json.loads(manifest.read_text(encoding="utf-8"))
+    original = raw["splits"]["train"][0]["text"]
+    raw["splits"]["test"][0]["text"] = unicodedata.normalize("NFD", original)
+    for task in ("text_classification", "text_generation"):
+        raw["task"] = task
+        manifest.write_text(json.dumps(raw), encoding="utf-8")
+        with pytest.raises(ValueError, match="DATASET_LEAKAGE"):
+            tasks.load_dataset(manifest)
+
+    lines[2] = lines[2].removesuffix(",A") + ",B"
+    csv.write_text("\n".join(lines), encoding="utf-8")
+    with pytest.raises(ValueError, match="LABEL_CONFLICT"):
+        task_datasets.create_text_csv(csv, tmp_path / "conflict")
+
+
 def test_61_to_65_dataset_contracts_and_rejections(tmp_path: Path) -> None:
     # 1. Text CSV with UTF-8 BOM + mixed NFC/NFD Vietnamese + stripped labels
     nfc = unicodedata.normalize("NFC", "tiếng Việt rất hay")
