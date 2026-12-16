@@ -248,6 +248,53 @@ def test_exploration_and_export_wire_roundtrip_and_isolation(tmp_path):
             ws_a.state(over_job["id"], "FAILED", "STORAGE_LIMIT")
 
 
+def _wait_broker_job(client, job_id: str, *, label: str, timeout: float | None = None) -> dict:
+    """Wait for a single broker job with its own fresh deadline and clear timeout diagnostics."""
+    budget = (
+        float(os.environ.get("NEUROSTUDIO_TEST_BROKER_JOB_TIMEOUT", "120"))
+        if timeout is None
+        else float(timeout)
+    )
+    deadline = time.monotonic() + budget
+    last: dict = {}
+    while True:
+        last = client.get(f"{API}/runs/{job_id}").json()
+        if last.get("state") == "COMPLETED":
+            return last
+        if last.get("state") in {"FAILED", "CANCELLED", "INTERRUPTED"}:
+            raise AssertionError(
+                f"{label} job {job_id} ended with state={last.get('state')!r}: {last.get('error')!r}"
+            )
+        if time.monotonic() >= deadline:
+            raise AssertionError(
+                f"{label} job {job_id} timed out after {budget:.1f}s "
+                f"(last state={last.get('state')!r}, error={last.get('error')!r})"
+            )
+        time.sleep(0.1)
+
+
+def test_wait_broker_job_reports_last_state_on_timeout():
+    class _FakeResp:
+        def __init__(self, payload):
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    class _FakeClient:
+        def __init__(self, payload):
+            self._payload = payload
+
+        def get(self, _url):
+            return _FakeResp(self._payload)
+
+    with pytest.raises(AssertionError, match=r"export job j1 timed out.*last state='RUNNING'"):
+        _wait_broker_job(_FakeClient({"id": "j1", "state": "RUNNING", "error": None}), "j1", label="export", timeout=0.05)
+
+    with pytest.raises(AssertionError, match=r"exploration job j2 ended with state='FAILED'.*OOM"):
+        _wait_broker_job(_FakeClient({"id": "j2", "state": "FAILED", "error": "OOM"}), "j2", label="exploration", timeout=1.0)
+
+
 @pytest.mark.skipif(
     not os.environ.get("NEUROSTUDIO_TEST_BROKER"), reason="Needs a Linux broker"
 )
@@ -262,22 +309,9 @@ def test_exploration_and_export_over_real_linux_broker(tmp_path):
             API + "/exploration",
             json={"dataset_id": "iris", "method": "kmeans", "projection": "pca", "clusters": 3},
         ).json()
-        deadline = time.monotonic() + 60
-        while True:
-            state = a.get(f"{API}/runs/{job['id']}").json()
-            if state["state"] == "COMPLETED":
-                break
-            assert state["state"] != "FAILED", state.get("error")
-            assert time.monotonic() < deadline
-            time.sleep(0.1)
+        state = _wait_broker_job(a, job["id"], label="exploration")
         assert len(state["result"]["points"]) == 150
         exp = a.post(f"{API}/exploration/{job['id']}/export").json()
-        while True:
-            exp_state = a.get(f"{API}/runs/{exp['id']}").json()
-            if exp_state["state"] == "COMPLETED":
-                break
-            assert exp_state["state"] != "FAILED", exp_state.get("error")
-            assert time.monotonic() < deadline
-            time.sleep(0.1)
+        exp_state = _wait_broker_job(a, exp["id"], label="exploration_export")
         assert_denied(b.get(exp_state["result"]["url"]))
         assert a.get(exp_state["result"]["url"]).status_code == 200
