@@ -12,11 +12,20 @@ def png(image):
 
 def preview(spec,descriptor):
     import numpy as np
-    from .portable import tabular_data,resolved_splits,sklearn_model,image_data,image_splits,seed_all,verify_dataset
+    from .portable import (
+        tabular_data,
+        resolved_splits,
+        tabular_preprocessor,
+        image_data,
+        image_splits,
+        seed_all,
+        verify_dataset,
+        effective_input_mode,
+    )
     verify_dataset(descriptor)
-    if spec['backend']=='sklearn':
+    if spec['backend']=='sklearn' or effective_input_mode(spec)!='image':
         frame,y,labels=tabular_data(spec,descriptor);splits=resolved_splits(y,{**spec['data'],'stratify':False} if spec.get('task')=='regression' else spec['data'],spec['training']['seed'],descriptor)
-        pipeline=sklearn_model(spec,frame);prep=pipeline[:-1];prep.fit(frame.iloc[splits['train']])
+        prep=tabular_preprocessor(spec,frame);prep.fit(frame.iloc[splits['train']])
         subset=frame.iloc[splits['validation'][:5]]
         matrix=prep.transform(subset);features=prep.get_feature_names_out().tolist();visible=matrix[:,:100]
         if hasattr(visible,'toarray'):visible=visible.toarray()
@@ -51,7 +60,9 @@ def feature_maps(directory,layer=None):
     from safetensors.torch import load_file
     from .portable import build_model
     root=Path(directory);spec=json.loads((root/'config.json').read_text(encoding='utf-8'))
+    manifest=json.loads((root/'manifest.json').read_text(encoding='utf-8'))
     if spec['backend']!='torch':raise ValueError('FEATUREMAP_BACKEND: Cần model PyTorch.')
+    if manifest.get('input_mode','image')!='image':raise ValueError('FEATUREMAP_IMAGE_ONLY: Feature maps ảnh chỉ áp dụng cho mô hình đầu vào ảnh 2D [B,3,H,W].')
     import time
     began=time.perf_counter()
     model=build_model(spec);model.load_state_dict(load_file(str(root/'model.safetensors')));model.eval()

@@ -33,6 +33,7 @@ class DataConfig(Strict):
     dataset_id: str = "iris"
     target: str = "target"
     features: list[str] = Field(default_factory=list)
+    input_mode: Literal["auto", "image", "tabular", "sequence_cl", "sequence_lf"] = "auto"
     train: float = Field(default=0.7, gt=0, lt=1)
     validation: float = Field(default=0.15, gt=0, lt=1)
     test: float = Field(default=0.15, gt=0, lt=1)
@@ -118,4 +119,21 @@ class Project(Strict):
     data: DataConfig = Field(default_factory=DataConfig)
     training: Training = Field(default_factory=Training)
     graphs: list[Graph]
+
+
+def effective_input_mode(
+    project: Project | dict,
+) -> Literal["image", "tabular", "sequence_cl", "sequence_lf"]:
+    """Resolve effective modality for PyTorch ModelGraph while keeping legacy image defaults."""
+    if isinstance(project, dict):
+        backend = project.get("backend", "sklearn")
+        mode = (project.get("data") or {}).get("input_mode", "auto")
+    else:
+        backend = project.backend
+        mode = project.data.input_mode
+    if backend == "sklearn":
+        return "tabular"
+    if mode in ("image", "tabular", "sequence_cl", "sequence_lf"):
+        return mode
+    return "image"
 

@@ -10,17 +10,21 @@ const demos = [
   ['iris_svm', 'Iris · SVM', 'Khám phá ranh giới phân loại phi tuyến', 'violet'],
   ['iris_pca', 'Iris · PCA', 'Giảm chiều trước khi phân loại', 'blue'],
   ['diabetes_forest', 'Diabetes · Random forest', 'So sánh mô hình hồi quy', 'teal'],
+  ['iris_mlp', 'Iris · PyTorch MLP', 'Mạng nơ-ron đa tầng cho dữ liệu bảng · cần PyTorch', 'violet'],
+  ['iris_seq', 'Iris · Conv1D + GRU', 'Mạng 1D cho chuỗi đặc trưng · cần PyTorch', 'teal'],
 ];
+const TORCH_TEMPLATES = new Set(['cifar10', 'iris_mlp', 'iris_seq']);
 
 function TemplateArt({ model }: { model: string }) {
   const tree = model.endsWith('_rf') || model.endsWith('forest');
   const regression = model === 'regression';
   const pca = model === 'iris_pca';
   const svm = model === 'iris_svm';
+  const neural = model === 'iris_mlp' || model === 'iris_seq';
   const indexes = Array.from({ length: 32 }, (_, i) => i);
   return (
     <svg viewBox="0 0 240 84" className="template-sketch" aria-hidden="true">
-      {model === 'cifar10' ? (
+      {model === 'cifar10' || neural ? (
         [0, 1, 2, 3, 4].map((i) => {
           const h = [62, 54, 46, 32, 24][i],
             x = 35 + i * 36;
@@ -103,7 +107,7 @@ function TemplateArt({ model }: { model: string }) {
 }
 
 export function DemoGallery({ onCreate, busy, tabularOnly = false }: { tabularOnly?: boolean; onCreate: (key: string) => void; busy: boolean }) {
-  const available = tabularOnly ? demos.filter(([key]) => key !== 'cifar10') : demos;
+  const available = tabularOnly ? demos.filter(([key]) => !TORCH_TEMPLATES.has(key)) : demos;
   const [all, setAll] = useState(false);
   const en = getLanguage() === 'en';
   return (
@@ -122,7 +126,7 @@ export function DemoGallery({ onCreate, busy, tabularOnly = false }: { tabularOn
               <TemplateArt model={key} />
             </div>
             <small>
-              {key === 'cifar10' ? (
+              {TORCH_TEMPLATES.has(key) ? (
                 <>
                   <Layers3 size={13} />
                   PyTorch · GPU / CPU

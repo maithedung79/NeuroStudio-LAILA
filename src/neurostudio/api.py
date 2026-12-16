@@ -26,7 +26,7 @@ from .auth.permissions import (
     CurrentWorkspace, check_training_options, current_workspace, local_only, require_resource_owner
 )
 from . import __version__
-from .core.schema import Project
+from .core.schema import Project, effective_input_mode
 from .core.templates import template
 from .core.registry import REGISTRY
 from .core.validation import validate, resolve, GraphError
@@ -373,7 +373,7 @@ def create_app(
     @maintenance.post('/api/v1/system/doctor')
     def doctor(store: CurrentWorkspace):return enqueue(store, 'doctor',{})
     @workspace.get('/api/v1/templates')
-    def templates():return {name:template(name).model_dump() for name in ['iris','iris_rf','iris_svm','iris_pca','regression','diabetes_forest','cifar10']}
+    def templates():return {name:template(name).model_dump() for name in ['iris','iris_rf','iris_svm','iris_pca','regression','diabetes_forest','cifar10','iris_mlp','iris_seq']}
     @workspace.get('/api/v1/catalog/blocks')
     def blocks():return list(REGISTRY.values())
     @workspace.post('/api/v1/graphs/validate')
@@ -392,9 +392,11 @@ def create_app(
         check_training_options(store, project.training.model_dump())
         desc=store.dataset(project.data.dataset_id)
         if desc.get('task') and desc['task']!=project.task:raise ValueError('DATASET_TASK: Dataset mẫu không phù hợp với loại bài toán; chọn Diabetes cho hồi quy hoặc Iris cho phân loại.')
-        if (desc['kind'] in {'iris','csv','diabetes'}) != (project.backend=='sklearn'):
-            expected='ảnh (CIFAR-10, ZIP hoặc thư mục ảnh)' if project.backend=='torch' else 'bảng (Iris hoặc CSV)'
-            raise ValueError(f"MODALITY: Dự án {project.backend} cần dữ liệu {expected}. Dataset đang chọn: {desc.get('name',desc['kind'])}. Mở Dữ liệu để chọn lại; kiến trúc mô hình được giữ nguyên.")
+        mode=effective_input_mode(project)
+        expected_tabular=project.backend=='sklearn' or mode!='image'
+        if (desc['kind'] in {'iris','csv','diabetes'}) != expected_tabular:
+            expected='ảnh (CIFAR-10, ZIP hoặc thư mục ảnh)' if not expected_tabular else 'bảng (Iris hoặc CSV)'
+            raise ValueError(f"MODALITY: Dự án {project.backend} ({mode}) cần dữ liệu {expected}. Dataset đang chọn: {desc.get('name',desc['kind'])}. Mở Dữ liệu để chọn lại; kiến trúc mô hình được giữ nguyên.")
         return desc
     async def check_upload(store, uploads, archive=False):
         if not store.owner_id:
@@ -827,7 +829,8 @@ def create_app(
         if 'row_errors' in body and type(body['row_errors']) is not bool:
             raise ValueError('INFERENCE_INPUT: row_errors phải là giá trị boolean.')
         sample = body.get('sample')
-        tabular = j['spec']['project']['backend'] == 'sklearn'
+        proj_spec = j['spec']['project']
+        tabular = proj_spec['backend'] == 'sklearn' or effective_input_mode(proj_spec) != 'image'
         if sample is not None and len(canonical(sample).encode('utf-8')) > 4 * 1024 * 1024:
             raise ValueError('INFERENCE_BATCH_LIMIT: Kích thước lô dự đoán vượt quá 4 MiB.')
         spec = dict(run_directory=str(supervisor.directory(id)), sample=sample)
@@ -838,12 +841,20 @@ def create_app(
                     or not 1 <= len(sample) <= 128 or not all(isinstance(row, dict) for row in sample)):
                 raise ValueError('INFERENCE_INPUT: Cần từ 1 đến 128 mẫu bảng.')
             spec['row_errors'] = True
-        elif sample is not None and tabular:
+        elif sample is not None and (
+            proj_spec['backend'] == 'sklearn'
+            or isinstance(sample, dict)
+            or (isinstance(sample, list) and sample and isinstance(sample[0], dict))
+        ):
+            if not tabular:
+                raise ValueError('INFERENCE_INPUT: Mẫu dạng cột chỉ dùng cho dữ liệu bảng hoặc chuỗi 1D.')
             if isinstance(sample, list) and len(sample) > 512:
                 raise ValueError('INFERENCE_BATCH_LIMIT: Tối đa 512 mẫu mỗi yêu cầu dự đoán.')
             from .engine.tabular_inference import validate_rows
             manifest = read_json(supervisor.directory(id) / 'manifest.json')
             validate_rows(sample, manifest['features'], manifest.get('feature_dtypes', {}))
+        elif sample is not None and sample == []:
+            raise ValueError('INFERENCE_INPUT: Cần ít nhất một mẫu.')
         return enqueue(store, 'inference', spec, j['project_id'], id)
     @workspace.post('/api/v1/runs/{id}/feature-maps')
     async def feature_maps(store: CurrentWorkspace, id:str,request:Request):
