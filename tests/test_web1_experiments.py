@@ -3,10 +3,10 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from neurostudio import quota
+from neurostudio import personal_data, quota
 from neurostudio.api import create_app
 from neurostudio.core.templates import template
-from neurostudio.storage import Store
+from neurostudio.storage import Store, Workspace
 from test_account_storage import cleanup, status
 from test_account_workspace import API, account, assert_denied, create
 
@@ -131,6 +131,48 @@ def test_account_experiments_isolation_conflicts_and_quota(tmp_path, monkeypatch
             ).status_code
             == 200
         )
+
+
+@pytest.mark.parametrize("operation", ["note", "choice"])
+def test_experiment_write_rechecks_run_and_project_after_concurrent_removal(
+    tmp_path, monkeypatch, operation
+):
+    app = create_app(tmp_path, accounts=True, start_worker=False)
+    with account(app, "alice") as client:
+        workspace = app.state.store.for_owner(client.headers["X-Neuro-Account"])
+        project = create(client, "Iris")
+        pid = project["id"]
+        run = _completed_train_run(workspace, pid)
+        confirmation = status(client)["actions"]["runs"]["confirmation"]
+        connect = Workspace.connect
+        removed = False
+
+        def remove_before_write(self, **options):
+            # A second tab commits just before the notebook acquires the write lock.
+            nonlocal removed
+            if options.get("charge") and not removed:
+                removed = True
+                if operation == "note":
+                    personal_data.cleanup(
+                        workspace, personal_data.Cleanup(target="runs", confirmation=confirmation)
+                    )
+                else:
+                    workspace.archive_project(pid, project["revision"])
+            return connect(self, **options)
+
+        monkeypatch.setattr(Workspace, "connect", remove_before_write)
+        path = f"{API}/experiments/{pid}"
+        if operation == "note":
+            result = client.put(
+                f"{path}/notes/{run}", json={"title": "Iris", "note": "new", "revision": 0}
+            )
+        else:
+            result = client.put(f"{path}/selection", json={"previous": None, "chosen": run})
+        assert removed
+        with workspace.connect(snapshot=True) as db:
+            assert db.execute("SELECT count(*) FROM experiment_notes").fetchone()[0] == 0
+            assert db.execute("SELECT count(*) FROM experiment_choices").fetchone()[0] == 0
+        assert result.status_code == 404
 
 
 def test_account_cleanup_and_close_erase_experiment_metadata(tmp_path):

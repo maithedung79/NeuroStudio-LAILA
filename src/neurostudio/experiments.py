@@ -5,7 +5,9 @@ import json
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
+from .auth.ownership_repo import check_owner
 from .auth.permissions import CurrentWorkspace
+from .auth.project_writes import project_row
 from .storage import Conflict
 
 router = APIRouter(prefix="/api/v1/experiments")
@@ -30,11 +32,22 @@ def selected(db, project):
     return row[0] if row else None
 
 
+def _run(db, run_id, owner_id):
+    """Keep the ownership check and the edit in one transaction with respect to cleanup."""
+    row = db.execute(
+        "SELECT owner_id, project_id, kind, state FROM jobs WHERE id=?", (run_id,)
+    ).fetchone()
+    if row is None:
+        raise KeyError(run_id)
+    check_owner(row["owner_id"], owner_id)
+    return row
+
+
 @router.get("/{project}")
 @legacy_local_router.get("/{project}")
 def experiments(project: str, store: CurrentWorkspace):
-    store.project(project)
     with store.connect(snapshot=True) as db:
+        project_row(db, project, store.owner_id)
         rows = db.execute(
             "SELECT j.id,j.spec,j.state,n.title,n.note,n.revision FROM jobs j "
             "LEFT JOIN experiment_notes n ON n.run_id=j.id "
@@ -72,11 +85,11 @@ def experiments(project: str, store: CurrentWorkspace):
 @router.put("/{project}/notes/{run}")
 @legacy_local_router.put("/{project}/notes/{run}")
 def annotate(project: str, run: str, body: Annotation, store: CurrentWorkspace):
-    store.project(project)
-    job = store.job(run)
-    if job["kind"] != "train" or job["project_id"] != project:
-        raise KeyError(run)
     with store.connect(charge=True) as db:
+        project_row(db, project, store.owner_id)
+        job = _run(db, run, store.owner_id)
+        if job["kind"] != "train" or job["project_id"] != project:
+            raise KeyError(run)
         current = db.execute(
             "SELECT revision FROM experiment_notes WHERE run_id=?", (run,)
         ).fetchone()
@@ -92,20 +105,15 @@ def annotate(project: str, run: str, body: Annotation, store: CurrentWorkspace):
 @router.put("/{project}/selection")
 @legacy_local_router.put("/{project}/selection")
 def choose(project: str, body: Selection, store: CurrentWorkspace):
-    store.project(project)
-    if body.chosen is not None:
-        store.job(body.chosen)
     with store.connect(charge=body.chosen is not None, write=True) as db:
+        project_row(db, project, store.owner_id)
+        job = _run(db, body.chosen, store.owner_id) if body.chosen is not None else None
         if selected(db, project) != body.previous:
             raise Conflict("Lựa chọn đã thay đổi ở tab khác. Hãy tải lại.")
-        if body.chosen is None:
+        if job is None:
             db.execute("DELETE FROM experiment_choices WHERE project_id=?", (project,))
         else:
-            if not db.execute(
-                "SELECT 1 FROM jobs WHERE id=? AND project_id=? AND kind='train' "
-                "AND state='COMPLETED' AND owner_id IS ?",
-                (body.chosen, project, store.owner_id),
-            ).fetchone():
+            if job["project_id"] != project or job["kind"] != "train" or job["state"] != "COMPLETED":
                 raise ValueError("Chỉ chọn lượt hoàn tất thuộc dự án này.")
             db.execute(
                 "INSERT OR REPLACE INTO experiment_choices(project_id,run_id) VALUES(?,?)",
