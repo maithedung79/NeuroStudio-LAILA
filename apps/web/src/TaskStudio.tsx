@@ -14,6 +14,7 @@ import { TrainingObjectives } from './TrainingObjectives';
 import { TaskPreview } from './TaskPreview';
 import { Download, Play, Square, Upload } from 'lucide-react';
 import { statusNames, terminal } from './jobLabels';
+import { useStudioRun } from './useStudioRun';
 
 const names: Record<string, string> = {
   time_series: 'Dự báo chuỗi thời gian',
@@ -129,10 +130,12 @@ export function TaskStudio({
   const [loaded, setLoaded] = useState(false);
   const [catalog, setCatalog] = useState<any>({ models: {}, datasets: [] });
   const [config, setConfig] = useState<any>({ ...initial, name: t(initial.name) });
-  const [selected, setSelected] = useState<string | null>(null);
-  const [run, setRun] = useState<any>(null);
+  const { run, select, current } = useStudioRun(api, onError);
+  const { run: study, select: selectStudy, current: currentStudy } = useStudioRun(api, onError);
+  const { run: child, select: selectChild } = useStudioRun(api, onError);
   const [busy, setBusy] = useState(false);
-  const [child, setChild] = useState<any>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const childBusy = submitting || !!(child && !terminal.includes(child.state));
   const [message, setMessage] = useState('');
   const [textColumn, setTextColumn] = useState('text');
   const [targetColumn, setTargetColumn] = useState('label');
@@ -140,8 +143,6 @@ export function TaskStudio({
   const [prediction, setPrediction] = useState<any>(null);
   const [predictPreviewUrl, setPredictPreviewUrl] = useState<string | null>(null);
   const [rates, setRates] = useState('0.001, 0.0003');
-  const [studyId, setStudyId] = useState('');
-  const [study, setStudy] = useState<any>(null);
   const [seriesValue, setSeriesValue] = useState('value');
   const [seriesTime, setSeriesTime] = useState('');
   const [seriesWindow, setSeriesWindow] = useState(16);
@@ -151,9 +152,32 @@ export function TaskStudio({
   const upload = useRef<HTMLInputElement>(null);
   const form = useRef<HTMLFormElement>(null);
 
-  useEffect(() => {
+  function selectTraining(id: string, initial: any = null) {
+    select(id, initial);
+    selectChild('');
+    setSubmitting(false);
+    setMessage('');
     setPrediction(null);
-  }, [selected]);
+    setPredictPreviewUrl(null);
+    setSample('');
+  }
+
+  async function submitChild(action: 'predict' | 'predict-file' | 'evaluate' | 'export', body: unknown = {}) {
+    if (childBusy || !run || !current()) return;
+    setSubmitting(true);
+    setMessage('');
+    if (action.startsWith('predict')) setPrediction(null);
+    try {
+      const job = await api('/tasks/' + run.id + '/' + action, body);
+      if (!current()) return;
+      if (job.parent_id !== run.id) throw Error('RUN_ID_MISMATCH');
+      selectChild(job.id, job);
+    } catch (error) {
+      if (current()) onError(error);
+    } finally {
+      if (current()) setSubmitting(false);
+    }
+  }
 
   useEffect(() => {
     return () => {
@@ -162,12 +186,12 @@ export function TaskStudio({
   }, [predictPreviewUrl]);
 
   const update = (key: string, value: any) => setConfig((p: any) => ({ ...p, [key]: value }));
-  const act = async (fn: () => Promise<void>) => {
+  const act = async (fn: () => Promise<void>, relevant = () => true) => {
     setBusy(true);
     try {
       await fn();
     } catch (e) {
-      onError(e);
+      if (relevant()) onError(e);
     } finally {
       setBusy(false);
     }
@@ -200,73 +224,18 @@ export function TaskStudio({
   }, [jobs.filter((j) => ['task_import', 'benchmark_download'].includes(j.kind) && j.state === 'COMPLETED').length]);
 
   useEffect(() => {
-    if (!selected) return;
-    let alive = true;
-    let timer: ReturnType<typeof setInterval> | null = null;
-    const poll = async () => {
-      try {
-        const r = await api('/runs/' + selected);
-        if (!alive) return;
-        setRun(r);
-        if (terminal.includes(r.state) && timer) {
-          clearInterval(timer);
-          timer = null;
-        }
-      } catch (e) {
-        if (alive) onError(e);
-      }
-    };
-    poll();
-    timer = setInterval(poll, 1500);
-    return () => {
-      alive = false;
-      if (timer) clearInterval(timer);
-    };
-  }, [selected]);
-
-  useEffect(() => {
-    if (!child) return;
-    const job = jobs.find((j) => j.id === child.id);
-    if (!job || !terminal.includes(job.state)) return;
-    if (job.state !== 'COMPLETED') {
-      if (!child.done) {
-        setChild({ ...child, done: true, state: job.state });
-        setMessage(t('Tác vụ chưa hoàn tất: ') + (job.error || job.state));
-      }
+    if (!child || child.parent_id !== run?.id || !terminal.includes(child.state)) return;
+    if (child.state !== 'COMPLETED') {
+      setMessage(t('Tác vụ chưa hoàn tất: ') + (child.error || child.state));
       return;
     }
-    if (!child.done) {
-      if (child.kind === 'task_predict') {
-        api('/runs/' + child.id).then((r) => setPrediction(r.result)).catch(onError);
-      }
-      if (child.kind === 'task_export') setMessage(t('Bộ Python độc lập đã sẵn sàng.'));
-      if (child.kind === 'task_evaluate') setMessage(t('Đã đánh giá trên tập test riêng.'));
-      setChild({ ...child, done: true, state: 'COMPLETED' });
+    if (child.kind === 'task_predict') setPrediction(child.result);
+    if (child.kind === 'task_export') setMessage(t('Bộ Python độc lập đã sẵn sàng.'));
+    if (child.kind === 'task_evaluate') {
+      setMessage(t('Đã đánh giá trên tập test riêng.'));
+      select(run.id, { ...run, test_evaluation: child.result });
     }
-  }, [jobs, child]);
-
-  useEffect(() => {
-    if (!studyId) return;
-    let live = true;
-    let timer: ReturnType<typeof setInterval> | null = null;
-    const poll = () =>
-      api('/runs/' + studyId)
-        .then((r) => {
-          if (!live) return;
-          setStudy(r);
-          if (terminal.includes(r.state) && timer) {
-            clearInterval(timer);
-            timer = null;
-          }
-        })
-        .catch(onError);
-    poll();
-    timer = setInterval(poll, 1500);
-    return () => {
-      live = false;
-      if (timer) clearInterval(timer);
-    };
-  }, [studyId]);
+  }, [child]);
 
   const needsNlp = nlpModels.has(config.model);
   const needsPeft = config.model === 'bert_tiny_lora';
@@ -279,16 +248,12 @@ export function TaskStudio({
   const active = run && !terminal.includes(run.state);
 
   const completedExport =
-    (child?.kind === 'task_export' && child.state === 'COMPLETED') ||
+    (child?.kind === 'task_export' && child.parent_id === run?.id && child.state === 'COMPLETED') ||
     jobs.some((j) => j.kind === 'task_export' && j.parent_id === run?.id && j.state === 'COMPLETED');
 
   function chooseTask(task: string) {
-    setSelected(null);
-    setRun(null);
-    setChild(null);
-    setPrediction(null);
-    setStudyId('');
-    setStudy(null);
+    selectTraining('');
+    selectStudy('');
     setConfig((p: any) => ({
       ...p,
       task,
@@ -327,7 +292,7 @@ export function TaskStudio({
 
   const metric = run?.test_evaluation || run?.evaluation;
   const expectedWindow =
-    run?.spec?.config?.series_scaler?.window ?? dataset?.source?.window ?? seriesWindow;
+    run?.spec?.config?.series_scaler?.window ?? run?.spec?.dataset?.source?.window ?? seriesWindow;
 
   if (!loaded) {
     return (
@@ -379,11 +344,8 @@ export function TaskStudio({
             e.preventDefault();
             act(async () => {
               const job = await api('/tasks/train', config);
-              setSelected(job.id);
-              setRun(job);
-              setChild(null);
-              setMessage('');
-            });
+              if (current()) selectTraining(job.id, job);
+            }, current);
           }}
         >
           <h2>{t('Cấu hình thử nghiệm')}</h2>
@@ -1023,9 +985,8 @@ export function TaskStudio({
                   const job = await api('/tasks/study', {
                     candidates: values.map((learning_rate) => ({ ...config, learning_rate })),
                   });
-                  setStudyId(job.id);
-                  setStudy(job);
-                })
+                  if (currentStudy()) selectStudy(job.id, job);
+                }, currentStudy)
               }
             >
               {t('So sánh cấu hình')}
@@ -1214,15 +1175,15 @@ export function TaskStudio({
                     <div className="row spaced">
                       <button
                         className="secondary"
-                        disabled={busy || !!(child && !child.done)}
-                        onClick={() => act(async () => setChild(await api('/tasks/' + run.id + '/evaluate', {})))}
+                        disabled={busy || childBusy}
+                        onClick={() => submitChild('evaluate')}
                       >
                         {t('Đánh giá trên test')}
                       </button>
                       <button
                         className="secondary"
-                        disabled={busy || !!(child && !child.done)}
-                        onClick={() => act(async () => setChild(await api('/tasks/' + run.id + '/export', {})))}
+                        disabled={busy || childBusy}
+                        onClick={() => submitChild('export')}
                       >
                         <Download size={15} />
                         {t('Xuất Python độc lập')}
@@ -1274,19 +1235,15 @@ export function TaskStudio({
                             : t('Văn bản cần phân loại')
                       }
                       maxLength={100000}
+                      disabled={childBusy}
                       value={sample}
-                      onChange={(e) => setSample(e.target.value)}
+                      onChange={(e) => { setSample(e.target.value); setPrediction(null); }}
                     />
                   </label>
                   <button
                     className="primary"
-                    disabled={busy || !sample.trim()}
-                    onClick={() =>
-                      act(async () => {
-                        setPrediction(null);
-                        setChild(await api('/tasks/' + run.id + '/predict', { text: sample }));
-                      })
-                    }
+                    disabled={busy || childBusy || !sample.trim()}
+                    onClick={() => submitChild('predict', { text: sample })}
                   >
                     {run.spec.config.task === 'time_series'
                       ? txt('Dự báo giá trị tiếp theo', 'Forecast next value')
@@ -1317,15 +1274,12 @@ export function TaskStudio({
                       }
                       const data = new FormData();
                       data.append('file', file);
-                      act(async () => {
-                        setPrediction(null);
-                        setChild(await api('/tasks/' + run.id + '/predict-file', data));
-                      });
+                      void submitChild('predict-file', data);
                     }}
                   />
                   <button
                     className="primary"
-                    disabled={busy}
+                    disabled={busy || childBusy}
                     onClick={() => predictFile.current?.click()}
                   >
                     {t('Chọn mẫu')}{' '}
@@ -1425,12 +1379,10 @@ export function TaskStudio({
                     className="task-run"
                     onClick={() => {
                       if (j.kind === 'task_study') {
-                        setStudyId(j.id);
+                        selectStudy(j.id);
                         return;
                       }
-                      setSelected(j.id);
-                      setChild(null);
-                      setMessage('');
+                      selectTraining(j.id);
                     }}
                   >
                     <span>

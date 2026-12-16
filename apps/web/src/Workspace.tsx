@@ -121,7 +121,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
  useEffect(()=>{const before=(e:BeforeUnloadEvent)=>{if(dirty){e.preventDefault();e.returnValue=''}};window.addEventListener('beforeunload',before);return()=>window.removeEventListener('beforeunload',before)},[dirty]);
  useEffect(()=>{if(!ready)return;let polling=false;const timer=setInterval(async()=>{if(polling)return;polling=true;try{const [j,s]=await Promise.all([api('/runs'),api('/system/status')]);setJobs(j);setBackupJobs(j.filter((x:Any)=>x.kind==='backup'));setSystem(s);
    for(const job of j){
-    if(job.kind==='inference')continue; // The requesting panel owns prediction feedback.
+    if(job.kind==='inference'||job.kind==='task_predict')continue; // The requesting panel owns prediction feedback.
     if((job.state==='FAILED'||job.state==='CANCELLED'||job.state==='INTERRUPTED')&&!seen.current.has(job.id)){
      seen.current.add(job.id);
      const intent=pendingImports.current[job.id];
