@@ -472,6 +472,47 @@ def test_82_strict_demo_uses_fitted_categories_only_in_memory(tmp_path, strict_r
     assert json.loads((cli / "artifacts" / "sample.json").read_bytes()) == sample
 
 
+def test_87_probabilities_follow_manifest_when_train_misses_a_class(tmp_path):
+    import pandas as pd
+
+    path = tmp_path / "rare.csv"
+    labels = "A" * 13 + "B" + "C" * 4
+    path.write_text(
+        "x,target\n" + "".join(f"{i},{v}\n" for i, v in enumerate(labels)),
+        encoding="utf-8",
+    )
+    project = template("iris")
+    project.data.dataset_id = "rare"
+    project.data.stratify = False
+    desc = dict(id="rare", kind="csv", path=str(path), hash=file_hash(path))
+    run = tmp_path / "run"
+    spec = compile_project(project, run / "compiled-project")
+    events = []
+    train(spec, desc, run, emit=lambda kind, data: events.append((kind, data)))
+    assert any(
+        kind == "log" and "thiếu lớp" in data["message"] for kind, data in events
+    )
+    model = joblib.load(run / "pipeline.joblib")
+    assert model.classes_.tolist() == [0, 2]
+    rows = [{"x": 0}, {"x": 17}]
+    raw = model.predict_proba(pd.DataFrame(rows))
+    expected = inference(run, rows, row_errors=True)
+    assert [p["label"] for p in expected] == ["A", "C"]
+    for p, (a, c) in zip(expected, raw, strict=True):
+        assert p["scores"] == pytest.approx([a, 0.0, c])
+    assert inference(run, rows[1])[0]["label"] == "C"
+    assert evaluate_holdout(spec, desc, run, save=False)["labels"] == ["A", "B", "C"]
+
+    cli = tmp_path / "standalone"
+    with ZipFile(export_run(run, tmp_path / "export")) as archive:
+        archive.extractall(cli)
+    (cli / "rows.json").write_text(json.dumps(rows), encoding="utf-8")
+    result = subprocess.check_output(
+        [sys.executable, "-E", "inference.py", "--input", "rows.json"], cwd=cli, timeout=60
+    )
+    assert json.loads(result) == expected
+
+
 def test_87_bad_category_keeps_other_predictions_in_order(strict_run):
     rows = [{"độ_dài": 2.5, "độ_rộng": 3, "nhóm": value} for value in ("A", "Z", "B")]
     with pytest.raises(ValueError, match="unknown categories"):

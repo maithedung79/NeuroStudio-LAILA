@@ -91,12 +91,35 @@ def strict_categories(model):
         yield from zip(columns, encoder.categories_, strict=True)
 
 
+def class_probabilities(model, frame, labels):
+    """Return one column per manifest label, including classes absent from train."""
+    import numpy as np
+
+    scores = model.predict_proba(frame)
+    # LabelEncoder fits on the whole dataset. predict_proba only includes
+    # classes seen by the estimator, in the order of its classes_ attribute.
+    classes = np.asarray(model.classes_)
+    if np.array_equal(classes, np.arange(len(labels))):
+        return scores
+    if (
+        classes.dtype.kind not in "iu"
+        or classes.shape != (scores.shape[1],)
+        or np.any(classes < 0)
+        or np.any(classes >= len(labels))
+        or len(np.unique(classes)) != len(classes)
+    ):
+        raise ValueError("INFERENCE_CLASSES: Các lớp của mô hình không khớp với nhãn.")
+    aligned = np.zeros((len(scores), len(labels)), dtype=scores.dtype)
+    aligned[:, classes] = scores
+    return aligned
+
+
 def predict(model, frame, labels, regression):
     if regression:
         return [{"value": float(value)} for value in model.predict(frame)]
     return [
         {"label": labels[int(row.argmax())], "scores": [float(x) for x in row]}
-        for row in model.predict_proba(frame)
+        for row in class_probabilities(model, frame, labels)
     ]
 
 

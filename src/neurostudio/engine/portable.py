@@ -423,6 +423,8 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
         dump(out/"manifest.json",manifest);emit("device",manifest)
         model=sklearn_model(spec,frame)
         estimator=model.named_steps['model']
+        if labels and len(np.unique(y[splits['train']])) < len(labels):
+            emit("log", dict(message="Tập huấn luyện thiếu lớp. Xác suất của lớp thiếu sẽ bằng 0. Hãy kiểm tra cách chia tập hoặc bật chia phân tầng."))
         if hasattr(estimator,'n_neighbors') and estimator.n_neighbors>len(splits['train']):raise ValueError('KNN_NEIGHBORS: Số láng giềng không được lớn hơn số mẫu train.')
         control();emit("status",dict(state="RUNNING"))
         model.fit(frame.iloc[splits["train"]],y[splits["train"]]);control()
@@ -433,7 +435,8 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
             primary_score(result,t,'regression')
             emit('metric',dict(epoch=1,train_r2=float(model.score(frame.iloc[splits['train']],y[splits['train']])),val_r2=result['r2'],val_rmse=result['rmse'],validation={k:v for k,v in result.items() if isinstance(v,(int,float))},elapsed=time.monotonic()-started,ram_mb=process_ram()))
         else:
-            scores=model.predict_proba(frame.iloc[ix]);result=add_custom(classification_result(y[ix],pred,labels,scores,ix),t,y[ix],pred,scores)
+            scores=tabular_inference.class_probabilities(model,frame.iloc[ix],labels)
+            result=add_custom(classification_result(y[ix],pred,labels,scores,ix),t,y[ix],pred,scores)
             primary_score(result,t,'classification')
             emit('metric',dict(epoch=1,train_accuracy=float(model.score(frame.iloc[splits['train']],y[splits['train']])),val_accuracy=result['accuracy'],val_f1=result['macro_f1'],validation={k:v for k,v in result.items() if isinstance(v,(int,float))},elapsed=time.monotonic()-started,ram_mb=process_ram(),samples_per_second=len(splits['train'])/max(time.monotonic()-started,.001)))
         manifest["estimator_parameters"]=estimator.get_params(deep=False)
@@ -620,7 +623,8 @@ def evaluate_holdout(spec,descriptor,out,*,save=True):
     if spec["backend"]=="sklearn":
         import joblib
         frame,y,labels=tabular_data(spec,descriptor);model=joblib.load(out/"pipeline.joblib");ix=splits["test"]
-        predicted=model.predict(frame.iloc[ix]);scores=None if spec.get('task')=='regression' else model.predict_proba(frame.iloc[ix])
+        predicted=model.predict(frame.iloc[ix])
+        scores=None if spec.get('task')=='regression' else tabular_inference.class_probabilities(model,frame.iloc[ix],labels)
         result=regression_result(y[ix],predicted,ix) if spec.get('task')=='regression' else classification_result(y[ix],predicted,labels,scores,ix)
         result=add_custom(result,spec['training'],y[ix],predicted,scores)
     else:
