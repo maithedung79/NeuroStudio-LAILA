@@ -41,13 +41,13 @@ def child(root,name):
     return path
 
 
-def _normalized_text(text):
-    return unicodedata.normalize("NFC", text).lower()
+def tokens(text):
+    return re.findall(r"\w+|[^\w\s]", unicodedata.normalize("NFC", text).lower(), flags=re.UNICODE)
 
 
 def text_identity(text):
-    """Use the same Unicode form as the tokenizer, without changing source text."""
-    key = " ".join(_normalized_text(text).split())
+    """Identical tokens cannot cross splits, even with different punctuation spacing."""
+    key = " ".join(tokens(text))
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
@@ -144,9 +144,6 @@ def load_dataset(path,task=None,control=lambda:None):
     if audio_durations:
         data['audio_audit']=dict(sample_rates_hz=sorted(audio_rates),channels=sorted(audio_channels),min_duration_seconds=round(min(audio_durations),3),max_duration_seconds=round(max(audio_durations),3),used_seconds=1.0,resampled_hz=8000,mono_policy='average_channels_when_stereo')
     return data
-
-
-def tokens(text):return re.findall(r"\w+|[^\w\s]", _normalized_text(text), flags=re.UNICODE)
 
 
 def vocabulary(rows,maximum):
