@@ -1,0 +1,24 @@
+[Unit]
+Description=LAILA read-only operational health and backup verification check
+After=network.target neurostudio-web.service
+
+[Service]
+Type=oneshot
+User=laila-web
+Group=laila-workers
+ExecStart=/opt/laila/venv/bin/neurostudio-maintenance check --data-dir /var/lib/neurostudio --backup-dir /var/backups/neurostudio --worker-socket /run/laila-worker/worker.sock
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/var/lib/neurostudio /var/backups/neurostudio
+InaccessiblePaths=-/run/docker.sock -/etc/neurostudio
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=256M
+TasksMax=32

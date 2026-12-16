@@ -132,7 +132,15 @@ Lệnh `neurostudio-maintenance check` chạy **chỉ đọc hoàn toàn** (dùn
   --worker-socket /run/laila-worker/worker.sock
 ```
 
-Ví dụ timer nội bộ kiểm tra mỗi 15 phút:
+Ví dụ unit & timer mẫu đi kèm tại [docs/deploy/](deploy/):
+- Kiểm tra sức khỏe chỉ đọc mỗi 15 phút: [neurostudio-ops-check.service](deploy/neurostudio-ops-check.service) + [neurostudio-ops-check.timer](deploy/neurostudio-ops-check.timer)
+- Sao lưu định kỳ & xoay vòng bản lưu giữ: [neurostudio-backup.service](deploy/neurostudio-backup.service) + [neurostudio-backup.timer](deploy/neurostudio-backup.timer)
+- Dọn bản sao lưu hết hạn an toàn (luôn giữ bản hợp lệ mới nhất và tối thiểu `--min-keep`, bỏ qua bản hỏng khi đếm ngưỡng giữ):
+```sh
+/opt/laila/venv/bin/neurostudio-maintenance prune-backups \
+  --backup-dir /var/backups/neurostudio --keep-days 14 --min-keep 3 --dry-run
+```
+- Checklist diễn tập staging trên Linux: `bash scripts/staging_rehearsal.sh`
 
 ```ini
 # /etc/systemd/system/neurostudio-ops-check.timer

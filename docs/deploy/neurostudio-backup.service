@@ -1,0 +1,34 @@
+[Unit]
+Description=LAILA scheduled workspace backup and retention prune
+After=local-fs.target
+
+[Service]
+Type=oneshot
+User=laila-web
+Group=laila-workers
+UMask=0077
+# Backup refuses a live open database (WORKSPACE_BUSY). Schedule during an agreed maintenance window
+# after stopping neurostudio-web.service or extend ExecStartPre/ExecStopPost to quiesce services safely.
+ExecStart=/bin/sh -eu -c '\
+  STAMP="$(date -u +%%Y%%m%%dT%%H%%M%%SZ)"; \
+  NAME="laila-$${STAMP}.zip"; \
+  OUT="/var/backups/neurostudio/$${NAME}"; \
+  /opt/laila/venv/bin/neurostudio-maintenance backup --data-dir /var/lib/neurostudio --output "$${OUT}" \
+    | /opt/laila/venv/bin/python -c "import json,sys; d=json.load(sys.stdin); print(d[\"sha256\"] + \"  \" + sys.argv[1])" "$${NAME}" > "$${OUT}.sha256"; \
+  /opt/laila/venv/bin/neurostudio-maintenance prune-backups --backup-dir /var/backups/neurostudio --keep-days 14 --min-keep 3'
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/var/lib/neurostudio
+ReadWritePaths=/var/backups/neurostudio
+InaccessiblePaths=-/run/docker.sock -/etc/neurostudio
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=1G
+TasksMax=64

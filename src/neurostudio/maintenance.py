@@ -8,7 +8,7 @@ import sys
 from zipfile import BadZipFile
 
 from .backup import backup_workspace, restore_workspace
-from .ops_check import OpsThresholds, inspect_workspace
+from .ops_check import OpsThresholds, inspect_workspace, prune_backups
 from .workspace_lock import WorkspaceBusy, workspace_lock
 
 
@@ -86,6 +86,22 @@ def main():
     check.add_argument("--min-free-inodes-percent", type=float)
     check.add_argument("--max-backup-age-hours", type=float)
     check.set_defaults(operation=_run_check, is_check=True)
+    prune = commands.add_parser(
+        "prune-backups",
+        help="Safely prune expired verified backup archives beyond retention thresholds",
+    )
+    prune.add_argument("--backup-dir", type=Path, required=True)
+    prune.add_argument("--keep-days", type=int, default=14)
+    prune.add_argument("--min-keep", type=int, default=3)
+    prune.add_argument("--dry-run", action="store_true")
+    prune.set_defaults(
+        operation=lambda args: prune_backups(
+            args.backup_dir,
+            keep_days=args.keep_days,
+            min_keep=args.min_keep,
+            dry_run=args.dry_run,
+        )
+    )
     args = parser.parse_args()
     try:
         result = args.operation(args)

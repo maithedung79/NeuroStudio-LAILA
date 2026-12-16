@@ -514,3 +514,123 @@ def inspect_workspace(
         "broker": broker_report,
         "backup": backup_report,
     }
+
+
+def _sidecar_paths(archive: Path) -> tuple[Path, ...]:
+    return (Path(str(archive) + ".sha256"), archive.with_suffix(".sha256"))
+
+
+def prune_backups(
+    backup_dir: Path,
+    *,
+    keep_days: int = 14,
+    min_keep: int = 3,
+    dry_run: bool = False,
+    now: float | None = None,
+) -> dict:
+    """Safely prune expired verified backup ZIPs while always keeping newest valid archives."""
+    if isinstance(keep_days, bool) or not isinstance(keep_days, int) or keep_days < 1:
+        raise ValueError("PRUNE_INVALID_KEEP_DAYS: keep-days must be >= 1.")
+    if isinstance(min_keep, bool) or not isinstance(min_keep, int) or min_keep < 1:
+        raise ValueError("PRUNE_INVALID_MIN_KEEP: min-keep must be >= 1.")
+    bdir = Path(backup_dir)
+    if bdir.is_symlink() or not bdir.exists() or not bdir.is_dir():
+        raise ValueError(f"BACKUP_DIR_INVALID: Invalid backup directory: {backup_dir}")
+    resolved_dir = bdir.resolve(strict=True)
+    now_ts = time.time() if now is None else float(now)
+    cutoff_ts = now_ts - keep_days * 86400.0
+
+    valid_archives: list[tuple[Path, float, str | None, str, str, int]] = []
+    skipped: list[dict] = []
+
+    for entry in sorted(bdir.iterdir(), key=lambda p: p.name):
+        if entry.suffix.lower() != ".zip":
+            continue
+        if entry.is_symlink() or not entry.is_file():
+            skipped.append({"file": entry.name, "reason": "SYMLINK_OR_NON_FILE"})
+            continue
+        try:
+            if entry.resolve(strict=True).parent != resolved_dir:
+                skipped.append({"file": entry.name, "reason": "PATH_ESCAPE"})
+                continue
+        except OSError:
+            skipped.append({"file": entry.name, "reason": "UNRESOLVABLE_PATH"})
+            continue
+
+        archive_sha = file_hash(entry)
+        sidecar_ok = _sidecar_sha256_matches(entry, archive_sha)
+        if sidecar_ok is False:
+            skipped.append({"file": entry.name, "reason": "BACKUP_SIDECAR_MISMATCH"})
+            continue
+        checksum_ok, files_checked, integrity_err = _verify_backup_archive(entry)
+        if not checksum_ok:
+            skipped.append(
+                {
+                    "file": entry.name,
+                    "reason": integrity_err or "BACKUP_CHECKSUM_MISMATCH",
+                    "files_checked": files_checked,
+                }
+            )
+            continue
+        captured_ts, created_at_iso, timestamp_source = _read_backup_timestamp(entry)
+        size_bytes = entry.stat().st_size
+        valid_archives.append(
+            (entry, captured_ts, created_at_iso, timestamp_source, archive_sha, size_bytes)
+        )
+
+    valid_archives.sort(
+        key=lambda item: (item[1], 1 if item[3] == "manifest_utc" else 0, item[0].name),
+        reverse=True,
+    )
+
+    protect_count = max(1, min_keep)
+    kept: list[dict] = []
+    pruned: list[dict] = []
+
+    for idx, (entry, captured_ts, created_at_iso, timestamp_source, sha256, size_bytes) in enumerate(
+        valid_archives
+    ):
+        age_days = round(max(0.0, now_ts - captured_ts) / 86400.0, 2)
+        record = {
+            "file": entry.name,
+            "created_at": created_at_iso,
+            "timestamp_source": timestamp_source,
+            "age_days": age_days,
+            "bytes": size_bytes,
+            "sha256": sha256,
+        }
+        if idx == 0:
+            kept.append({**record, "reason": "newest_valid"})
+        elif idx < protect_count:
+            kept.append({**record, "reason": "min_keep"})
+        elif captured_ts >= cutoff_ts:
+            kept.append({**record, "reason": "within_keep_days"})
+        else:
+            removed_sidecars: list[str] = []
+            for sidecar in _sidecar_paths(entry):
+                if sidecar.exists() and not sidecar.is_symlink() and sidecar.is_file():
+                    try:
+                        if sidecar.resolve(strict=True).parent == resolved_dir:
+                            removed_sidecars.append(sidecar.name)
+                            if not dry_run:
+                                sidecar.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+            if not dry_run:
+                entry.unlink()
+            pruned.append({**record, "sidecars": removed_sidecars})
+
+    return {
+        "schema": "neurostudio-backup-prune-v1",
+        "ok": True,
+        "dry_run": bool(dry_run),
+        "keep_days": keep_days,
+        "min_keep": min_keep,
+        "valid_count": len(valid_archives),
+        "kept_count": len(kept),
+        "pruned_count": len(pruned),
+        "skipped_count": len(skipped),
+        "kept": kept,
+        "pruned": pruned,
+        "skipped": skipped,
+    }
