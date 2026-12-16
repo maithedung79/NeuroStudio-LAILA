@@ -49,6 +49,9 @@ export interface DataLabProps {
   workerOffline: boolean;
   importRef: RefObject<HTMLInputElement | null>;
   folderRef: RefObject<HTMLInputElement | null>;
+  uploadForReconnect: (file?: File) => void;
+  reconnectCandidateId: string | null;
+  onReconnectCandidateConsumed: () => void;
   edit: (fn: (project: Project) => void) => void;
   setError: Dispatch<SetStateAction<string>>;
   setNotice: Dispatch<SetStateAction<string>>;
@@ -88,6 +91,9 @@ export function DataLab({
   workerOffline,
   importRef,
   folderRef,
+  uploadForReconnect,
+  reconnectCandidateId,
+  onReconnectCandidateConsumed,
   edit,
   setError,
   setNotice,
@@ -110,12 +116,9 @@ export function DataLab({
           datasets={datasets}
           disabled={busy || importing}
           offline={workerOffline}
-          onUploadCsv={() => {
-            if (importRef.current) {
-              importRef.current.accept = '.csv';
-              importRef.current.click();
-            }
-          }}
+          candidateDatasetId={reconnectCandidateId}
+          onCandidateConsumed={onReconnectCandidateConsumed}
+          onUploadCsvFile={uploadForReconnect}
           onAttach={(data, preview, target, features) => {
             const desc = data as DatasetDescriptor;
             const prof = preview as DatasetProfile;

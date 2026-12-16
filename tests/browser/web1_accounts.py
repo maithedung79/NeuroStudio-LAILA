@@ -205,7 +205,7 @@ def run_suite(browser, python: str, root: Path) -> None:
         expect(batch).to_contain_text("Hoàn tất · 3/3", timeout=20000)
         expect(batch.get_by_role("button", name="Tải kết quả CSV")).to_be_enabled()
 
-        # 4. Import local Project JSON -> verify DatasetReconnect attaches CSV preserving target/features/model (#94)
+        # 4. Import local Project JSON -> verify DatasetReconnect upload preview/confirm & target/classes integrity (#94)
         nav(page, "Dự án của tôi")
         with page.expect_file_chooser() as fc_json:
             page.get_by_role("button", name="Nhập JSON").click()
@@ -213,6 +213,52 @@ def run_suite(browser, python: str, root: Path) -> None:
         reconnect = page.locator("section.dataset-reconnect")
         expect(reconnect).to_be_visible(timeout=15000)
         expect(reconnect).to_contain_text("label_col")
+
+        def _custom_rf_project():
+            items = page.evaluate("async () => (await fetch('/api/v1/projects')).json()")
+            return next(p for p in items if p["project"]["name"] == "Local Custom RF")
+
+        # 4a. Upload new CSV missing `label_col` (has `target`) -> must NOT auto-switch target or save.
+        missing_target_csv = (
+            "f1,f2,f3,another,target\n"
+            + "\n".join(f"{i},{i * 2},{i % 5},{'X' if i % 2 == 0 else 'Y'},{'C0' if i % 3 == 0 else 'C1' if i % 3 == 1 else 'C2'}" for i in range(40))
+            + "\n"
+        ).encode("utf-8")
+        with page.expect_file_chooser() as fc_bad:
+            reconnect.get_by_role("button", name="Tải tệp CSV nguồn mới").click()
+        fc_bad.value.set_files({"name": "missing_label.csv", "mimeType": "text/csv", "buffer": missing_target_csv})
+        expect(reconnect.locator(".reconnect-preview")).to_be_visible(timeout=20000)
+        expect(reconnect.locator(".reconnect-preview")).to_contain_text('Tệp này chưa có cột nhãn "label_col"')
+        expect(reconnect.get_by_role("button", name="Xác nhận gắn vào dự án")).to_be_disabled()
+        reconnect.get_by_role("button", name="Hủy").click()
+        expect(reconnect.locator(".reconnect-preview")).to_have_count(0)
+        unchanged = _custom_rf_project()
+        assert unchanged["revision"] == 1, unchanged
+        assert unchanged["project"]["data"]["dataset_id"] == "unavailable"
+        assert unchanged["project"]["data"]["target"] == "label_col"
+        assert unchanged["project"]["classes"] == 2
+        assert unchanged["project"]["data"]["features"] == ["f1", "f3"]
+
+        # 4b. Upload CSV with BOTH `label_col` (2 classes) and `target` (3 classes) -> preview first, cancel keeps rev 1, confirm saves classes=2!
+        two_vs_three_csv = (
+            "f1,f2,f3,label_col,target\n"
+            + "\n".join(f"{i},{i * 2},{i % 5},{'A' if i % 2 == 0 else 'B'},{'C0' if i % 3 == 0 else 'C1' if i % 3 == 1 else 'C2'}" for i in range(42))
+            + "\n"
+        ).encode("utf-8")
+        with page.expect_file_chooser() as fc_ok:
+            reconnect.get_by_role("button", name="Tải tệp CSV nguồn mới").click()
+        fc_ok.value.set_files({"name": "two_class_label_col.csv", "mimeType": "text/csv", "buffer": two_vs_three_csv})
+        expect(reconnect.locator(".reconnect-preview")).to_be_visible(timeout=20000)
+        expect(reconnect.locator(".reconnect-preview")).to_contain_text("2 lớp")
+        expect(reconnect.get_by_role("button", name="Xác nhận gắn vào dự án")).to_be_enabled(timeout=20000)
+        # Cancel must leave the project completely untouched (still revision 1).
+        reconnect.get_by_role("button", name="Hủy").click()
+        expect(reconnect.locator(".reconnect-preview")).to_have_count(0)
+        still_unchanged = _custom_rf_project()
+        assert still_unchanged["revision"] == 1, still_unchanged
+        assert still_unchanged["project"]["data"]["dataset_id"] == "unavailable"
+
+        # Now inspect & confirm -> saves revision 2 with target="label_col", classes=2 (NOT 3), features=["f1", "f3"].
         reconnect.get_by_role("button", name="Kiểm tra & gắn dữ liệu").click()
         expect(
             reconnect.get_by_role("button", name="Xác nhận gắn vào dự án")
@@ -222,6 +268,11 @@ def run_suite(browser, python: str, root: Path) -> None:
         expect(page.locator(".project-bar .saved")).to_contain_text(
             "Đã lưu", timeout=15000
         )
+        attached = _custom_rf_project()
+        assert attached["revision"] == 2, attached
+        assert attached["project"]["data"]["target"] == "label_col", attached
+        assert attached["project"]["classes"] == 2, attached
+        assert attached["project"]["data"]["features"] == ["f1", "f3"], attached
 
         # 5. Account draft recovery on transient save failure & reload (#96)
         allow_mock_503 = True

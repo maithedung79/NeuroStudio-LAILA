@@ -12,16 +12,20 @@ export function DatasetReconnect({
   datasets,
   disabled,
   offline,
+  candidateDatasetId,
+  onCandidateConsumed,
   onAttach,
-  onUploadCsv,
+  onUploadCsvFile,
 }: {
   api: StudioApi;
   draft: Item;
   datasets: Item[];
   disabled: boolean;
   offline: boolean;
+  candidateDatasetId?: string | null;
+  onCandidateConsumed?: () => void;
   onAttach: (dataset: Item, profile: Item, target: string, features: string[]) => void;
-  onUploadCsv: () => void;
+  onUploadCsvFile: (file?: File) => void;
 }) {
   const t = (vi: string, en: string) => (getLanguage() === 'en' ? en : vi);
   const compatible = datasets
@@ -34,12 +38,23 @@ export function DatasetReconnect({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const ticket = useRef(0);
+  const csvInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (compatible.length && !compatible.some(d => d.id === chosenId)) {
       setChosenId(compatible[0].id);
     }
   }, [datasets, draft.task]);
+
+  useEffect(() => {
+    if (!candidateDatasetId) return;
+    if (!compatible.some(d => d.id === candidateDatasetId)) return;
+    const savedTarget = draft.data.target || 'target';
+    setChosenId(candidateDatasetId);
+    setTarget(savedTarget);
+    onCandidateConsumed?.();
+    void inspect(candidateDatasetId, savedTarget);
+  }, [candidateDatasetId, datasets]);
 
   useEffect(() => {
     setTarget(draft.data.target || 'target');
@@ -150,11 +165,21 @@ export function DatasetReconnect({
         >
           <Search size={15} />{t('Kiểm tra & gắn dữ liệu', 'Verify & inspect dataset')}
         </button>
+        <input
+          ref={csvInputRef}
+          type="file"
+          accept=".csv"
+          hidden
+          onChange={e => {
+            onUploadCsvFile(e.target.files?.[0]);
+            e.target.value = '';
+          }}
+        />
         <button
           type="button"
           className="primary"
           disabled={disabled || offline || loading}
-          onClick={onUploadCsv}
+          onClick={() => csvInputRef.current?.click()}
         >
           <Upload size={15} />{t('Tải tệp CSV nguồn mới', 'Upload new source CSV')}
         </button>
@@ -170,6 +195,9 @@ export function DatasetReconnect({
           <p className="fine">
             <strong>{selectedDataset.name}</strong> · {profile.rows} {t('dòng', 'rows')} · {profile.columns.length}{' '}
             {t('cột', 'columns')}
+            {draft.task !== 'regression' && hasTarget && typeof profile.classes === 'number'
+              ? ` · ${profile.classes} ${t('lớp', 'classes')}`
+              : ''}
           </p>
           {!hasTarget && (
             <div className="banner warning" role="alert">

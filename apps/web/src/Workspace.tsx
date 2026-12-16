@@ -148,6 +148,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
   const [environments, setEnvironments] = useState<EnvironmentHistory | null>(null);
   const [filter, setFilter] = useState('');
   const [cell, setCell] = useState<[number, number] | null>(null);
+  const [reconnectCandidate, setReconnectCandidate] = useState<{ projectId: string; datasetId: string } | null>(null);
 
   const importRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
@@ -310,11 +311,17 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
     pendingTrainKeyRef: pendingTrainKey,
   });
 
+  const onReconnectCandidate = useCallback((projectId: string, datasetId: string) => {
+    setReconnectCandidate({ projectId, datasetId });
+  }, []);
+  const clearReconnectCandidate = useCallback(() => setReconnectCandidate(null), []);
+
   const {
     importing,
     pausedImports,
     buildImportedProject,
     upload,
+    uploadForReconnect,
     uploadFolder,
     uploadSplits,
     handleImportFailure,
@@ -341,6 +348,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
     setError,
     setNotice,
     openStudioDataLab,
+    onReconnectCandidate,
   });
 
   const selectExperiment = useCallback(
@@ -1462,6 +1470,9 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
                     workerOffline={workerOffline}
                     importRef={importRef}
                     folderRef={folderRef}
+                    uploadForReconnect={uploadForReconnect}
+                    reconnectCandidateId={reconnectCandidate?.projectId === record.id ? reconnectCandidate.datasetId : null}
+                    onReconnectCandidateConsumed={clearReconnectCandidate}
                     edit={edit}
                     setError={setError}
                     setNotice={setNotice}

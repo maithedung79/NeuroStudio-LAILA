@@ -35,6 +35,7 @@ interface UseDatasetImportsOptions {
   setError: Dispatch<SetStateAction<string>>;
   setNotice: Dispatch<SetStateAction<string>>;
   openStudioDataLab: () => void;
+  onReconnectCandidate: (projectId: string, datasetId: string) => void;
 }
 
 export function useDatasetImports({
@@ -56,6 +57,7 @@ export function useDatasetImports({
   setError,
   setNotice,
   openStudioDataLab,
+  onReconnectCandidate,
 }: UseDatasetImportsOptions) {
   const importReads = useRef(new Map<string, number>());
   const [pausedImports, setPausedImports] = useState<string[]>([]);
@@ -161,6 +163,26 @@ export function useDatasetImports({
       }
     },
     [api, importErrorMessage, prepareImportIntent, runImportSubmission, setError, setNotice],
+  );
+
+  const uploadForReconnect = useCallback(
+    async (file?: File) => {
+      if (!file) return;
+      try {
+        if (!recordRef.current || pageRef.current !== 'studio') return;
+        if (!file.name.toLowerCase().endsWith('.csv')) {
+          throw Error(langTxt('Chỉ chấp nhận tệp .csv khi gắn lại dữ liệu bảng.', 'Choose a .csv file to reconnect tabular data.'));
+        }
+        const intent: PendingImport = { mode: 'reconnect_preview', projectId: recordRef.current.id, image: false };
+        const form = new FormData();
+        form.append('file', file);
+        await runImportSubmission(intent, () => api<RunSummary>('/datasets/import', form), t('Đang nhập và kiểm tra dữ liệu…'));
+      } catch (error) {
+        setNotice('');
+        setError(importErrorMessage(error));
+      }
+    },
+    [api, importErrorMessage, pageRef, recordRef, runImportSubmission, setError, setNotice],
   );
 
   const uploadFolder = useCallback(
@@ -310,6 +332,15 @@ export function useDatasetImports({
             ),
           );
         }
+      } else if (intent?.mode === 'reconnect_preview' && data && unchanged() && intent.projectId === recordRef.current?.id && pageRef.current === 'studio') {
+        // Never silently mutate or autosave the project on upload; route through DatasetReconnect preview & confirmation.
+        onReconnectCandidate(intent.projectId, data.id);
+        setNotice(
+          langTxt(
+            `Đã tải "${data.name}". Kiểm tra cột nhãn và đặc trưng rồi xác nhận gắn vào dự án.`,
+            `Uploaded "${data.name}". Verify target and features before confirming attachment.`,
+          ),
+        );
       } else if (intent?.mode === 'attach' && data && unchanged() && intent.projectId === recordRef.current?.id && pageRef.current === 'studio') {
         const prev = draftRef.current;
         const cols: string[] = preview?.kind === 'tabular' && Array.isArray(preview.columns) ? preview.columns.map((c) => c.name) : [];
@@ -317,11 +348,12 @@ export function useDatasetImports({
         const savedFeatures: string[] = Array.isArray(prev?.data.features) ? prev.data.features : [];
         const missingFeatures = savedFeatures.length && cols.length ? savedFeatures.filter((f) => !cols.includes(f) || f === nextTarget) : [];
         const nextFeatures = missingFeatures.length === 0 ? savedFeatures : [];
+        const previewMatchesTarget = preview?.kind !== 'tabular' || nextTarget === 'target';
         edit((p) => {
           p.data.dataset_id = data.id;
           p.data.target = nextTarget;
           p.data.features = nextFeatures;
-          if (p.task !== 'regression' && preview?.classes && preview.classes > 1) {
+          if (previewMatchesTarget && p.task !== 'regression' && preview?.classes && preview.classes > 1) {
             p.classes = preview.classes;
             if (p.backend === 'torch') {
               const model = p.graphs.find((g) => g.kind === 'model');
@@ -330,7 +362,7 @@ export function useDatasetImports({
             }
           }
         });
-        setProfile(preview || null);
+        setProfile(previewMatchesTarget ? preview || null : null);
         openStudioDataLab();
         setNotice(
           missingFeatures.length
@@ -341,7 +373,7 @@ export function useDatasetImports({
             : t('Đã chọn dữ liệu vừa nhập. Kiểm tra nhãn, số lớp và chia tập trước khi huấn luyện.'),
         );
         const currentDraft = draftRef.current;
-        if (preview?.kind === 'tabular' && !preview.classes && currentDraft && currentDraft.task !== 'regression') {
+        if (preview?.kind === 'tabular' && currentDraft && (!previewMatchesTarget || (!preview.classes && currentDraft.task !== 'regression'))) {
           await api('/datasets/' + data.id + '/profile', { target: currentDraft.data.target });
         }
       } else {
@@ -360,6 +392,7 @@ export function useDatasetImports({
       draftRef,
       edit,
       navigationRef,
+      onReconnectCandidate,
       openStudioDataLab,
       pageRef,
       recordRef,
@@ -389,6 +422,7 @@ export function useDatasetImports({
     pausedImports,
     buildImportedProject,
     upload,
+    uploadForReconnect,
     uploadFolder,
     uploadSplits,
     handleImportFailure,

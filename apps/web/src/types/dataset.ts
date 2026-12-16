@@ -57,4 +57,5 @@ export interface TransformPreview {
 
 export type PendingImport =
   | { mode: 'create'; image: boolean; task: TaskKind; target?: string; activeProjectIdAtStart: string | null }
-  | { mode: 'attach'; projectId: string; image: boolean };
+  | { mode: 'attach'; projectId: string; image: boolean }
+  | { mode: 'reconnect_preview'; projectId: string; image: false };
