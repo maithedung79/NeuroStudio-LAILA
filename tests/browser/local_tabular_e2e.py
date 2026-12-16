@@ -312,6 +312,74 @@ def test_retry_target(page, python, work):
     print("PASS #78 missing, transient, changed revision, duplicate and lost response")
 
 
+def test_studio_retry_revision(page, python, work):
+    from local_api import LocalApi
+    from local_import import _wait_job_terminal
+
+    with studio(python, work / "retry-studio", free_port(), local=True) as url:
+        api = LocalApi(page, url)
+        templates = api.get("templates").json()
+        project = api.write("projects", data=templates["iris"])
+        path = "projects/" + project["id"]
+        job = api.write("runs", data={"project_id": project["id"], "revision": 1})
+        api.write("runs/" + job["id"] + "/cancel", data={})
+        page.goto(url)
+        assert _wait_job_terminal(page, job["id"])["state"] == "CANCELLED"
+        api.write(path, "PUT", data={"revision": 1, "project": templates["regression"]})
+        page.reload()
+        page.locator(".open-project").click()
+        nav(page, "Huấn luyện")
+        retry = page.get_by_role("button", name="Chạy lại", exact=True)
+        expect(retry).to_be_enabled()
+        posts = []
+
+        def record_post(request):
+            if request.method == "POST" and request.url.endswith("/runs"):
+                posts.append(request.post_data_json)
+
+        page.on("request", record_post)
+        with page.expect_event("dialog") as prompt:
+            page.once("dialog", lambda d: d.dismiss())
+            retry.click()
+        assert "v1 · iris · LogisticRegression" in prompt.value.message
+        assert "v2 · diabetes · Ridge" in prompt.value.message
+        expect(retry).to_be_enabled()
+        assert not posts and len(api.get("runs").json()) == 1
+
+        # A response from the training lab must not submit after leaving it.
+        held = []
+        page.route("**/api/v1/" + path, lambda route: held.append(route), times=1)
+        with page.expect_request("**/api/v1/" + path):
+            retry.click()
+        page.locator(".bottom-nav").get_by_role("button", name="Tiếp theo").click()
+        expect(page.locator(".run-picker")).to_be_visible()
+        dialogs = []
+
+        def unexpected(dialog):
+            dialogs.append(dialog.message)
+            dialog.dismiss()
+
+        page.on("dialog", unexpected)
+        held[0].continue_()
+        expect(page.get_by_role("button", name="Dữ liệu 01", exact=True)).to_be_enabled()
+        page.remove_listener("dialog", unexpected)
+        assert not dialogs and not posts
+
+        nav(page, "Huấn luyện")
+        page.once("dialog", lambda d: d.accept())
+        with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/runs")) as submitted:
+            retry.dblclick()
+        result = api.wait_for_job(submitted.value.json())
+        assert len(posts) == 1 and posts[0]["idempotency_key"]
+        assert result["project_id"] == project["id"]
+        assert result["spec"]["project_revision"] == posts[0]["revision"] == 2
+        assert result["spec"]["dataset"]["id"] == "diabetes"
+        assert len(api.get("runs").json()) == 2
+        page.remove_listener("request", record_post)
+        page.goto("about:blank")
+    print("PASS #78 studio retry checks the old run, revision, cancellation and navigation")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python", type=Path, required=True)
@@ -323,6 +391,7 @@ def main():
         page = context.new_page()
         work = Path(temp).resolve()
         test_retry_target(page, str(args.python.absolute()), work)
+        test_studio_retry_revision(page, str(args.python.absolute()), work)
         test_51_onboarding_search_history_trash_and_restart(page, str(args.python.absolute()), work)
         test_52_to_55_data_graph_compare_predict_and_export_parity(page, str(args.python.absolute()), work)
         context.close()
