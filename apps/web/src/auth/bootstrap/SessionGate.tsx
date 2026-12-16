@@ -191,16 +191,47 @@ function BoundWorkspace({
 }) {
   // A new account gets an entirely new workspace, including editor state, polls and event streams.
   const [controller] = useState(() => new AbortController());
+  const backgroundRequests = useRef(new Set<AbortController>());
   useEffect(() => {
-    const stop = () => controller.abort();
+    const abortBackground = () => {
+      for (const req of backgroundRequests.current) req.abort();
+      backgroundRequests.current.clear();
+    };
+    const stop = () => {
+      abortBackground();
+      controller.abort();
+    };
+    // WebKit may cancel in-flight fetches during document teardown before pagehide fires.
+    window.addEventListener('beforeunload', abortBackground);
     window.addEventListener('pagehide', stop);
     return () => {
+      window.removeEventListener('beforeunload', abortBackground);
       window.removeEventListener('pagehide', stop);
-      controller.abort();
+      stop();
     };
   }, [controller]);
   const api = useMemo<WorkspaceSession['api']>(() => {
-    const request = workspaceApi(session, fetch, controller.signal, () => void sync());
+    const trackedFetch: typeof fetch = (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const method = (init?.method || 'GET').toUpperCase();
+      const isBackground =
+        method === 'GET' || url.includes('/api/v1/local/state') || url.includes('/api/v1/graphs/validate');
+      if (!isBackground) return fetch(input, init);
+      const reqController = new AbortController();
+      const parentSignal = init?.signal;
+      const onParentAbort = () => reqController.abort();
+      if (parentSignal?.aborted) {
+        reqController.abort();
+      } else {
+        parentSignal?.addEventListener('abort', onParentAbort, { once: true });
+      }
+      backgroundRequests.current.add(reqController);
+      return fetch(input, { ...init, signal: reqController.signal }).finally(() => {
+        backgroundRequests.current.delete(reqController);
+        parentSignal?.removeEventListener('abort', onParentAbort);
+      });
+    };
+    const request = workspaceApi(session, trackedFetch, controller.signal, () => void sync());
     return async (path: string, body?: unknown, method?: string) => {
       try {
         const data = await request(path, body, method);

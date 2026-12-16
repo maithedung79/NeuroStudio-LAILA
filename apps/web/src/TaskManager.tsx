@@ -12,7 +12,7 @@ type Job = {
   state: string;
   created: number;
   compute_seconds?: number;
-  error?: string;
+  error?: string | null;
   project_id?: string | null;
   project_revision?: number | null;
   model_type?: string | null;
