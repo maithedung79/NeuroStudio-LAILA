@@ -17,6 +17,11 @@ type Props = Preferences & {
   onAuthenticated: (session: AuthSession) => Promise<void>;
 };
 
+const steps = {
+  vi: ['01 Dữ liệu', '02 Mô hình', '03 Huấn luyện', '04 Đánh giá', '05 Xuất Python'],
+  en: ['01 Data', '02 Model', '03 Train', '04 Evaluate', '05 Export Python'],
+};
+
 const lessons = {
   vi: [
     ['Khám phá dữ liệu', 'Từ 150 mẫu hoa Iris, tìm hiểu những đặc trưng giúp máy tính phân biệt ba loài hoa.'],
@@ -90,6 +95,9 @@ export function Welcome({
             <h1>{heading}</h1>
             <p>{text}</p>
           </div>
+          <ol className="welcome-steps" aria-label={en ? 'Five workspace steps' : 'Năm bước thực hành'}>
+            {steps[language].map(step => <li key={step}>{step}</li>)}
+          </ol>
           <div className="welcome-pager">
             <div className="welcome-indicators">
               {lessons[language].map(([title], i) => (
@@ -161,6 +169,25 @@ export function Welcome({
               <div className="workspace-privacy"><LockKeyhole size={14}/>
                 {en ? 'Each account has its own private workspace.' : 'Mỗi tài khoản có không gian làm việc riêng.'}
               </div>
+              <details className="welcome-guide">
+                <summary>
+                  {en
+                    ? 'How LAILA works · importing projects from local mode'
+                    : 'Quy trình 5 bước & cách mang dự án từ bản cá nhân lên'}
+                </summary>
+                <div className="welcome-guide-body">
+                  <p>
+                    {en
+                      ? '1. Explore or upload CSV data → 2. Configure blocks and train/val/test splits → 3. Monitor training metrics → 4. Compare runs, predict CSV batches and export an A4 HTML report → 5. Download standalone Python code.'
+                      : '1. Nhập CSV hoặc chọn mẫu → 2. Dựng mô hình và kiểm tra chia tập → 3. Huấn luyện trực quan → 4. So sánh lượt chạy, dự đoán lô CSV và xuất báo cáo A4 → 5. Tải mã nguồn Python độc lập.'}
+                  </p>
+                  <p>
+                    {en
+                      ? 'Migrating from --local: export a Project JSON from Version history or Export Lab on your PC, sign in here, click Import JSON on My projects, then use Reconnect source dataset in Data Lab to attach your CSV without losing your model.'
+                      : 'Chuyển dự án từ bản cá nhân (--local): tải Project JSON trong Lịch sử phiên bản hoặc bước Xuất dự án trên máy cá nhân, đăng nhập tại đây, chọn Nhập JSON rồi gắn lại tệp CSV ở Bước 1 (Dữ liệu) mà vẫn giữ nguyên cấu hình mô hình.'}
+                  </p>
+                </div>
+              </details>
             </>
           ) : (
             <div className="welcome-state" role="status">

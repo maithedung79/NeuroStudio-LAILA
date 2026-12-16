@@ -16,6 +16,7 @@ import {DatasetLibrary} from './DatasetLibrary';
 import {DatasetReconnect} from './DatasetReconnect';
 import {ProjectLibrary, RenameProject, TrashProject, VersionHistory} from './projects/ProjectLibrary';
 import {LocalDraftRecovery, useLocalDraft, validSplit} from './projects/LocalDraft';
+import {draftStorageKey} from './projects/draftStorage';
 import type {SavedProject} from './projects/ProjectLibrary';
 import {WorkspaceError} from './auth/bootstrap/session';
 import './workspace.css';
@@ -83,8 +84,11 @@ export default function Workspace(props: WorkspaceSession & Preferences){
  const workspaceScope=user?.id||system?.data_directory||'local';
  function readStepStore(key:string):Any{try{const raw=localStorage.getItem(key);return raw?JSON.parse(raw):null}catch{return null}}
  function writeStepStore(key:string,val:Any){try{localStorage.setItem(key,JSON.stringify(val))}catch{}}
- const localFolder = !user && ready ? system?.data_directory : undefined;
- const draftUnavailable = useLocalDraft(localFolder,record,draft,dirty);
+ const draftScopeKey = ready
+  ? (user ? draftStorageKey({kind: 'account', userId: user.id})
+    : system?.data_directory ? draftStorageKey({kind: 'local', folder: system.data_directory}) : undefined)
+  : undefined;
+ const draftUnavailable = useLocalDraft(draftScopeKey,record,draft,dirty);
  const experimentDrafts=useExperimentDrafts();
  const [saveFailed,setSaveFailed] = useState(false);
  const [renaming,setRenaming]=useState(false);
@@ -113,7 +117,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
   try{const r=await promise;if(saveFailed)setError('');setSaveFailed(false);recordRef.current=r;setRecord(r);setDirty(JSON.stringify(draftRef.current)!==JSON.stringify(p));setProjects(prev=>[r,...prev.filter(x=>x.id!==r.id)]);return r}
   catch(e){
    if(e instanceof WorkspaceError && (e.status===409||e.status===404))setConflict(true);
-   if(!user)setSaveFailed(true);
+   setSaveFailed(true);
    alertError(e);throw e
   }finally{savingRef.current=null;setSaving(false)}
  }
@@ -548,10 +552,10 @@ export default function Workspace(props: WorkspaceSession & Preferences){
  const modalityMismatch=!!draft&&!!selectedDataset&&!compatibleDataset(selectedDataset);
  const gpuOptions=doctor?.engine_python===system?.engine_python&&doctor?.cuda_available?Array.from({length:doctor.cuda_device_count||0},(_,i)=>i):[];
  const txt=(vi:string,en:string)=>language==='vi'?vi:en;
- const storageWarning=localFolder&&draftUnavailable
+ const storageWarning=draftScopeKey&&draftUnavailable
   ?txt('Trình duyệt không giữ được bản nháp. Lưu hoặc tải JSON trước khi rời trang.','Draft storage unavailable. Save or download JSON before leaving.')
   :null;
- const downloadDraft=localFolder&&dirty&&
+ const downloadDraft=draftScopeKey&&dirty&&
   <button className="text-btn" onClick={()=>downloadJson('LAILA-draft.json',draft)}>
    <Download size={16}/>{txt('Tải JSON','Download JSON')}
   </button>;
@@ -565,7 +569,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
  return <AccountMode.Provider value={!!user}><div className={'app '+(advanced?'advanced-mode':'guided-mode')}>
   <a className="skip-link" href="#main-content">{txt('Chuyển đến nội dung chính','Skip to main content')}</a>
   <WorkspaceNav {...nav}/>
-  {localFolder&&<LocalDraftRecovery key={localFolder} folder={localFolder} projects={projects} api={api}
+  {draftScopeKey&&<LocalDraftRecovery key={draftScopeKey} storageKey={draftScopeKey} projects={projects} api={api}
     open={addAndOpen} copyName={copyName} download={downloadJson}/>}
   {historySource&&<VersionHistory source={historySource} api={api} datasets={datasets} close={()=>setHistorySource(null)}
     download={downloadJson} restored={entry=>{
@@ -580,7 +584,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
     close={()=>setRenaming(false)} apply={name=>{edit(project=>{project.name=name});setRenaming(false)}}/>}
   <main id="main-content" tabIndex={-1}>
    <WorkspaceHeader prefs={props} nav={nav} name={draft?.name} device={device}/>
-   {localFolder&&dirty&&!conflict&&(saveFailed||draftUnavailable)&&<div className="banner warning save-conflict local-draft" role="alert">
+   {draftScopeKey&&dirty&&!conflict&&(saveFailed||draftUnavailable)&&<div className="banner warning save-conflict local-draft" role="alert">
     <span>{error&&saveFailed&&<>{error} </>}{storageWarning??txt('Bản nháp chỉ còn trong tab này. Thử lưu lại hoặc tải JSON trước khi đóng tab.','This draft is only in this tab. Retry saving or download JSON before closing.')}</span>
     <button className="secondary" disabled={busy||saving} onClick={()=>act(save)}>{txt('Thử lưu lại','Retry save')}</button>
     {downloadDraft}
@@ -595,7 +599,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
    </div>}
    {user&&page==='account'&&<AccountSettings {...props} user={user} save={save} reload={refreshLibrary}/>}
    {user&&page==='setup'&&<Environment system={system}/>}
-   {error&&!deleteTarget&&!conflict&&!(localFolder&&dirty&&saveFailed)&&<div className="banner error" role="alert"><AlertCircle size={18}/><span>{error}</span><button onClick={()=>setError('')} aria-label={t("Đóng lỗi")}><X size={16}/></button></div>}
+   {error&&!deleteTarget&&!conflict&&!(draftScopeKey&&dirty&&saveFailed)&&<div className="banner error" role="alert"><AlertCircle size={18}/><span>{error}</span><button onClick={()=>setError('')} aria-label={t("Đóng lỗi")}><X size={16}/></button></div>}
    {pausedImports.map(id=><div key={id} role="alert" className="banner warning">
     <span>{txt('Đã nhập nhưng chưa đọc được kết quả. Không cần gửi lại tệp.','Import complete but the result is unavailable. No need to upload again.')} {id.slice(0,8)}</span>
     <button className="secondary" onClick={()=>{

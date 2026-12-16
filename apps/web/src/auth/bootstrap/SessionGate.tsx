@@ -8,6 +8,7 @@ import { Welcome } from './Welcome';
 import { EmailFlow } from './EmailFlow';
 import { bootstrap, confirmSession, emailLink, workspaceApi, WorkspaceError } from './session';
 import type { BrowserSession, WorkspaceSession } from './session';
+import { clearAccountDrafts, clearOtherAccountDrafts, defaultSessionStorage } from '../../projects/draftStorage';
 
 export type Preferences = {
   language: Language;
@@ -69,6 +70,8 @@ export function SessionGate({ children }: { children: (props: WorkspaceSession &
     try {
       const session = await bootstrap(fetch);
       if (generation.current !== request) return;
+      if (session.current) clearOtherAccountDrafts(defaultSessionStorage(), session.current.user.id);
+      else if (session.accounts) clearAccountDrafts(defaultSessionStorage());
       setBrowser(session);
       if (session.current || !session.accounts) setMessage(null);
       else if (session.expired) setMessage('expired');
@@ -81,6 +84,7 @@ export function SessionGate({ children }: { children: (props: WorkspaceSession &
     void sync();
     function onChange(event: StorageEvent) {
       if (event.key !== signalKey) return;
+      if (!event.newValue?.startsWith('profile-')) clearAccountDrafts(defaultSessionStorage());
       setMessage(null);
       setForgot(false);
       void sync(!event.newValue?.startsWith('profile-'));
@@ -133,10 +137,12 @@ export function SessionGate({ children }: { children: (props: WorkspaceSession &
         retry={() => void sync()}
         onAuthenticated={async ({ user }) => {
           if (!browser) return;
+          clearOtherAccountDrafts(defaultSessionStorage(), user.id);
           const request = ++generation.current;
           try {
             const current = await confirmSession(browser, user.id);
             if (generation.current !== request) return;
+            clearOtherAccountDrafts(defaultSessionStorage(), current.user.id);
             setBrowser({ ...browser, current, expired: false });
             setMessage(null);
             announce('account');
@@ -159,6 +165,7 @@ export function SessionGate({ children }: { children: (props: WorkspaceSession &
         announce('profile');
       }}
       onExit={(reason) => {
+        clearAccountDrafts(defaultSessionStorage());
         setMessage(reason);
         void sync();
         announce('account');
@@ -219,11 +226,13 @@ function BoundWorkspace({
     logout: async () => {
       try {
         await session.client.logout();
+        clearAccountDrafts(defaultSessionStorage());
         if (!controller.signal.aborted) onExit('logout');
       } catch (error) {
-        if (error instanceof AuthClientError && (error.status === 401 || error.code === 'CSRF_REJECTED'))
+        if (error instanceof AuthClientError && (error.status === 401 || error.code === 'CSRF_REJECTED')) {
+          clearAccountDrafts(defaultSessionStorage());
           await sync();
-        else throw error;
+        } else throw error;
       }
     },
   });
