@@ -232,17 +232,29 @@ export default function Workspace(props: WorkspaceSession & Preferences){
   setProjects(previous=>[entry,...previous.filter(p=>p.id!==entry.id)]);
   open(entry)
  }
+ function finishCopy(entry:SavedProject,unchanged:boolean){
+  if(unchanged)return addAndOpen(entry);
+  setProjects(previous=>[entry,...previous.filter(p=>p.id!==entry.id)]);
+  setNotice(langTxt('Đã tạo bản sao. Các chỉnh sửa mới hơn vẫn ở bản nháp đang mở.','Copy created. Your newer edits are still in the open draft.'));
+ }
+ async function saveBeforeOpening(){
+  const leaving=draftRef.current;
+  const current=await save();
+  if(draftRef.current!==leaving)throw Error(langTxt('Bản nháp vừa thay đổi. Hãy thử lại.','Draft changed. Please try again.'));
+  return current;
+ }
  function duplicate(entry:SavedProject){
   return act(async()=>{
-   const saved=await save();
+   const saved=await saveBeforeOpening();
+   const leaving=draftRef.current;
    const source=saved?.id===entry.id?saved:entry;
    const copy=await api('/projects/'+source.id+'/clone',{name:copyName(source.project.name)});
-   addAndOpen(copy)
+   finishCopy(copy,draftRef.current===leaving)
   })
  }
  function showHistory(entry:SavedProject){
   return act(async()=>{
-   const current=await save();
+   const current=await saveBeforeOpening();
    setHistorySource(current?.id===entry.id?current:entry)
   })
  }
@@ -253,16 +265,10 @@ export default function Workspace(props: WorkspaceSession & Preferences){
    // The editor is still live while the request is in flight. A response
    // only covers the draft that was submitted, even after a confirmed discard.
    const unchanged=()=>draftRef.current===draft&&recordRef.current===source;
-   const keepEdits=()=>setNotice(asCopy
-    ?langTxt('Đã tạo bản sao. Các chỉnh sửa mới hơn vẫn ở bản nháp đang mở.','Copy created. Your newer edits are still in the open draft.')
-    :langTxt('Bản nháp vừa thay đổi nên chưa tải lại dự án.','The draft changed, so the project was not reloaded.'));
+   const keepEdits=()=>setNotice(langTxt('Bản nháp vừa thay đổi nên chưa tải lại dự án.','The draft changed, so the project was not reloaded.'));
    if(asCopy){
     const entry=await api('/projects',{...draft,name:copyName(draft.name)});
-    if(unchanged())addAndOpen(entry);
-    else{
-     setProjects(previous=>[entry,...previous.filter(p=>p.id!==entry.id)]);
-     keepEdits();
-    }
+    finishCopy(entry,unchanged());
     await refreshLibrary();
     return;
    }
