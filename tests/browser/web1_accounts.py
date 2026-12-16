@@ -41,6 +41,37 @@ def _batch_csv() -> bytes:
     ).encode("utf-8")
 
 
+def _check_account_report(page, report, browser, note):
+    offline = browser.new_context(offline=True)
+    viewer = offline.new_page()
+    errors = []
+    viewer.on("pageerror", lambda error: errors.append(str(error)))
+    viewer.on("request", lambda request: errors.append(request.url))
+    try:
+        for lang, button, heading in (
+            ("vi", "Tải báo cáo HTML", "Báo cáo thí nghiệm"),
+            ("en", "Download HTML", "Experiment report"),
+        ):
+            if lang == "en":
+                report.get_by_role("checkbox").check()
+                page.locator("button.language-toggle").click()
+            with page.expect_download() as download:
+                report.get_by_role("button", name=button).click()
+            html = download.value.path().read_text(encoding="utf-8")
+            assert "@page{size:A4" in html
+            viewer.set_content(html)
+            expect(viewer.locator("html")).to_have_attribute("lang", lang)
+            expect(viewer.locator("h1")).to_have_text(heading)
+            expect(viewer.locator("article")).to_contain_text("Accuracy")
+            expect(viewer.locator("script, img, link")).to_have_count(0)
+            assert (note in viewer.locator("body").inner_text()) == (lang == "en")
+        page.get_by_role("button", name="Đổi sang tiếng Việt").press("Enter")
+        expect(page.locator("html")).to_have_attribute("lang", "vi")
+        assert not errors, errors
+    finally:
+        offline.close()
+
+
 def _seed_local_workspace(python: str, root: Path) -> Path:
     json_path = root.parent / "local_custom_rf.json"
     local_dir = root / "datasets" / ("a" * 32)
@@ -147,7 +178,8 @@ def run_suite(browser, python: str, root: Path) -> None:
         exp = page.locator(".experiments")
         expect(exp).to_be_visible()
         exp.get_by_label("Tên lượt chạy").fill("Lượt A đầu")
-        exp.get_by_label("Ghi chú").fill("Kiểm tra tài khoản Web 1.")
+        note = "Kiểm tra tài khoản Web 1 <img src=x> & ghi chú."
+        exp.get_by_label("Ghi chú").fill(note)
         exp.get_by_role("button", name="Lưu ghi chú").click()
         expect(exp).to_contain_text("Đã lưu ghi chú", timeout=15000)
         exp.get_by_role("button", name="Chọn làm lượt tốt nhất").click()
@@ -157,7 +189,7 @@ def run_suite(browser, python: str, root: Path) -> None:
         report = exp.locator("details.experiment-report")
         report.locator("summary").click()
         expect(report.locator("iframe")).to_be_visible()
-        expect(report.get_by_role("button", name="Tải báo cáo HTML")).to_be_enabled()
+        _check_account_report(page, report, browser, note)
 
         batch = page.locator("details.batch-predict")
         expect(batch).to_be_visible()
