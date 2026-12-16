@@ -43,3 +43,21 @@ export function csvCell(value:unknown){
   const safe=typeof value==='string'&&/^\s*[=+@-]/.test(raw)&&!Number.isFinite(Number(raw))?"'"+raw:raw;
   return '"'+safe.replace(/"/g,'""')+'"';
 }
+
+export function predictionHeaders(fields:string[], source:string[]){
+  // Compare the actual CSV cells. Formula escaping can make two names identical.
+  const used=new Set(fields.map(csvCell));
+  const originals=new Set(source.map(csvCell));
+  return fields.concat(source.map(name=>{
+    let candidate=name;
+    if(used.has(csvCell(name))){
+      let index=1;
+      do {
+        candidate=(index===1?'source_':'source_'+index+'_')+name;
+        index++;
+      } while(used.has(csvCell(candidate))||originals.has(csvCell(candidate)));
+    }
+    used.add(csvCell(candidate));
+    return candidate;
+  }));
+}

@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {getLanguage} from './i18n';
-import {csvCell,maxBytes,maxRows,readCsv} from './csv';
+import {csvCell,maxBytes,maxRows,predictionHeaders,readCsv} from './csv';
 import type {StudioApi} from './auth/bootstrap/session';
 import {terminal} from './jobLabels';
 import {booleanFeature} from './predictionValues';
@@ -114,7 +114,8 @@ export function BatchPredict({api,run,offline}:{api:StudioApi;run:any;offline:bo
   }
   function download(){
     if(!table||busy)return;
-    const header=['line','run_id','status','error',...(regression?['value']:['label',...labels.map(l=>'probability_'+l)]),...(include?table.headers:[])];
+    const fields=['line','run_id','status','error',...(regression?['value']:['label',...labels.map(l=>'probability_'+l)])];
+    const header=predictionHeaders(fields,include?table.headers:[]);
     const output=results.map((r,i)=>[
       table.rows[i].line,run.id,r.error?'error':'ok',r.error??'',
       ...(regression?[r.value]:[r.label,...labels.map((_,k)=>r.scores?.[k])]),
@@ -150,6 +151,7 @@ export function BatchPredict({api,run,offline}:{api:StudioApi;run:any;offline:bo
       </div>
       {results.length>0&&<>
         <label><input type="checkbox" checked={include} onChange={e=>includeSource(e.target.checked)}/>{tr('Kèm cột gốc','Include original fields')}</label>
+        {include&&<p className="fine">{tr('Cột gốc trùng tên sẽ được thêm tiền tố source_ và số thứ tự nếu cần.','Original fields with duplicate names get a source_ prefix and a number if needed.')}</p>}
         <button className="secondary" disabled={busy} onClick={download}>{state==='done'?tr('Tải kết quả CSV','Download results CSV'):tr('Tải phần đã xử lý','Download partial results')}</button>
         <div className="table-scroll" style={{maxHeight:300}}><table><thead><tr><th>{tr('Dòng','Line')}</th><th>{tr('Kết quả','Result')}</th></tr></thead><tbody>
           {results.map((r,i)=><tr key={i}><td>{table.rows[i].line}</td><td>{r.error??r.value??r.label}</td></tr>)}

@@ -213,8 +213,11 @@ def batch_csv(page, api, run, python, directory):
     data = [{"x": i, "y": i % 7} for i in range(100)]
     data[40]["x"] = "lỗi"
     load(
-        "\ufeffy,Tên,cột khác\r\n"
-        + "".join(f'{row["y"]},"Lớp, A",{row["x"]}\r\n' for row in data)
+        "\ufeffy,Tên,cột khác,label,source_label,status,error,run_id,line,probability_0,=x,'=x\r\n"
+        + "".join(
+            f'{row["y"]},"Lớp, A",{row["x"]},old,kept,stale,bad,other,0,99,=x,raw\r\n'
+            for row in data
+        )
     )
     expect(panel.get_by_role("alert")).to_contain_text("Thiếu cột")
     panel.locator("select").first.select_option(label="cột khác")
@@ -229,6 +232,22 @@ def batch_csv(page, api, run, python, directory):
         rows[40]["status"] == "error" and rows[40]["line"] == "42" and rows[40]["error"]
     )
     assert all(row["run_id"] == run["id"] for row in rows)
+    panel.get_by_role("checkbox", name="Kèm cột gốc").check()
+    with page.expect_download() as download:
+        panel.get_by_role("button", name="Tải kết quả CSV").click()
+    with download.value.path().open(encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f)
+        assert len(reader.fieldnames) == len(set(reader.fieldnames)), reader.fieldnames
+        original = list(reader)
+    assert len(original) == len(rows)
+    for combined, prediction in zip(original, rows, strict=True):
+        assert all(combined[key] == value for key, value in prediction.items())
+        assert combined["Tên"] == "Lớp, A"
+        assert combined["source_label"] == "kept" and combined["source_2_label"] == "old"
+        assert combined["source_status"] == "stale" and combined["source_error"] == "bad"
+        assert combined["source_run_id"] == "other" and combined["source_line"] == "0"
+        assert combined["source_probability_0"] == "99"
+        assert combined["'=x"] == "'=x" and combined["source_'=x"] == "raw"
     check_export(api, run, python, directory)
     (directory / "input.json").write_text(
         json.dumps(data[:40] + data[41:]), encoding="utf-8"
@@ -244,7 +263,7 @@ def batch_csv(page, api, run, python, directory):
         assert row["label"] == str(pred["label"])
         for label, score in zip(run["manifest"]["labels"], pred["scores"], strict=True):
             assert abs(float(row["probability_" + str(label)]) - score) < 1e-5
-    print("PASS #87 BOM, mapping, cancellation, limits and CLI parity on 99 valid rows")
+    print("PASS #87 BOM, mapping, cancellation, distinct source fields and CLI parity on 99 valid rows")
 
 
 def strict_batch_csv(page, python, root):
