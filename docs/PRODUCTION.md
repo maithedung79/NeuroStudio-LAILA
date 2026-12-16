@@ -120,6 +120,62 @@ Bổ sung cho bài `bwrap` ở trên, bộ [tests/ops/load_rehearsal.py](../test
 | Mất `neurostudio-broker` giữa chừng & phục hồi | `uv run --no-sync python tests/ops/load_rehearsal.py --skip-load --skip-disk-rollback` | Đọc/lưu dự án giữ `200`, tác vụ mới trả `503 WORKER_UNAVAILABLE`, `0` lần fallback `subprocess.Popen` trên web, tự phục hồi về `200` |
 | Giả lập đầy đĩa `ENOSPC` & nâng cấp/quay lui kho tạm | `uv run --no-sync pytest -q tests/test_web2_rehearsal.py tests/test_production.py tests/test_maintenance.py` | Đích lỗi sạch, giữ nguyên nguồn và SHA-256 ZIP, quay lui phiên bản dự án/tiến độ học và vô hiệu hóa cookie cũ |
 
+## Chỉ số vận hành, ngưỡng cảnh báo, mục tiêu RTO/RPO và sổ tay Game-day
+
+Lệnh `neurostudio-maintenance check` chạy **chỉ đọc hoàn toàn** (dùng SQLite `?mode=ro`, không khóa ghi, không sửa `studio.db`, không mở qua HTTP và không xuất dữ liệu cá nhân/tên dự án/email). Khi bất kỳ ngưỡng nào vượt giới hạn, lệnh in JSON chi tiết ra stdout và trả mã thoát `2` để tích hợp `systemd` timer nội bộ:
+
+```sh
+/opt/laila/venv/bin/neurostudio-maintenance check \
+  --data-dir /var/lib/neurostudio \
+  --backup-dir /mnt/laila-backups \
+  --worker-socket /run/laila-worker/worker.sock
+```
+
+Ví dụ timer nội bộ kiểm tra mỗi 15 phút:
+
+```ini
+# /etc/systemd/system/neurostudio-ops-check.timer
+[Unit]
+Description=Run LAILA read-only ops health check every 15 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=15min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target
+```
+
+### Bảng ngưỡng cảnh báo mặc định
+
+| Chỉ số | Cờ CLI / Biến môi trường (`NEUROSTUDIO_OPS_*`) | Ngưỡng mặc định | Mã cảnh báo | Xử lý khuyến nghị |
+|---|---|---|---|---|
+| Toàn vẹn SQLite (`quick_check`, schema `2`) | Tự động (`--data-dir`) | `"ok"`, schema `"1"`/`"2"` | `DATABASE_MISSING`, `DATABASE_UNHEALTHY` | Ngừng dịch vụ, kiểm tra ổ đĩa và phục hồi từ bản sao hợp lệ |
+| Độ sâu hàng đợi (`QUEUED`) | `--max-queue-depth` / `MAX_QUEUE_DEPTH` | `20` | `QUEUE_DEPTH_HIGH` | Kiểm tra tác vụ dài bất thường hoặc trạng thái broker |
+| Thời gian chờ `p95` (giây) | `--max-wait-p95-seconds` / `MAX_WAIT_P95_SECONDS` | `300` | `QUEUE_WAIT_P95_HIGH` | Rà soát tải người dùng, `NEUROSTUDIO_CPU_SECONDS_DAILY` |
+| Tỷ lệ tác vụ lỗi (cửa sổ 24h) | `--max-failure-rate` / `MAX_FAILURE_RATE` (+ `MIN_FAILURE_SAMPLES=5`) | `0.25` | `JOB_FAILURE_RATE_HIGH` | Kiểm tra log `neurostudio-broker` và container OOM/timeout |
+| Tồn đọng `pending_removals` | `--max-pending-removals` / `MAX_PENDING_REMOVALS` | `10` | `PENDING_REMOVALS_HIGH` | Kiểm tra quyền tệp dưới `--data-dir` và dọn sau khởi động lại |
+| Dung lượng đĩa trống (`MiB`) | `--min-free-mib` / `MIN_FREE_MIB` | `1024` | `DISK_SPACE_LOW` | Xóa image/log cũ ngoài kho, nhắc tài khoản dọn dữ liệu |
+| Tỷ lệ inode trống (POSIX `%`) | `--min-free-inodes-percent` / `MIN_FREE_INODES_PERCENT` | `10` | `DISK_INODES_LOW` | Dọn tệp nhỏ tích tụ, kiểm tra thư mục tạm/log ngoài kho |
+| Socket broker sẵn sàng | `--worker-socket` | `true` | `BROKER_UNAVAILABLE` | Khởi động lại `neurostudio-broker`, kiểm tra Docker & cgroup |
+| Tuổi bản sao lưu & SHA-256 | `--max-backup-age-hours` / `MAX_BACKUP_AGE_HOURS` (`--backup-dir`) | `26` giờ + khớp manifest & `.sha256` | `BACKUP_MISSING`, `BACKUP_STALE`, `BACKUP_CHECKSUM_MISMATCH`, `BACKUP_SIDECAR_MISMATCH` | Kiểm tra lịch sao lưu, dung lượng `/mnt/laila-backups` và tạo bản sao mới |
+
+### Mục tiêu RTO / RPO cho triển khai một máy Linux
+
+| Tình huống sự cố | RPO mục tiêu | RTO mục tiêu | Cơ chế bảo đảm |
+|---|---|---|---|
+| Dừng bất ngờ `neurostudio-web` hoặc mất `neurostudio-broker` | `0` dữ liệu đã lưu (SQLite WAL) | `<= 5 phút` | `Restart=on-failure`, tái đồng bộ container mồ côi khi broker khởi động, nút chạy giữ nguyên tác vụ |
+| Cạn dung lượng đĩa (`ENOSPC`) | `0` hỏng dữ liệu nguồn | `<= 15 phút` | Ghi tạm kiểm tra dung lượng trước xuất/nhập, `backup`/`restore` công bố nguyên tử không ghi đè |
+| Hỏng máy chủ / mất ổ đĩa cần dựng máy mới | `<= 24 giờ` (sao lưu ngày; `<= 1 giờ` nếu xoay vòng theo giờ) | `<= 30 phút` | `neurostudio-maintenance restore` kiểm tra SHA-256 từng tệp + `quick_check` + `foreign_key_check` |
+
+### Quy trình diễn tập Game-day
+
+1. **Đầy đĩa / `DISK_SPACE_LOW`:** xác nhận web vẫn giữ dữ liệu hiện có, giải phóng bộ nhớ ngoài `--data-dir` (container/log), chạy lại `neurostudio-maintenance check --min-free-mib 1024` tới khi `ok: true`.
+2. **Mất `neurostudio-broker`:** tạm dừng `neurostudio-broker.service`, xác nhận `/health/ready` trả `503`, lưu dự án giữ `200`, gửi tác vụ nhận `503 WORKER_UNAVAILABLE`; bật lại broker và xác nhận `check` + `/health/ready` hồi phục.
+3. **Khôi phục sang máy mới:** lấy ZIP sao lưu + SHA-256 lưu ngoài, chạy `neurostudio-maintenance restore --archive ... --sha256 ... --destination ...`, khởi động `--data-dir` tới thư mục mới trên loopback và đối chiếu hai tài khoản mẫu cùng yêu cầu `close-account` gần nhất.
+4. **Nâng cấp & quay lui:** chạy `neurostudio-maintenance backup`, đổi wheel/image khi dịch vụ dừng; nếu kiểm tra sau nâng cấp không đạt, dừng dịch vụ, khôi phục bản sao **trước nâng cấp** và wheel cũ tương ứng.
+
 ## Trước khi mở dịch vụ
 
 - Xác nhận người phụ trách, máy đích, tên miền, chứng chỉ, cơ chế gia hạn và máy chủ thư thật. Thử gửi đến hộp thư kiểm soát được, kiểm tra cả khả năng nhận thư, giới hạn, SPF, DKIM và DMARC. Chỉ nhận HTTPS sau khi xác nhận origin và cookie.

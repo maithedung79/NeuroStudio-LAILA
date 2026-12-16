@@ -1,0 +1,411 @@
+"""Read-only operational health and backup verification for administrators.
+
+Never exposes personal data, project/dataset names, or HTTP endpoints, and never
+modifies SQLite databases or workspace files.
+"""
+
+from __future__ import annotations
+
+from contextlib import closing
+from dataclasses import dataclass
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import time
+import zipfile
+
+from . import broker_client
+from .backup import FORMAT as BACKUP_FORMAT
+from .util import file_hash
+
+_SHA256_RE = re.compile(r"([a-f0-9]{64})")
+
+
+@dataclass(frozen=True)
+class OpsThresholds:
+    window_hours: float = 24.0
+    max_queue_depth: int = 20
+    max_wait_p95_seconds: float = 300.0
+    max_failure_rate: float = 0.25
+    min_failure_samples: int = 5
+    max_pending_removals: int = 10
+    min_free_mib: float = 1024.0
+    min_free_inodes_percent: float = 10.0
+    max_backup_age_hours: float = 26.0
+
+    @classmethod
+    def from_env(cls, **overrides) -> OpsThresholds:
+        specs = (
+            ("window_hours", "NEUROSTUDIO_OPS_WINDOW_HOURS", float, 24.0),
+            ("max_queue_depth", "NEUROSTUDIO_OPS_MAX_QUEUE_DEPTH", int, 20),
+            ("max_wait_p95_seconds", "NEUROSTUDIO_OPS_MAX_WAIT_P95_SECONDS", float, 300.0),
+            ("max_failure_rate", "NEUROSTUDIO_OPS_MAX_FAILURE_RATE", float, 0.25),
+            ("min_failure_samples", "NEUROSTUDIO_OPS_MIN_FAILURE_SAMPLES", int, 5),
+            ("max_pending_removals", "NEUROSTUDIO_OPS_MAX_PENDING_REMOVALS", int, 10),
+            ("min_free_mib", "NEUROSTUDIO_OPS_MIN_FREE_MIB", float, 1024.0),
+            ("min_free_inodes_percent", "NEUROSTUDIO_OPS_MIN_FREE_INODES_PERCENT", float, 10.0),
+            ("max_backup_age_hours", "NEUROSTUDIO_OPS_MAX_BACKUP_AGE_HOURS", float, 26.0),
+        )
+        resolved = {}
+        for field, env_key, cast, default in specs:
+            raw = overrides.get(field)
+            if raw is None:
+                raw = os.environ.get(env_key)
+            val = cast(raw) if raw is not None else default
+            if (isinstance(val, float) and not math.isfinite(val)) or val < 0:
+                raise ValueError(f"OPS_THRESHOLD_INVALID: {field}")
+            resolved[field] = val
+        return cls(**resolved)
+
+
+def _percentile_95(values: list[float]) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    idx = min(len(ordered) - 1, max(0, math.ceil(0.95 * len(ordered)) - 1))
+    return round(ordered[idx], 3)
+
+
+def _read_inodes(path: Path) -> dict:
+    if not hasattr(os, "statvfs"):
+        return {
+            "free_inodes": None,
+            "total_inodes": None,
+            "free_inodes_percent": None,
+        }
+    st = os.statvfs(path)
+    total = int(getattr(st, "f_files", 0) or 0)
+    free = int(getattr(st, "f_favail", 0) or 0)
+    pct = round(100.0 * free / total, 2) if total > 0 else None
+    return {
+        "free_inodes": free if total > 0 else None,
+        "total_inodes": total if total > 0 else None,
+        "free_inodes_percent": pct,
+    }
+
+
+def _verify_backup_archive(archive: Path) -> tuple[bool, int, str | None]:
+    """Stream every ZIP entry against BACKUP_MANIFEST.json without extracting to disk."""
+    try:
+        with zipfile.ZipFile(archive) as zf:
+            names = set(zf.namelist())
+            if "BACKUP_MANIFEST.json" not in names:
+                return False, 0, "BACKUP_MANIFEST_MISSING"
+            manifest = json.loads(zf.read("BACKUP_MANIFEST.json"))
+            if (
+                not isinstance(manifest, dict)
+                or manifest.get("format") != BACKUP_FORMAT
+                or not isinstance(manifest.get("files"), dict)
+                or "studio.db" not in manifest["files"]
+            ):
+                return False, 0, "BACKUP_MANIFEST_INVALID"
+            files = manifest["files"]
+            if names - {"BACKUP_MANIFEST.json"} != set(files):
+                return False, len(files), "BACKUP_MANIFEST_MISMATCH"
+            checked = 0
+            for name, expected_sha in files.items():
+                digest = hashlib.sha256()
+                with zf.open(name) as stream:
+                    while block := stream.read(1024**2):
+                        digest.update(block)
+                if digest.hexdigest() != expected_sha:
+                    return False, checked + 1, "BACKUP_ENTRY_CHECKSUM_MISMATCH"
+                checked += 1
+            return True, checked, None
+    except (zipfile.BadZipFile, json.JSONDecodeError, KeyError, OSError, UnicodeError):
+        return False, 0, "BACKUP_ARCHIVE_UNREADABLE"
+
+
+def _sidecar_sha256_matches(archive: Path, actual_sha256: str) -> bool | None:
+    for candidate in (Path(str(archive) + ".sha256"), archive.with_suffix(".sha256")):
+        if candidate.is_file() and not candidate.is_symlink():
+            text = candidate.read_text(encoding="utf-8", errors="replace").lower()
+            match = _SHA256_RE.search(text)
+            if not match:
+                return False
+            return match.group(1) == actual_sha256
+    return None
+
+
+def inspect_workspace(
+    data_dir: Path,
+    *,
+    backup_dir: Path | None = None,
+    worker_socket: Path | None = None,
+    thresholds: OpsThresholds | None = None,
+    now: float | None = None,
+) -> dict:
+    thresholds = thresholds or OpsThresholds.from_env()
+    now_ts = time.time() if now is None else float(now)
+    root = Path(data_dir).resolve()
+    db_path = root / "studio.db"
+    alerts: list[dict] = []
+
+    def add_alert(code: str, message: str, value, threshold):
+        alerts.append(
+            {
+                "code": code,
+                "message": message,
+                "value": value,
+                "threshold": threshold,
+            }
+        )
+
+    db_report = {"exists": db_path.is_file(), "schema": None, "quick_check": None}
+    queue_report = {
+        "queued": 0,
+        "active": 0,
+        "depth": 0,
+        "wait_p95_seconds": 0.0,
+        "wait_sample_count": 0,
+        "recent_total": 0,
+        "recent_failed": 0,
+        "recent_timeout": 0,
+        "failure_rate": 0.0,
+        "timeout_rate": 0.0,
+    }
+    pending_count = 0
+
+    if not db_path.is_file():
+        add_alert("DATABASE_MISSING", "studio.db not found in data directory", False, True)
+    else:
+        uri = db_path.as_uri() + "?mode=ro"
+        try:
+            with closing(sqlite3.connect(uri, uri=True, timeout=0.5)) as db:
+                db.execute("PRAGMA query_only=ON")
+                qc = db.execute("PRAGMA quick_check").fetchone()
+                db_report["quick_check"] = qc[0] if qc else None
+                schema_row = db.execute(
+                    "SELECT value FROM meta WHERE key='schema'"
+                ).fetchone()
+                db_report["schema"] = schema_row[0] if schema_row else None
+                if db_report["quick_check"] != "ok" or db_report["schema"] not in ("1", "2"):
+                    add_alert(
+                        "DATABASE_UNHEALTHY",
+                        "studio.db quick_check or schema check failed",
+                        db_report,
+                        {"quick_check": "ok", "schema": "2"},
+                    )
+
+                cutoff = now_ts - thresholds.window_hours * 3600.0
+                active_sql = "('COMPLETED','FAILED','CANCELLED','INTERRUPTED')"
+                queued = int(
+                    db.execute("SELECT count(*) FROM jobs WHERE state='QUEUED'").fetchone()[0]
+                )
+                active = int(
+                    db.execute(
+                        f"SELECT count(*) FROM jobs WHERE state NOT IN {active_sql}"
+                    ).fetchone()[0]
+                )
+                recent_total = int(
+                    db.execute(
+                        "SELECT count(*) FROM jobs WHERE created>=?", (cutoff,)
+                    ).fetchone()[0]
+                )
+                recent_failed = int(
+                    db.execute(
+                        "SELECT count(*) FROM jobs WHERE created>=? AND state='FAILED'",
+                        (cutoff,),
+                    ).fetchone()[0]
+                )
+                recent_timeout = int(
+                    db.execute(
+                        "SELECT count(*) FROM jobs WHERE created>=? AND state='FAILED' "
+                        "AND (error LIKE 'TIMEOUT%' OR error LIKE 'WORKER_TIMEOUT%')",
+                        (cutoff,),
+                    ).fetchone()[0]
+                )
+                waits: list[float] = []
+                if db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='job_compute'"
+                ).fetchone():
+                    for row in db.execute(
+                        "SELECT jc.queued_at, jc.started_at, j.state FROM job_compute jc "
+                        "JOIN jobs j ON j.id = jc.job_id "
+                        "WHERE jc.queued_at>=? OR j.state='QUEUED'",
+                        (cutoff,),
+                    ):
+                        queued_at, started_at, st = float(row[0]), row[1], row[2]
+                        if started_at is not None:
+                            waits.append(max(0.0, float(started_at) - queued_at))
+                        elif st == "QUEUED":
+                            waits.append(max(0.0, now_ts - queued_at))
+
+                failure_rate = round(recent_failed / recent_total, 4) if recent_total else 0.0
+                timeout_rate = round(recent_timeout / recent_total, 4) if recent_total else 0.0
+                wait_p95 = _percentile_95(waits)
+                queue_report.update(
+                    queued=queued,
+                    active=active,
+                    depth=queued,
+                    wait_p95_seconds=wait_p95,
+                    wait_sample_count=len(waits),
+                    recent_total=recent_total,
+                    recent_failed=recent_failed,
+                    recent_timeout=recent_timeout,
+                    failure_rate=failure_rate,
+                    timeout_rate=timeout_rate,
+                )
+
+                if db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='pending_removals'"
+                ).fetchone():
+                    pending_count = int(
+                        db.execute("SELECT count(*) FROM pending_removals").fetchone()[0]
+                    )
+        except sqlite3.Error:
+            add_alert(
+                "DATABASE_UNHEALTHY",
+                "Failed read-only SQLite inspection",
+                db_report,
+                {"quick_check": "ok"},
+            )
+
+    if queue_report["depth"] > thresholds.max_queue_depth:
+        add_alert(
+            "QUEUE_DEPTH_HIGH",
+            "Queued job count exceeds threshold",
+            queue_report["depth"],
+            thresholds.max_queue_depth,
+        )
+    if queue_report["wait_p95_seconds"] > thresholds.max_wait_p95_seconds:
+        add_alert(
+            "QUEUE_WAIT_P95_HIGH",
+            "p95 queue wait duration exceeds threshold",
+            queue_report["wait_p95_seconds"],
+            thresholds.max_wait_p95_seconds,
+        )
+    if (
+        queue_report["recent_total"] >= thresholds.min_failure_samples
+        and queue_report["failure_rate"] > thresholds.max_failure_rate
+    ):
+        add_alert(
+            "JOB_FAILURE_RATE_HIGH",
+            "Recent job failure rate exceeds threshold",
+            queue_report["failure_rate"],
+            thresholds.max_failure_rate,
+        )
+    if pending_count > thresholds.max_pending_removals:
+        add_alert(
+            "PENDING_REMOVALS_HIGH",
+            "Pending file deletion backlog exceeds threshold",
+            pending_count,
+            thresholds.max_pending_removals,
+        )
+
+    du = shutil.disk_usage(root)
+    free_mib = round(du.free / 1024**2, 2)
+    disk_report = {
+        "free_bytes": du.free,
+        "total_bytes": du.total,
+        "free_mib": free_mib,
+        "free_percent": round(100.0 * du.free / max(1, du.total), 2),
+        **_read_inodes(root),
+    }
+    if free_mib < thresholds.min_free_mib:
+        add_alert(
+            "DISK_SPACE_LOW",
+            "Free disk space below minimum MiB threshold",
+            free_mib,
+            thresholds.min_free_mib,
+        )
+    if (
+        disk_report["free_inodes_percent"] is not None
+        and disk_report["free_inodes_percent"] < thresholds.min_free_inodes_percent
+    ):
+        add_alert(
+            "DISK_INODES_LOW",
+            "Free disk inode percentage below threshold",
+            disk_report["free_inodes_percent"],
+            thresholds.min_free_inodes_percent,
+        )
+
+    broker_report = None
+    if worker_socket is not None:
+        ok_broker = broker_client.available(worker_socket)
+        broker_report = {"available": ok_broker}
+        if not ok_broker:
+            add_alert(
+                "BROKER_UNAVAILABLE",
+                "Worker broker socket did not reply ready",
+                False,
+                True,
+            )
+
+    backup_report = None
+    if backup_dir is not None:
+        bdir = Path(backup_dir)
+        archives = (
+            sorted(
+                (p for p in bdir.glob("*.zip") if p.is_file() and not p.is_symlink()),
+                key=lambda p: (p.stat().st_mtime, p.name),
+                reverse=True,
+            )
+            if bdir.is_dir()
+            else []
+        )
+        if not archives:
+            backup_report = {"present": False}
+            add_alert(
+                "BACKUP_MISSING",
+                "No backup ZIP archive found in backup directory",
+                False,
+                True,
+            )
+        else:
+            latest = archives[0]
+            stat_res = latest.stat()
+            age_hours = round(max(0.0, now_ts - stat_res.st_mtime) / 3600.0, 2)
+            archive_sha = file_hash(latest)
+            sidecar_ok = _sidecar_sha256_matches(latest, archive_sha)
+            checksum_ok, files_checked, integrity_err = _verify_backup_archive(latest)
+            backup_report = {
+                "present": True,
+                "latest_file": latest.name,
+                "age_hours": age_hours,
+                "bytes": stat_res.st_size,
+                "archive_sha256": archive_sha,
+                "sidecar_sha256_ok": sidecar_ok,
+                "checksum_ok": checksum_ok,
+                "files_checked": files_checked,
+                "integrity_error": integrity_err,
+            }
+            if sidecar_ok is False:
+                add_alert(
+                    "BACKUP_SIDECAR_MISMATCH",
+                    "Latest backup ZIP SHA-256 differs from sidecar checksum",
+                    archive_sha,
+                    "matching .sha256",
+                )
+            if not checksum_ok:
+                add_alert(
+                    "BACKUP_CHECKSUM_MISMATCH",
+                    "Latest backup archive failed manifest SHA-256 verification",
+                    integrity_err,
+                    True,
+                )
+            if age_hours > thresholds.max_backup_age_hours:
+                add_alert(
+                    "BACKUP_STALE",
+                    "Latest backup age in hours exceeds maximum threshold",
+                    age_hours,
+                    thresholds.max_backup_age_hours,
+                )
+
+    return {
+        "schema": "neurostudio-ops-check-v1",
+        "checked_at": round(now_ts, 3),
+        "ok": len(alerts) == 0,
+        "alerts": alerts,
+        "database": db_report,
+        "queue": queue_report,
+        "pending_removals": pending_count,
+        "disk": disk_report,
+        "broker": broker_report,
+        "backup": backup_report,
+    }
