@@ -871,6 +871,10 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
   }
 
   function chooseDataset(id: string) {
+    if (record && tabularProject && !selectedDataset) {
+      onReconnectCandidate(record.id, id);
+      return;
+    }
     edit((p) => {
       p.data.dataset_id = id;
       p.data.features = [];
@@ -1707,8 +1711,11 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
             accept=".csv,.zip"
             hidden
             onChange={(e) => {
-              upload(e.target.files?.[0]);
+              const file = e.target.files?.[0];
               e.target.value = '';
+              // Importing into a project with a missing CSV must not replace its target silently.
+              if (page === 'studio' && tabularProject && !selectedDataset) uploadForReconnect(file);
+              else upload(file);
             }}
           />
           <input

@@ -275,20 +275,32 @@ def run_suite(browser, python: str, root: Path) -> None:
             + "\n".join(f"{i},{i * 2},{i % 5},{'X' if i % 2 == 0 else 'Y'},{'C0' if i % 3 == 0 else 'C1' if i % 3 == 1 else 'C2'}" for i in range(40))
             + "\n"
         ).encode("utf-8")
-        with page.expect_file_chooser() as fc_bad:
-            reconnect.get_by_role("button", name="Tải tệp CSV nguồn mới").click()
-        fc_bad.value.set_files({"name": "missing_label.csv", "mimeType": "text/csv", "buffer": missing_target_csv})
-        expect(reconnect.locator(".reconnect-preview")).to_be_visible(timeout=20000)
-        expect(reconnect.locator(".reconnect-preview")).to_contain_text('Tệp này chưa có cột nhãn "label_col"')
-        expect(reconnect.get_by_role("button", name="Xác nhận gắn vào dự án")).to_be_disabled()
+        for entry in (
+            page.locator(".dataset-card").get_by_role("button", name="Nhập CSV", exact=True),
+            reconnect.get_by_role("button", name="Tải tệp CSV nguồn mới"),
+        ):
+            with page.expect_file_chooser() as fc_bad:
+                entry.click()
+            fc_bad.value.set_files({"name": "missing_label.csv", "mimeType": "text/csv", "buffer": missing_target_csv})
+            expect(reconnect.locator(".reconnect-preview")).to_be_visible(timeout=20000)
+            expect(reconnect.locator(".reconnect-preview")).to_contain_text('Tệp này chưa có cột nhãn "label_col"')
+            expect(reconnect.get_by_role("button", name="Xác nhận gắn vào dự án")).to_be_disabled()
+            reconnect.get_by_role("button", name="Hủy").click()
+            expect(reconnect.locator(".reconnect-preview")).to_have_count(0)
+            unchanged = _custom_rf_project()
+            assert unchanged["revision"] == 1, unchanged
+            assert unchanged["project"]["data"]["dataset_id"] == "unavailable"
+            assert unchanged["project"]["data"]["target"] == "label_col"
+            assert unchanged["project"]["classes"] == 2
+            assert unchanged["project"]["data"]["features"] == ["f1", "f3"]
+
+        # Choosing that uploaded CSV in the general dataset selector also needs confirmation.
+        candidate = reconnect.get_by_role("combobox", name="Chọn bộ dữ liệu để gắn lại").input_value()
+        source_selector = page.locator('.dataset-card select[aria-label="Dataset"]')
+        source_selector.select_option(candidate)
+        expect(reconnect.locator(".reconnect-preview")).to_contain_text('Tệp này chưa có cột nhãn "label_col"', timeout=20000)
         reconnect.get_by_role("button", name="Hủy").click()
-        expect(reconnect.locator(".reconnect-preview")).to_have_count(0)
-        unchanged = _custom_rf_project()
-        assert unchanged["revision"] == 1, unchanged
-        assert unchanged["project"]["data"]["dataset_id"] == "unavailable"
-        assert unchanged["project"]["data"]["target"] == "label_col"
-        assert unchanged["project"]["classes"] == 2
-        assert unchanged["project"]["data"]["features"] == ["f1", "f3"]
+        assert _custom_rf_project() == unchanged
 
         # 4b. Upload CSV with BOTH `label_col` (2 classes) and `target` (3 classes) -> preview first, cancel keeps rev 1, confirm saves classes=2!
         two_vs_three_csv = (
