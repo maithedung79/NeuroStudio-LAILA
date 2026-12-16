@@ -501,14 +501,25 @@ def test_82_boolean_features_keep_their_types_in_demos_and_csv(tmp_path, mode):
         inference(run, {"x": True, "member": False})
     demo = inference(run)
     # Older manifests declared this boolean numeric. The fitted vocabulary wins.
+    manifest.pop("feature_dtypes_version")
     manifest["feature_dtypes"]["member"] = "numeric"
     (run / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    before = (run / "manifest.json").read_bytes()
     assert inference(run, rows) == expected
     cli = tmp_path / "cli"
     with ZipFile(export_run(run, tmp_path / "export")) as archive:
+        assert json.loads(archive.read("artifacts/sample.json"))[0]["member"] is False
+        exported = json.loads(archive.read("artifacts/manifest.json"))
+        assert exported["feature_dtypes"]["member"] == "boolean"
+        assert json.loads(archive.read("manifest.json"))["run"] == exported
         archive.extractall(cli)
+    assert (run / "manifest.json").read_bytes() == before
     assert json.loads(subprocess.check_output(
         [sys.executable, "-E", "inference.py"], cwd=cli, timeout=60
+    )) == demo
+    assert json.loads(subprocess.check_output(
+        [sys.executable, "-E", "inference.py", "--input", "artifacts/sample.json"],
+        cwd=cli, timeout=60,
     )) == demo
 
 

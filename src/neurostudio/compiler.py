@@ -103,17 +103,24 @@ def export_run(run_dir,destination):
     if not (artifacts/"manifest.json").exists():raise ValueError("RUN_NOT_COMPLETE")
     manifest=json.loads((artifacts/"manifest.json").read_text(encoding='utf-8'));versions=manifest["versions"]
     if manifest["backend"] == "sklearn":
-        from .engine.tabular_inference import example_rows, infer_feature_dtypes
+        from .engine import tabular_inference
         # Existing runs retain their original training code, but use the fixed demo.
         write_inference_cli(dest, manifest["backend"])
         dtypes = manifest.get("feature_dtypes") or {}
-        if not dtypes and (artifacts / "pipeline.joblib").is_file():
+        if tabular_inference.needs_dtype_recovery(manifest) and (artifacts / "pipeline.joblib").is_file():
             try:
                 import joblib
-                dtypes = infer_feature_dtypes(joblib.load(artifacts / "pipeline.joblib"))
+                detected = tabular_inference.infer_feature_dtypes(joblib.load(artifacts / "pipeline.joblib"))
             except ImportError:
-                dtypes = {}
-        atomic_json(artifacts / "sample.json", example_rows(manifest["features"], dtypes))
+                pass  # Keep recorded types if the optional engine is unavailable.
+            else:
+                # Repair only the exported copy, never the historical run on disk.
+                if detected:
+                    dtypes = {**dtypes, **detected}
+                    manifest["feature_dtypes"] = dtypes
+                    manifest["feature_dtypes_version"] = tabular_inference.FEATURE_DTYPES_VERSION
+                    atomic_json(artifacts / "manifest.json", manifest)
+        atomic_json(artifacts / "sample.json", tabular_inference.example_rows(manifest["features"], dtypes))
     required={"numpy","pandas","scikit-learn","scipy","joblib","threadpoolctl"}
     if manifest["backend"]=="torch":required.update({"torch","torchvision","safetensors","pillow"})
     requirements=[f"{name}=={version}" for name,version in versions.items() if name in required]

@@ -4,6 +4,9 @@ import json
 import math
 from pathlib import Path
 
+# Version 1 used pandas' numeric predicate, which also accepts boolean columns.
+FEATURE_DTYPES_VERSION = 2
+
 
 def example_rows(features, dtypes):
     """Build a standalone example from the schema alone, including for legacy exports."""
@@ -50,6 +53,13 @@ def infer_feature_dtypes(model):
             if pd.api.types.infer_dtype(values, skipna=True) == "boolean":
                 dtypes[column] = "boolean"
     return dtypes
+
+
+def needs_dtype_recovery(manifest):
+    return not manifest.get("feature_dtypes") or (
+        manifest.get("feature_dtypes_version", 1) < FEATURE_DTYPES_VERSION
+        and "numeric" in manifest["feature_dtypes"].values()
+    )
 
 
 def validate_row(row, expected, dtypes, index=None):
@@ -226,7 +236,9 @@ def inference(out, sample=None, *, row_errors=False):
     expected = manifest["features"]
     # Older manifests classified boolean columns as numeric even though the
     # fitted encoder stores actual booleans.
-    dtypes = {**manifest.get("feature_dtypes", {}), **infer_feature_dtypes(model)}
+    dtypes = manifest.get("feature_dtypes") or {}
+    if needs_dtype_recovery(manifest):
+        dtypes = {**dtypes, **infer_feature_dtypes(model)}
     labels = manifest["labels"]
     task = manifest.get("task")
     if task is None:

@@ -419,6 +419,7 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
         # Duplicates can inflate validation/test scores; fail rather than silently leak.
         audit_duplicate_splits(frame.astype(str).apply(lambda r:digest(r.tolist()),axis=1).tolist(),splits)
         feature_dtypes=tabular_inference.feature_dtypes(frame)
+        manifest["feature_dtypes_version"]=tabular_inference.FEATURE_DTYPES_VERSION
         dump(out/"splits.json",splits);manifest.update(effective_device="cpu",fallback_reason="scikit-learn CPU backend",split_hash=digest(splits),labels=labels,features=frame.columns.tolist(),feature_dtypes=feature_dtypes)
         dump(out/"manifest.json",manifest);emit("device",manifest)
         model=sklearn_model(spec,frame)
