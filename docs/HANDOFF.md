@@ -10,6 +10,7 @@
 
 | Phạm vi | Commit và kết quả |
 |---|---|
+| Cài đặt · [#56](https://github.com/maithedung79/NeuroStudio-LAILA/issues/56) | Sau `9159833`, trình khởi động tạo tệp tạm riêng để kiểm tra quyền ghi. [Bài cài mới](../tests/ops/local_launch.py) đã bắt được việc xóa tệp có sẵn trên cả mã nguồn và ZIP trước khi sửa. Trên Linux, cả hai bản đã giữ nguyên tệp, huấn luyện Iris và CSV rồi mở lại ngoại tuyến. Kiểm tra thêm `.tools/.write-probe` trong bước cài từ mã nguồn của CI Windows. |
 | Dự đoán và xuất dữ liệu | `e215ba6` dùng nhãn do SVM dự đoán ngay cả khi xác suất lớn nhất thuộc lớp khác. `37853b6` tách cột gốc trùng tên khỏi cột kết quả. `8e7480b` giữ kiểu boolean khi phân cụm. `b23fdc3` khôi phục kiểu theo hồ sơ CSV đúng chủ sở hữu cho lượt cũ. |
 | Bản nháp | `53c3e53` giữ thay đổi khi chờ nhân bản dự án. `12c6191` giữ nháp ghi chú theo lượt khi đổi bước. |
 | Khám phá dữ liệu | `cd9ffc9` gắn kết quả và ZIP về muộn với đúng lượt. `8265493` xử lý UMAP với ba mẫu. `774a804` cập nhật đặc trưng khi đổi CSV hoặc cột đích. |
