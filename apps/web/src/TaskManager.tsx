@@ -4,6 +4,8 @@ import type { StudioApi } from './auth/bootstrap/session';
 import { formatComputeDuration, formatResetTime, type ComputeUsage } from './computeFormat';
 import { getLanguage, t } from './i18n';
 import { statusNames, taskNames, terminal } from './jobLabels';
+import type { RunSummary } from './types';
+import { useRunHistory } from './useRunHistory';
 
 type Job = {
   id: string;
@@ -60,8 +62,15 @@ export function TaskManager({ api, jobs, onError, queue, queuePosition, compute,
     return () => { live = false; clearInterval(timer); };
   }, [api]);
 
+  const history = useRunHistory({
+    api,
+    state: filter === 'failed' ? 'FAILED' : undefined,
+    enabled: filter !== 'active',
+    liveJobs: jobs as RunSummary[],
+  });
+
   const active = jobs.filter(job => !terminal.includes(job.state));
-  const visible = filter === 'active' ? active : filter === 'failed' ? jobs.filter(job => job.state === 'FAILED') : jobs;
+  const visible: Job[] = filter === 'active' ? active : (history.items as Job[]);
   const free = queue ? Math.max(0, queue.limit - queue.active) : 0;
   async function cancel(id: string) {
     setBusy(true);
@@ -121,14 +130,27 @@ export function TaskManager({ api, jobs, onError, queue, queuePosition, compute,
     </div>
     <section className="card">
       <div className="section-head">
-        <h2>{en ? 'Jobs' : 'Tác vụ'}</h2>
+        <h2>
+          {en ? 'Jobs' : 'Tác vụ'}
+          {filter !== 'active' && history.total > 0 ? ` (${visible.length}/${history.total})` : ''}
+        </h2>
         <select aria-label={en ? 'Job filter' : 'Lọc tác vụ'} value={filter} onChange={e => setFilter(e.target.value)}>
           <option value="active">{en ? 'Active' : 'Đang hoạt động'}</option>
           <option value="all">{en ? 'All jobs' : 'Tất cả'}</option>
           <option value="failed">{en ? 'Failed' : 'Có lỗi'}</option>
         </select>
       </div>
-      {visible.length ? <div className="table-scroll"><table>
+      {filter !== 'active' && history.error && (
+        <div className="banner error" role="alert">
+          <span>{history.error}</span>
+          <button type="button" className="secondary" onClick={() => void history.refresh()}>
+            {en ? 'Retry' : 'Thử lại'}
+          </button>
+        </div>
+      )}
+      {filter !== 'active' && history.loading && visible.length === 0 ? (
+        <p className="fine" role="status">{en ? 'Loading job history…' : 'Đang tải lịch sử tác vụ…'}</p>
+      ) : visible.length ? <><div className="table-scroll"><table>
         <thead><tr>
           <th>{en ? 'Job' : 'Tác vụ'}</th><th>{en ? 'State' : 'Trạng thái'}</th>
           <th>{en ? 'Created' : 'Thời điểm tạo'}</th><th>{en ? 'Actions' : 'Thao tác'}</th>
@@ -158,7 +180,18 @@ export function TaskManager({ api, jobs, onError, queue, queuePosition, compute,
             <RotateCcw size={13}/>{en ? 'Retry' : 'Chạy lại'}
           </button>}</div></td>
         </tr>)}</tbody>
-      </table></div> : <p className="fine">{filter === 'active'
+      </table></div>
+      {filter !== 'active' && history.hasMore && (
+        <button
+          type="button"
+          className="secondary spaced"
+          disabled={history.loadingMore}
+          onClick={() => void history.loadMore()}
+        >
+          {history.loadingMore ? (en ? 'Loading more…' : 'Đang tải thêm…') : (en ? 'Load more history' : 'Tải thêm lịch sử')}
+        </button>
+      )}
+      </> : <p className="fine">{filter === 'active'
         ? en ? 'No queued or running jobs.' : 'Không có tác vụ đang chờ hoặc đang chạy.'
         : filter === 'failed' ? en ? 'No failed jobs.' : 'Không có tác vụ bị lỗi.'
         : en ? 'No jobs yet.' : 'Chưa có tác vụ.'}</p>}

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import base64
 from dataclasses import dataclass
 import json
+import math
 from pathlib import Path
 import sqlite3
 import time
@@ -29,6 +31,47 @@ class Conflict(Exception):
 
 
 _TERMINAL_SQL = "('COMPLETED','FAILED','CANCELLED','INTERRUPTED')"
+_ALLOWED_JOB_STATES = {
+    "QUEUED",
+    "PREPARING",
+    "RUNNING",
+    "EVALUATING",
+    "COMPLETED",
+    "FAILED",
+    "CANCELLED",
+    "INTERRUPTED",
+    "CANCEL_REQUESTED",
+    "STOP_REQUESTED",
+}
+
+
+def encode_job_cursor(created: float, job_id: str) -> str:
+    raw = json.dumps({"c": float(created), "i": str(job_id)}, separators=(",", ":")).encode("utf-8")
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def decode_job_cursor(cursor: str) -> tuple[float, str]:
+    if not isinstance(cursor, str) or not cursor or len(cursor) > 512:
+        raise ValueError("INVALID_CURSOR: Con trỏ phân trang không hợp lệ.")
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+    except Exception as exc:
+        raise ValueError("INVALID_CURSOR: Con trỏ phân trang không hợp lệ.") from exc
+    if not isinstance(payload, dict) or set(payload) != {"c", "i"}:
+        raise ValueError("INVALID_CURSOR: Con trỏ phân trang không hợp lệ.")
+    created = payload["c"]
+    job_id = payload["i"]
+    if (
+        isinstance(created, bool)
+        or not isinstance(created, (int, float))
+        or not math.isfinite(float(created))
+        or not isinstance(job_id, str)
+        or not job_id
+        or len(job_id) > 128
+    ):
+        raise ValueError("INVALID_CURSOR: Con trỏ phân trang không hợp lệ.")
+    return float(created), job_id
 
 
 def _project(row):
@@ -221,10 +264,79 @@ class Workspace:
             return [
                 _job(row)
                 for row in db.execute(
-                    f"{_JOB_SELECT} WHERE j.owner_id IS ? ORDER BY j.created DESC, j.id LIMIT 200",
+                    f"{_JOB_SELECT} WHERE j.owner_id IS ? ORDER BY j.created DESC, j.id DESC LIMIT 200",
                     (self.owner_id,),
                 )
             ]
+
+    def jobs_page(
+        self,
+        *,
+        kinds: list[str] | tuple[str, ...] | None = None,
+        project_id: str | None = None,
+        state: str | None = None,
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> dict:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 200:
+            raise ValueError("INVALID_LIMIT: Giới hạn mỗi trang phải từ 1 đến 200.")
+        clauses = ["j.owner_id IS ?"]
+        params: list = [self.owner_id]
+        if kinds:
+            clean_kinds = [k.strip() for k in kinds if isinstance(k, str) and k.strip()]
+            if not clean_kinds or len(clean_kinds) > 20:
+                raise ValueError("INVALID_KIND: Bộ lọc loại tác vụ không hợp lệ.")
+            placeholders = ",".join("?" for _ in clean_kinds)
+            clauses.append(f"j.kind IN ({placeholders})")
+            params.extend(clean_kinds)
+        if project_id is not None:
+            if not isinstance(project_id, str) or not project_id.strip():
+                raise ValueError("INVALID_PROJECT: Mã dự án không hợp lệ.")
+            clauses.append("j.project_id = ?")
+            params.append(project_id.strip())
+        if state is not None and state != "":
+            st = state.strip()
+            if st.lower() == "active":
+                clauses.append(f"j.state NOT IN {_TERMINAL_SQL}")
+            elif st in _ALLOWED_JOB_STATES:
+                clauses.append("j.state = ?")
+                params.append(st)
+            else:
+                raise ValueError("INVALID_STATE: Trạng thái lọc không hợp lệ.")
+
+        base_where = " AND ".join(clauses)
+        page_clauses = list(clauses)
+        page_params = list(params)
+        if cursor:
+            cur_created, cur_id = decode_job_cursor(cursor)
+            page_clauses.append("(j.created < ? OR (j.created = ? AND j.id < ?))")
+            page_params.extend([cur_created, cur_created, cur_id])
+        page_where = " AND ".join(page_clauses)
+
+        with self.connect() as db:
+            total = int(
+                db.execute(
+                    f"SELECT count(*) FROM jobs j WHERE {base_where}",
+                    tuple(params),
+                ).fetchone()[0]
+            )
+            rows = db.execute(
+                f"{_JOB_SELECT} WHERE {page_where} ORDER BY j.created DESC, j.id DESC LIMIT ?",
+                (*page_params, limit + 1),
+            ).fetchall()
+        has_more = len(rows) > limit
+        items = [_job(row) for row in rows[:limit]]
+        next_cursor = (
+            encode_job_cursor(items[-1]["created"], items[-1]["id"])
+            if has_more and items
+            else None
+        )
+        return {
+            "items": items,
+            "total": total,
+            "has_more": has_more,
+            "next_cursor": next_cursor,
+        }
 
     def _active_count(self, db):
         return db.execute(
@@ -499,6 +611,14 @@ class Store(Workspace):
             )
             db.execute(
                 "CREATE INDEX IF NOT EXISTS idx_jobs_queued ON jobs(created, id) WHERE state='QUEUED'"
+            )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_jobs_owner_history "
+                "ON jobs(owner_id, kind, created DESC, id DESC)"
+            )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_jobs_owner_project_history "
+                "ON jobs(owner_id, project_id, kind, created DESC, id DESC)"
             )
 
         from .personal_data import drain_removals

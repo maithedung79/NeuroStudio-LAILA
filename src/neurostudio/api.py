@@ -11,7 +11,7 @@ import shutil
 import sys
 import time
 import uuid
-from fastapi import APIRouter, Depends, FastAPI, Request, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, Depends, FastAPI, Query, Request, HTTPException, UploadFile, File, Form
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
@@ -699,57 +699,90 @@ def create_app(
                 store.state(job['id'],'FAILED','Không thể chuẩn bị file thực thi.')
                 raise ValueError('STAGING_FAILED: Không thể ghi file thực thi. Kiểm tra dung lượng và quyền ghi workspace.') from e
         return job
-    @workspace.get('/api/v1/runs')
-    def runs(store: CurrentWorkspace):
-        summaries = []
-        for job in store.jobs():
-            summary = {key: value for key, value in job.items() if key != "spec"}
-            spec = job.get("spec") or {}
-            if job["kind"] in ("profile", "import"):
-                summary["dataset_id"] = (spec.get("dataset") or {}).get("id") or (spec.get("split_import") or {}).get("dataset_id")
-            if job["kind"] == "task_train":
-                summary["name"] = spec["config"]["name"]
-            elif job["kind"] == "offline_bundle":
-                summary["profile"] = spec.get("profile")
-                if job["state"] == "COMPLETED":
-                    res = read_json(supervisor.directory(job["id"]) / "result.json") or {}
-                    for k in ("sha256", "bytes", "platform", "architecture"):
-                        if k in res:
-                            summary[k] = res[k]
-            elif job["kind"] == "backup" and job["state"] == "COMPLETED":
+    def _summarize_job(job: dict) -> dict:
+        summary = {key: value for key, value in job.items() if key != "spec"}
+        spec = job.get("spec") or {}
+        if job["kind"] in ("profile", "import"):
+            summary["dataset_id"] = (spec.get("dataset") or {}).get("id") or (spec.get("split_import") or {}).get("dataset_id")
+        if job["kind"] == "task_train":
+            summary["name"] = (spec.get("config") or {}).get("name")
+        elif job["kind"] == "offline_bundle":
+            summary["profile"] = spec.get("profile")
+            if job["state"] == "COMPLETED":
                 res = read_json(supervisor.directory(job["id"]) / "result.json") or {}
-                for k in ("sha256", "bytes"):
+                for k in ("sha256", "bytes", "platform", "architecture"):
                     if k in res:
                         summary[k] = res[k]
-            elif job["kind"] == "exploration":
-                cfg = spec.get("config") or {}
-                ds = spec.get("dataset") or {}
-                summary["method"] = cfg.get("method")
-                summary["projection"] = cfg.get("projection")
-                summary["dataset_id"] = cfg.get("dataset_id")
-                summary["dataset_name"] = ds.get("name") or cfg.get("dataset_id")
-            elif job["kind"] == "train":
-                proj = spec.get("project") or {}
-                ds = spec.get("dataset") or {}
-                summary["project_revision"] = spec.get("project_revision")
-                summary["task"] = proj.get("task")
-                summary["backend"] = proj.get("backend")
-                summary["dataset_id"] = ds.get("id") or (proj.get("data") or {}).get("dataset_id")
-                summary["dataset_name"] = ds.get("name") or summary["dataset_id"]
-                model_graph = next((g for g in proj.get("graphs", []) if g.get("kind") == "model"), None)
-                summary["model_type"] = "PyTorch" if proj.get("backend") == "torch" else (model_graph["nodes"][0]["type"] if model_graph and model_graph.get("nodes") else None)
-                data_cfg = proj.get("data") or {}
-                if ds.get("split_counts"):
-                    sc = ds["split_counts"]
-                    summary["split_summary"] = f"{sc.get('train', 0)}/{sc.get('validation', 0)}/{sc.get('test', 0)}"
-                elif all(k in data_cfg for k in ("train", "validation", "test")):
-                    summary["split_summary"] = f"{round(data_cfg['train']*100)}/{round(data_cfg['validation']*100)}/{round(data_cfg['test']*100)}%"
-            summaries.append(summary)
-        return summaries
+        elif job["kind"] == "backup" and job["state"] == "COMPLETED":
+            res = read_json(supervisor.directory(job["id"]) / "result.json") or {}
+            for k in ("sha256", "bytes"):
+                if k in res:
+                    summary[k] = res[k]
+        elif job["kind"] == "exploration":
+            cfg = spec.get("config") or {}
+            ds = spec.get("dataset") or {}
+            summary["method"] = cfg.get("method")
+            summary["projection"] = cfg.get("projection")
+            summary["dataset_id"] = cfg.get("dataset_id")
+            summary["dataset_name"] = ds.get("name") or cfg.get("dataset_id")
+        elif job["kind"] == "train":
+            proj = spec.get("project") or {}
+            ds = spec.get("dataset") or {}
+            summary["project_revision"] = spec.get("project_revision")
+            summary["task"] = proj.get("task")
+            summary["backend"] = proj.get("backend")
+            summary["dataset_id"] = ds.get("id") or (proj.get("data") or {}).get("dataset_id")
+            summary["dataset_name"] = ds.get("name") or summary["dataset_id"]
+            model_graph = next((g for g in proj.get("graphs", []) if g.get("kind") == "model"), None)
+            summary["model_type"] = "PyTorch" if proj.get("backend") == "torch" else (model_graph["nodes"][0]["type"] if model_graph and model_graph.get("nodes") else None)
+            data_cfg = proj.get("data") or {}
+            if ds.get("split_counts"):
+                sc = ds["split_counts"]
+                summary["split_summary"] = f"{sc.get('train', 0)}/{sc.get('validation', 0)}/{sc.get('test', 0)}"
+            elif all(k in data_cfg for k in ("train", "validation", "test")):
+                summary["split_summary"] = f"{round(data_cfg['train']*100)}/{round(data_cfg['validation']*100)}/{round(data_cfg['test']*100)}%"
+        return summary
+
+    @workspace.get('/api/v1/runs')
+    def runs(store: CurrentWorkspace):
+        return [_summarize_job(job) for job in store.jobs()]
+
+    @workspace.get('/api/v1/runs/history')
+    def runs_history(
+        store: CurrentWorkspace,
+        kind: list[str] | None = Query(default=None),
+        project_id: str | None = None,
+        state: str | None = None,
+        limit: int = 50,
+        cursor: str | None = None,
+    ):
+        kinds: list[str] = []
+        for item in kind or []:
+            for part in item.split(","):
+                part = part.strip()
+                if part:
+                    kinds.append(part)
+        if kind is not None and not kinds:
+            raise ValueError("INVALID_KIND: Bộ lọc loại tác vụ không hợp lệ.")
+        page = store.jobs_page(
+            kinds=kinds or None,
+            project_id=project_id,
+            state=state,
+            limit=limit,
+            cursor=cursor,
+        )
+        return {
+            "items": [_summarize_job(job) for job in page["items"]],
+            "total": page["total"],
+            "has_more": page["has_more"],
+            "next_cursor": page["next_cursor"],
+        }
+
     @workspace.get('/api/v1/runs/{id}')
     def run(store: CurrentWorkspace, id:str):
         job=store.job(id);out=supervisor.directory(id)
-        return dict(**job,manifest=read_json(out/'manifest.json'),evaluation=read_json(out/'evaluation.json'),test_evaluation=read_json(out/'test-evaluation.json'),test_history=read_json(out/'test-history.json'),result=read_json(out/'result.json'),study=read_json(out/'study.json'),history=read_json(out/'history.json'),predictions=read_json(out/'predictions.json'))
+        export_ready=(store.root/'exports'/f'{id}.zip').is_file()
+        return dict(**job,export_ready=export_ready,manifest=read_json(out/'manifest.json'),evaluation=read_json(out/'evaluation.json'),test_evaluation=read_json(out/'test-evaluation.json'),test_history=read_json(out/'test-history.json'),result=read_json(out/'result.json'),study=read_json(out/'study.json'),history=read_json(out/'history.json'),predictions=read_json(out/'predictions.json'))
     @workspace.post('/api/v1/runs/{id}/study')
     async def submit_study(store: CurrentWorkspace, id:str,request:Request):
         import copy,math,random

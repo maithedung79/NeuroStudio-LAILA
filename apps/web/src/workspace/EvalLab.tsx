@@ -10,6 +10,7 @@ import { TabularPredict } from '../TabularPredict';
 import { Download, ShieldCheck, AlertCircle } from 'lucide-react';
 import { Empty, Evaluation, downloadJson } from './components';
 import type { RunDetail, RunSummary, SavedProjectRecord } from '../types';
+import type { RunHistoryState } from '../useRunHistory';
 import type { Act, Api } from './contracts';
 
 export interface EvalLabProps {
@@ -23,6 +24,7 @@ export interface EvalLabProps {
   run: RunDetail | null;
   compare: RunDetail | null;
   trainJobs: RunSummary[];
+  trainHistory: Pick<RunHistoryState, 'hasMore' | 'loadingMore' | 'loadMore'>;
   loadingRun: string;
   loadingComparison: string;
   evaluating: boolean;
@@ -52,6 +54,7 @@ export function EvalLab({
   run,
   compare,
   trainJobs,
+  trainHistory,
   loadingRun,
   loadingComparison,
   evaluating,
@@ -72,6 +75,8 @@ export function EvalLab({
   const supportsBatchPredict =
     !!run?.manifest?.features?.length &&
     (run.manifest.backend === 'sklearn' || (!!run.manifest.input_mode && run.manifest.input_mode !== 'image'));
+  const pickerJobs =
+    run && !trainJobs.some((j) => j.id === run.id) ? [run, ...trainJobs] : trainJobs;
 
   return (
     <>
@@ -94,7 +99,7 @@ export function EvalLab({
           onChange={(e) => selectExperiment(e.target.value)}
         >
           <option value="">{t('Chọn lần chạy để xem kết quả')}</option>
-          {trainJobs.map((j) => (
+          {pickerJobs.map((j) => (
             <option value={j.id} key={j.id}>
               {j.id.slice(0, 8)}
               {j.project_revision ? ` · v${j.project_revision}` : ''}
@@ -102,6 +107,15 @@ export function EvalLab({
             </option>
           ))}
         </select>
+        {trainHistory.hasMore && (
+          <button
+            className="secondary"
+            disabled={trainHistory.loadingMore}
+            onClick={() => void trainHistory.loadMore()}
+          >
+            {trainHistory.loadingMore ? txt('Đang tải…', 'Loading…') : txt('Tải thêm lượt cũ', 'Load older runs')}
+          </button>
+        )}
         {run?.state === 'COMPLETED' && (
           <button
             className="secondary"

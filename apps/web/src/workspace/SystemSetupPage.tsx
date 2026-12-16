@@ -8,7 +8,8 @@ import { RestoreFile } from '../RestoreFile';
 import { OfflineReadiness } from '../OfflineReadiness';
 import { HardwarePanel } from '../HardwarePanel';
 import { Check, Download } from 'lucide-react';
-import { RunList, downloadJson } from './components';
+import { RunList, downloadJson, langTxt } from './components';
+import { useRunHistory } from '../useRunHistory';
 import type {
   DatasetDescriptor,
   DatasetProfile,
@@ -74,6 +75,14 @@ export function SystemSetupPage({
   setNotice,
   alertError,
 }: SystemSetupPageProps) {
+  const backupHistory = useRunHistory({
+    api: studioApi,
+    kinds: ['backup'],
+    limit: 50,
+    enabled: true,
+    liveJobs: backupJobs,
+  });
+  const allBackups = backupHistory.items;
   return (
     <div className="content">
       <div className="eyebrow">{t('TÙY CHỈNH ỨNG DỤNG')}</div>
@@ -259,13 +268,13 @@ export function SystemSetupPage({
         <p>{t('Backup chứa dataset, model weights và metadata cá nhân; không chứa môi trường Python/cache. Khôi phục luôn tạo thư mục mới, giữ workspace hiện tại.')}</p>
         <button
           className="primary"
-          disabled={busy || backupJobs.some((j) => !terminal.includes(j.state))}
+          disabled={busy || allBackups.some((j) => !terminal.includes(j.state))}
           onClick={() => act(() => api('/system/backup', {}))}
         >
           <Download size={15} />
           {t('Tạo bản sao lưu đầy đủ')}
         </button>
-        {backupJobs
+        {allBackups
           .filter((j) => j.state !== 'COMPLETED')
           .map((j) => (
             <div className="column-stat" key={j.id} role={j.state === 'FAILED' ? 'alert' : 'status'}>
@@ -276,7 +285,7 @@ export function SystemSetupPage({
               {j.error && <span className="error-text">{t(j.error)}</span>}
             </div>
           ))}
-        {backupJobs
+        {allBackups
           .filter((j) => j.state === 'COMPLETED')
           .map((j) => (
             <div className="column-stat" key={j.id}>
@@ -305,6 +314,17 @@ export function SystemSetupPage({
               </div>
             </div>
           ))}
+        {backupHistory.hasMore && (
+          <div className="row spaced">
+            <button
+              className="secondary"
+              disabled={backupHistory.loadingMore}
+              onClick={() => void backupHistory.loadMore()}
+            >
+              {backupHistory.loadingMore ? langTxt('Đang tải thêm…', 'Loading more…') : langTxt('Tải thêm sao lưu cũ', 'Load older backups')}
+            </button>
+          </div>
+        )}
       </section>
       <details>
         <summary>{t('Hoạt động gần đây')}</summary>

@@ -304,6 +304,7 @@ export interface TaskRunSummaryBase {
 
 export interface TaskRunDetail extends TaskRunSummaryBase {
   spec?: TaskRunSpec;
+  export_ready?: boolean;
   manifest?: TaskRunManifest | null;
   history?: TaskHistoryPoint[] | null;
   evaluation?: TaskEvaluationMetrics | null;

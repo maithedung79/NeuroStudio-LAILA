@@ -154,6 +154,7 @@ export interface RunEvent {
 
 export interface RunDetail extends RunSummary {
   spec: RunSpec;
+  export_ready?: boolean;
   manifest: RunManifest | null;
   evaluation: EvaluationResult | null;
   test_evaluation: EvaluationResult | null;
@@ -162,6 +163,13 @@ export interface RunDetail extends RunSummary {
   study: StudyReport | null;
   history: unknown[] | null;
   predictions: unknown;
+}
+
+export interface RunHistoryPage {
+  items: RunSummary[];
+  total: number;
+  has_more: boolean;
+  next_cursor: string | null;
 }
 
 export interface FeatureMapItem {

@@ -11,6 +11,7 @@ import {
 } from 'recharts';
 import { getLanguage, t } from './i18n';
 import { statusNames, terminal } from './jobLabels';
+import { useRunHistory } from './useRunHistory';
 import { useStudioRun, type StudioRunBase } from './useStudioRun';
 
 const colors = ['#365edc', '#7956cf', '#187347', '#b45309', '#be185d', '#0f766e'];
@@ -67,8 +68,9 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
     sample_limit: 1000,
     seed: 42,
   });
-  const { run, select, current, id: selected } = useStudioRun<StudioRunBase & { result?: any }>(api, onError);
+  const { run, select, current, id: selected } = useStudioRun<StudioRunBase & { result?: any; export_ready?: boolean }>(api, onError);
   const { run: requestedExport, select: selectExport } = useStudioRun<StudioRunBase & { result?: any }>(api, onError);
+  const history = useRunHistory({ api, kinds: ['exploration'], liveJobs: jobs });
   const [busy, setBusy] = useState(false);
   const [columns, setColumns] = useState<string[]>(builtinColumns.iris);
   const [featuresText, setFeaturesText] = useState('');
@@ -448,7 +450,7 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
                   >
                     {t('Xuất Python độc lập')}
                   </button>
-                  {exportJob?.state === 'COMPLETED' && (
+                  {(exportJob?.state === 'COMPLETED' || run?.export_ready) && (
                     <a
                       className="primary"
                       href={'/api/v1/runs/' + run.id + '/download'}
@@ -464,13 +466,31 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
           </section>
 
           <section className="card">
-            <h2>{t('Lần chạy đã lưu')}</h2>
-            {jobs.filter((j) => j.kind === 'exploration').length === 0 ? (
+            <div className="section-head">
+              <h2>{t('Lần chạy đã lưu')}</h2>
+              {history.total > 0 && (
+                <span className="fine">
+                  {history.items.length} / {history.total}
+                </span>
+              )}
+            </div>
+            {history.error && (
+              <div className="banner error" role="alert">
+                <span>{history.error}</span>
+                <button type="button" className="secondary" onClick={() => void history.refresh()}>
+                  {txt('Thử lại', 'Retry')}
+                </button>
+              </div>
+            )}
+            {history.loading && history.items.length === 0 ? (
+              <p className="fine" role="status">
+                {txt('Đang tải lịch sử lần chạy…', 'Loading run history…')}
+              </p>
+            ) : history.items.length === 0 ? (
               <p className="fine">{t('Chưa có lần chạy nào.')}</p>
             ) : (
-              jobs
-                .filter((j) => j.kind === 'exploration')
-                .map((j) => (
+              <>
+                {history.items.map((j) => (
                   <button
                     key={j.id}
                     className="task-run"
@@ -484,7 +504,20 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
                     </span>
                     <strong>{t(statusNames[j.state] || j.state)}</strong>
                   </button>
-                ))
+                ))}
+                {history.hasMore && (
+                  <button
+                    type="button"
+                    className="secondary spaced"
+                    disabled={history.loadingMore}
+                    onClick={() => void history.loadMore()}
+                  >
+                    {history.loadingMore
+                      ? txt('Đang tải thêm…', 'Loading more…')
+                      : txt('Tải thêm lịch sử', 'Load more history')}
+                  </button>
+                )}
+              </>
             )}
           </section>
         </div>
