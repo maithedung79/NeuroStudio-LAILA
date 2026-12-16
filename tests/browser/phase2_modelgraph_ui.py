@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
@@ -63,6 +64,27 @@ def run_phase2_modelgraph_ui(page, url: str, tmp: Path) -> None:
     pred_box.get_by_label("petal width (cm)").fill("0.2")
     pred_box.get_by_role("button", name="Dự đoán mẫu").click()
     expect(pred_box.locator(".predicted-label")).to_be_visible(timeout=30000)
+
+    # A finite CSV value beyond float32 range must not discard the other predictions.
+    batch = page.locator("details.batch-predict")
+    batch.locator("summary").click()
+    batch.get_by_label("Tệp dự đoán").set_input_files({
+        "name": "iris.csv",
+        "mimeType": "text/csv",
+        "buffer": (
+            b"sepal length (cm),sepal width (cm),petal length (cm),petal width (cm)\n"
+            b"5.1,3.5,1.4,0.2\n1e150,3.5,1.4,0.2\n6.7,3.0,5.2,2.3\n"
+        ),
+    })
+    batch.get_by_role("button", name="Dự đoán theo lô").click()
+    expect(batch).to_contain_text("Hoàn tất · 3/3", timeout=30000)
+    with page.expect_download() as download:
+        batch.get_by_role("button", name="Tải kết quả CSV").click()
+    with download.value.path().open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert [row["status"] for row in rows] == ["ok", "error", "ok"]
+    assert rows[0]["label"] and rows[2]["label"]
+    assert rows[1]["error"] == "Giá trị vượt giới hạn số của mô hình"
 
     # 5. Export Lab ZIP & inspect artifacts
     nav(page, "Xuất dự án")

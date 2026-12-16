@@ -252,7 +252,8 @@ def sklearn_model(spec, frame):
 def transform_to_tensor_array(prep, frame, input_shape, mode):
     import numpy as np
     prepared = tabular_inference.categorical_booleans(frame)
-    matrix = prep.transform(prepared)
+    with np.errstate(over="ignore", invalid="ignore"):
+        matrix = prep.transform(prepared)
     # A high-cardinality column can produce a huge, mostly empty one-hot matrix.
     width = 1 if matrix.ndim == 1 else matrix.shape[1]
     expected = math.prod(input_shape[1:])
@@ -269,12 +270,18 @@ def transform_to_tensor_array(prep, frame, input_shape, mode):
             required = matrix.shape[0] * width * np.dtype(np.float32).itemsize
             if required > psutil.virtual_memory().available * 0.6:
                 raise ValueError("MEMORY_BUDGET: Tensor đầu vào vượt ngân sách RAM. Hãy giảm số dòng hoặc số đặc trưng sau mã hóa.")
-        matrix = matrix.astype(np.float32, copy=False).toarray()
-    arr = np.asarray(matrix, dtype=np.float32)
+    # Check the converted values explicitly, including overflow from finite float64.
+    with np.errstate(over="ignore", invalid="ignore"):
+        if hasattr(matrix, "toarray"):
+            matrix = matrix.astype(np.float32, copy=False).toarray()
+        arr = np.asarray(matrix, dtype=np.float32)
     if arr.ndim == 1:
         arr = arr[:, None]
     if not np.isfinite(arr).all():
-        raise ValueError("NONFINITE: Dữ liệu còn giá trị thiếu hoặc vô hạn sau tiền xử lý. Hãy thêm block Imputer vào DataGraph.")
+        raise tabular_inference.NumericRangeError(
+            "NONFINITE: Dữ liệu sau tiền xử lý còn giá trị thiếu hoặc vượt giới hạn float32. "
+            "Hãy kiểm tra độ lớn của số và thêm block Imputer nếu có giá trị thiếu."
+        )
     if mode == "tabular":
         return np.ascontiguousarray(arr.reshape(-1, input_shape[1]), dtype=np.float32)
     return np.ascontiguousarray(arr.reshape(-1, input_shape[1], input_shape[2]), dtype=np.float32)
@@ -741,37 +748,21 @@ def evaluate_holdout(spec,descriptor,out,*,save=True):
 
 
 def _predict_torch_tensor(model, x, labels):
+    import numpy as np
     import torch
     with torch.inference_mode():
         scores = model(torch.from_numpy(x).float()).softmax(1).numpy()
+    if not np.isfinite(scores).all():
+        raise tabular_inference.NumericRangeError("INFERENCE_NUMERIC_RANGE: Kết quả dự đoán không hữu hạn.")
     return [dict(label=labels[int(row.argmax())], scores=[float(v) for v in row]) for row in scores]
 
 
 def _predict_torch_batch(model, prep, rows, expected, dtypes, labels, input_shape, mode):
-    import pandas as pd
-    known = {name: set(values) for name, values in tabular_inference.fitted_categories(prep, strict_only=True)}
-    results = []
-    valid = []
-    for row in rows:
-        try:
-            item = tabular_inference.validate_row(row, expected, dtypes)
-        except ValueError as exc:
-            results.append({"error": str(exc)})
-            continue
-        unknown = next((name for name, values in known.items() if item[name] not in values), None)
-        if unknown is not None:
-            results.append({"error": "INFERENCE_UNKNOWN_CATEGORY", "column": unknown})
-        else:
-            valid.append(item)
-            results.append(None)
-    if not valid:
-        return results
-    x = transform_to_tensor_array(prep, pd.DataFrame(valid, columns=expected), input_shape, mode)
-    predictions = _predict_torch_tensor(model, x, labels)
-    positions = (i for i, result in enumerate(results) if result is None)
-    for i, prediction in zip(positions, predictions, strict=True):
-        results[i] = prediction
-    return results
+    def predict_frame(frame):
+        x = transform_to_tensor_array(prep, frame, input_shape, mode)
+        return _predict_torch_tensor(model, x, labels)
+
+    return tabular_inference.predict_rows(prep, rows, expected, dtypes, predict_frame)
 
 
 def inference(out, sample=None, *, row_errors=False):

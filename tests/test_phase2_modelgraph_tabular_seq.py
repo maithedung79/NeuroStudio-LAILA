@@ -321,6 +321,19 @@ def test_102_torch_cpu_tabular_seq_train_eval_export_parity_and_no_leakage(tmp_p
     assert row_err_pred[0]["label"] == inapp_pred[0]["label"]
     assert "error" in row_err_pred[1]
 
+    # A valid JSON number can overflow after preprocessing casts it to float32.
+    huge = {**sample_rows[0], "sepal length (cm)": 1e150}
+    mixed = [sample_rows[0], huge, {}, sample_rows[1]]
+    with np.errstate(over="raise"):
+        results = portable.inference(run_mlp2, mixed, row_errors=True)
+    assert results[1] == {"error": "INFERENCE_NUMERIC_RANGE"}
+    assert results[2]["error"].startswith("INFERENCE_MISSING_COLUMN")
+    for result, expected in zip((results[0], results[3]), inapp_pred, strict=True):
+        assert result["label"] == expected["label"]
+        np.testing.assert_allclose(result["scores"], expected["scores"], atol=1e-6)
+    with pytest.raises(ValueError, match="NONFINITE"):
+        portable.inference(run_mlp2, [sample_rows[0], huge])
+
     archive_mlp = export_run(run_mlp2, tmp_path / "export_mlp")
     extracted_mlp = tmp_path / "unzipped_mlp"
     with ZipFile(archive_mlp) as z:
@@ -349,6 +362,10 @@ def test_102_torch_cpu_tabular_seq_train_eval_export_parity_and_no_leakage(tmp_p
     spec_seq = compile_project(proj_seq, run_seq / "compiled-project")
     portable.train(spec_seq, desc_iris, run_seq)
     seq_inapp = portable.inference(run_seq, sample_rows)
+    assert portable.inference(run_seq, [huge, huge], row_errors=True) == [
+        {"error": "INFERENCE_NUMERIC_RANGE"},
+        {"error": "INFERENCE_NUMERIC_RANGE"},
+    ]
     archive_seq = export_run(run_seq, tmp_path / "export_seq")
     extracted_seq = tmp_path / "unzipped_seq"
     with ZipFile(archive_seq) as z:
