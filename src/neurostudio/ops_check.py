@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from contextlib import closing
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import hashlib
 import json
 import math
@@ -121,6 +122,151 @@ def _verify_backup_archive(archive: Path) -> tuple[bool, int, str | None]:
         return False, 0, "BACKUP_ARCHIVE_UNREADABLE"
 
 
+def _parse_manifest_timestamp(raw: object) -> tuple[float, str] | None:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    text = raw.strip()
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    utc = parsed.astimezone(timezone.utc)
+    return utc.timestamp(), utc.isoformat().replace("+00:00", "Z")
+
+
+def _read_backup_timestamp(archive: Path) -> tuple[float, str | None, str]:
+    """Prefer UTC created_at recorded in BACKUP_MANIFEST.json over copyable file mtime."""
+    try:
+        with zipfile.ZipFile(archive) as zf:
+            if "BACKUP_MANIFEST.json" in zf.namelist():
+                manifest = json.loads(zf.read("BACKUP_MANIFEST.json"))
+                if isinstance(manifest, dict):
+                    parsed = _parse_manifest_timestamp(manifest.get("created_at"))
+                    if parsed is not None:
+                        return parsed[0], parsed[1], "manifest_utc"
+    except (zipfile.BadZipFile, json.JSONDecodeError, KeyError, OSError, UnicodeError):
+        pass
+    return archive.stat().st_mtime, None, "file_mtime_estimated"
+
+
+def _has_sqlite_header(db_path: Path) -> bool:
+    try:
+        with db_path.open("rb") as fh:
+            return fh.read(16) == b"SQLite format 3\x00"
+    except OSError:
+        return False
+
+
+def _is_shm_permission_error(exc: sqlite3.Error, root: Path, db_path: Path) -> bool:
+    if not isinstance(exc, sqlite3.OperationalError):
+        return False
+    msg = str(exc).lower()
+    if not any(token in msg for token in ("readonly", "unable to open database file", "permission")):
+        return False
+    if not _has_sqlite_header(db_path):
+        return False
+    return not os.access(root, os.W_OK) or "readonly" in msg
+
+
+def _query_database_metrics(
+    db_path: Path,
+    *,
+    immutable: bool,
+    now_ts: float,
+    thresholds: OpsThresholds,
+) -> tuple[dict, dict, int]:
+    uri = db_path.as_uri() + ("?mode=ro&immutable=1" if immutable else "?mode=ro")
+    db_report = {
+        "exists": True,
+        "schema": None,
+        "quick_check": None,
+        "read_mode": "immutable_closed" if immutable else "ro_wal",
+    }
+    queue_report = {
+        "queued": 0,
+        "active": 0,
+        "depth": 0,
+        "wait_p95_seconds": 0.0,
+        "wait_sample_count": 0,
+        "recent_total": 0,
+        "recent_failed": 0,
+        "recent_timeout": 0,
+        "failure_rate": 0.0,
+        "timeout_rate": 0.0,
+    }
+    pending_count = 0
+    with closing(sqlite3.connect(uri, uri=True, timeout=0.5)) as db:
+        db.execute("PRAGMA query_only=ON")
+        qc = db.execute("PRAGMA quick_check").fetchone()
+        db_report["quick_check"] = qc[0] if qc else None
+        schema_row = db.execute("SELECT value FROM meta WHERE key='schema'").fetchone()
+        db_report["schema"] = schema_row[0] if schema_row else None
+
+        cutoff = now_ts - thresholds.window_hours * 3600.0
+        active_sql = "('COMPLETED','FAILED','CANCELLED','INTERRUPTED')"
+        queued = int(db.execute("SELECT count(*) FROM jobs WHERE state='QUEUED'").fetchone()[0])
+        active = int(
+            db.execute(f"SELECT count(*) FROM jobs WHERE state NOT IN {active_sql}").fetchone()[0]
+        )
+        recent_total = int(
+            db.execute("SELECT count(*) FROM jobs WHERE created>=?", (cutoff,)).fetchone()[0]
+        )
+        recent_failed = int(
+            db.execute(
+                "SELECT count(*) FROM jobs WHERE created>=? AND state='FAILED'",
+                (cutoff,),
+            ).fetchone()[0]
+        )
+        recent_timeout = int(
+            db.execute(
+                "SELECT count(*) FROM jobs WHERE created>=? AND state='FAILED' "
+                "AND (error LIKE 'TIMEOUT%' OR error LIKE 'WORKER_TIMEOUT%')",
+                (cutoff,),
+            ).fetchone()[0]
+        )
+        waits: list[float] = []
+        if db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='job_compute'"
+        ).fetchone():
+            for row in db.execute(
+                "SELECT jc.queued_at, jc.started_at, j.state FROM job_compute jc "
+                "JOIN jobs j ON j.id = jc.job_id "
+                "WHERE jc.queued_at>=? OR j.state='QUEUED'",
+                (cutoff,),
+            ):
+                queued_at, started_at, st = float(row[0]), row[1], row[2]
+                if started_at is not None:
+                    waits.append(max(0.0, float(started_at) - queued_at))
+                elif st == "QUEUED":
+                    waits.append(max(0.0, now_ts - queued_at))
+
+        failure_rate = round(recent_failed / recent_total, 4) if recent_total else 0.0
+        timeout_rate = round(recent_timeout / recent_total, 4) if recent_total else 0.0
+        wait_p95 = _percentile_95(waits)
+        queue_report.update(
+            queued=queued,
+            active=active,
+            depth=queued,
+            wait_p95_seconds=wait_p95,
+            wait_sample_count=len(waits),
+            recent_total=recent_total,
+            recent_failed=recent_failed,
+            recent_timeout=recent_timeout,
+            failure_rate=failure_rate,
+            timeout_rate=timeout_rate,
+        )
+
+        if db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='pending_removals'"
+        ).fetchone():
+            pending_count = int(
+                db.execute("SELECT count(*) FROM pending_removals").fetchone()[0]
+            )
+    return db_report, queue_report, pending_count
+
+
 def _sidecar_sha256_matches(archive: Path, actual_sha256: str) -> bool | None:
     for candidate in (Path(str(archive) + ".sha256"), archive.with_suffix(".sha256")):
         if candidate.is_file() and not candidate.is_symlink():
@@ -174,97 +320,44 @@ def inspect_workspace(
     if not db_path.is_file():
         add_alert("DATABASE_MISSING", "studio.db not found in data directory", False, True)
     else:
-        uri = db_path.as_uri() + "?mode=ro"
+        wal_path = Path(str(db_path) + "-wal")
+        shm_path = Path(str(db_path) + "-shm")
+        # Use immutable=1 ONLY when no WAL/SHM sidecar exists (cleanly closed DB), so SQLite never
+        # creates -shm/-wal files and succeeds even in read-only directories. If a live writer starts
+        # and creates -wal mid-read, fall back to ?mode=ro so live WAL frames are never missed.
+        use_immutable = not wal_path.exists() and not shm_path.exists()
         try:
-            with closing(sqlite3.connect(uri, uri=True, timeout=0.5)) as db:
-                db.execute("PRAGMA query_only=ON")
-                qc = db.execute("PRAGMA quick_check").fetchone()
-                db_report["quick_check"] = qc[0] if qc else None
-                schema_row = db.execute(
-                    "SELECT value FROM meta WHERE key='schema'"
-                ).fetchone()
-                db_report["schema"] = schema_row[0] if schema_row else None
-                if db_report["quick_check"] != "ok" or db_report["schema"] not in ("1", "2"):
-                    add_alert(
-                        "DATABASE_UNHEALTHY",
-                        "studio.db quick_check or schema check failed",
-                        db_report,
-                        {"quick_check": "ok", "schema": "2"},
-                    )
-
-                cutoff = now_ts - thresholds.window_hours * 3600.0
-                active_sql = "('COMPLETED','FAILED','CANCELLED','INTERRUPTED')"
-                queued = int(
-                    db.execute("SELECT count(*) FROM jobs WHERE state='QUEUED'").fetchone()[0]
-                )
-                active = int(
-                    db.execute(
-                        f"SELECT count(*) FROM jobs WHERE state NOT IN {active_sql}"
-                    ).fetchone()[0]
-                )
-                recent_total = int(
-                    db.execute(
-                        "SELECT count(*) FROM jobs WHERE created>=?", (cutoff,)
-                    ).fetchone()[0]
-                )
-                recent_failed = int(
-                    db.execute(
-                        "SELECT count(*) FROM jobs WHERE created>=? AND state='FAILED'",
-                        (cutoff,),
-                    ).fetchone()[0]
-                )
-                recent_timeout = int(
-                    db.execute(
-                        "SELECT count(*) FROM jobs WHERE created>=? AND state='FAILED' "
-                        "AND (error LIKE 'TIMEOUT%' OR error LIKE 'WORKER_TIMEOUT%')",
-                        (cutoff,),
-                    ).fetchone()[0]
-                )
-                waits: list[float] = []
-                if db.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='job_compute'"
-                ).fetchone():
-                    for row in db.execute(
-                        "SELECT jc.queued_at, jc.started_at, j.state FROM job_compute jc "
-                        "JOIN jobs j ON j.id = jc.job_id "
-                        "WHERE jc.queued_at>=? OR j.state='QUEUED'",
-                        (cutoff,),
-                    ):
-                        queued_at, started_at, st = float(row[0]), row[1], row[2]
-                        if started_at is not None:
-                            waits.append(max(0.0, float(started_at) - queued_at))
-                        elif st == "QUEUED":
-                            waits.append(max(0.0, now_ts - queued_at))
-
-                failure_rate = round(recent_failed / recent_total, 4) if recent_total else 0.0
-                timeout_rate = round(recent_timeout / recent_total, 4) if recent_total else 0.0
-                wait_p95 = _percentile_95(waits)
-                queue_report.update(
-                    queued=queued,
-                    active=active,
-                    depth=queued,
-                    wait_p95_seconds=wait_p95,
-                    wait_sample_count=len(waits),
-                    recent_total=recent_total,
-                    recent_failed=recent_failed,
-                    recent_timeout=recent_timeout,
-                    failure_rate=failure_rate,
-                    timeout_rate=timeout_rate,
-                )
-
-                if db.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='pending_removals'"
-                ).fetchone():
-                    pending_count = int(
-                        db.execute("SELECT count(*) FROM pending_removals").fetchone()[0]
-                    )
-        except sqlite3.Error:
-            add_alert(
-                "DATABASE_UNHEALTHY",
-                "Failed read-only SQLite inspection",
-                db_report,
-                {"quick_check": "ok"},
+            db_report, queue_report, pending_count = _query_database_metrics(
+                db_path, immutable=use_immutable, now_ts=now_ts, thresholds=thresholds
             )
+            if use_immutable and (wal_path.exists() or shm_path.exists()):
+                db_report, queue_report, pending_count = _query_database_metrics(
+                    db_path, immutable=False, now_ts=now_ts, thresholds=thresholds
+                )
+            if db_report["quick_check"] != "ok" or db_report["schema"] not in ("1", "2"):
+                add_alert(
+                    "DATABASE_UNHEALTHY",
+                    "studio.db quick_check or schema check failed",
+                    db_report,
+                    {"quick_check": "ok", "schema": "2"},
+                )
+        except sqlite3.Error as exc:
+            if not use_immutable and _is_shm_permission_error(exc, root, db_path):
+                db_report["read_mode"] = "ro_wal_permission_denied"
+                add_alert(
+                    "DATABASE_SHM_PERMISSION",
+                    "Active WAL database cannot initialize SHM in a read-only directory; "
+                    "database file header is valid and not flagged corrupt",
+                    db_report,
+                    {"writable_shm_dir_or_closed_wal": True},
+                )
+            else:
+                add_alert(
+                    "DATABASE_UNHEALTHY",
+                    "Failed read-only SQLite inspection",
+                    db_report,
+                    {"quick_check": "ok"},
+                )
 
     if queue_report["depth"] > thresholds.max_queue_depth:
         add_alert(
@@ -340,16 +433,20 @@ def inspect_workspace(
     backup_report = None
     if backup_dir is not None:
         bdir = Path(backup_dir)
-        archives = (
-            sorted(
-                (p for p in bdir.glob("*.zip") if p.is_file() and not p.is_symlink()),
-                key=lambda p: (p.stat().st_mtime, p.name),
-                reverse=True,
-            )
+        candidates = (
+            [
+                (p, *_read_backup_timestamp(p))
+                for p in bdir.glob("*.zip")
+                if p.is_file() and not p.is_symlink()
+            ]
             if bdir.is_dir()
             else []
         )
-        if not archives:
+        candidates.sort(
+            key=lambda item: (item[1], 1 if item[3] == "manifest_utc" else 0, item[0].name),
+            reverse=True,
+        )
+        if not candidates:
             backup_report = {"present": False}
             add_alert(
                 "BACKUP_MISSING",
@@ -358,15 +455,19 @@ def inspect_workspace(
                 True,
             )
         else:
-            latest = archives[0]
+            latest, captured_ts, created_at_iso, timestamp_source = candidates[0]
             stat_res = latest.stat()
-            age_hours = round(max(0.0, now_ts - stat_res.st_mtime) / 3600.0, 2)
+            age_hours = round(max(0.0, now_ts - captured_ts) / 3600.0, 2)
             archive_sha = file_hash(latest)
             sidecar_ok = _sidecar_sha256_matches(latest, archive_sha)
             checksum_ok, files_checked, integrity_err = _verify_backup_archive(latest)
+            estimated = timestamp_source != "manifest_utc"
             backup_report = {
                 "present": True,
                 "latest_file": latest.name,
+                "created_at": created_at_iso,
+                "timestamp_source": timestamp_source,
+                "timestamp_estimated": estimated,
                 "age_hours": age_hours,
                 "bytes": stat_res.st_size,
                 "archive_sha256": archive_sha,
@@ -375,6 +476,10 @@ def inspect_workspace(
                 "files_checked": files_checked,
                 "integrity_error": integrity_err,
             }
+            if estimated:
+                backup_report["timestamp_note"] = (
+                    "Legacy backup manifest lacks created_at; age is estimated from file mtime."
+                )
             if sidecar_ok is False:
                 add_alert(
                     "BACKUP_SIDECAR_MISMATCH",

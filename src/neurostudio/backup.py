@@ -1,6 +1,7 @@
 """Checksummed workspace snapshots. Never replace an archive or a workspace."""
 
 from contextlib import closing
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -136,10 +137,16 @@ def backup_workspace(root, destination, control=lambda: None):
                     archive.open(name, "w", force_zip64=True) as out,
                 ):
                     hashes[name] = copy_checked(src, out, control)
+            created_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
             archive.writestr(
                 "BACKUP_MANIFEST.json",
                 json.dumps(
-                    {"format": FORMAT, "source_root": str(root), "files": hashes}
+                    {
+                        "format": FORMAT,
+                        "created_at": created_at,
+                        "source_root": str(root),
+                        "files": hashes,
+                    }
                 ),
             )
         pending.chmod(0o600)

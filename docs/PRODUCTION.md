@@ -151,7 +151,7 @@ WantedBy=timers.target
 
 | Chỉ số | Cờ CLI / Biến môi trường (`NEUROSTUDIO_OPS_*`) | Ngưỡng mặc định | Mã cảnh báo | Xử lý khuyến nghị |
 |---|---|---|---|---|
-| Toàn vẹn SQLite (`quick_check`, schema `2`) | Tự động (`--data-dir`) | `"ok"`, schema `"1"`/`"2"` | `DATABASE_MISSING`, `DATABASE_UNHEALTHY` | Ngừng dịch vụ, kiểm tra ổ đĩa và phục hồi từ bản sao hợp lệ |
+| Toàn vẹn SQLite (`quick_check`, schema `2`) | Tự động (`--data-dir`) | `"ok"`, schema `"1"`/`"2"` | `DATABASE_MISSING`, `DATABASE_UNHEALTHY`, `DATABASE_SHM_PERMISSION` | Kho đã đóng đọc qua `immutable=1` (không tạo `-wal`/`-shm`); nếu kho đang mở WAL nằm trong thư mục chỉ đọc trả `DATABASE_SHM_PERMISSION` riêng khỏi hỏng DB |
 | Độ sâu hàng đợi (`QUEUED`) | `--max-queue-depth` / `MAX_QUEUE_DEPTH` | `20` | `QUEUE_DEPTH_HIGH` | Kiểm tra tác vụ dài bất thường hoặc trạng thái broker |
 | Thời gian chờ `p95` (giây) | `--max-wait-p95-seconds` / `MAX_WAIT_P95_SECONDS` | `300` | `QUEUE_WAIT_P95_HIGH` | Rà soát tải người dùng, `NEUROSTUDIO_CPU_SECONDS_DAILY` |
 | Tỷ lệ tác vụ lỗi (cửa sổ 24h) | `--max-failure-rate` / `MAX_FAILURE_RATE` (+ `MIN_FAILURE_SAMPLES=5`) | `0.25` | `JOB_FAILURE_RATE_HIGH` | Kiểm tra log `neurostudio-broker` và container OOM/timeout |
@@ -159,7 +159,7 @@ WantedBy=timers.target
 | Dung lượng đĩa trống (`MiB`) | `--min-free-mib` / `MIN_FREE_MIB` | `1024` | `DISK_SPACE_LOW` | Xóa image/log cũ ngoài kho, nhắc tài khoản dọn dữ liệu |
 | Tỷ lệ inode trống (POSIX `%`) | `--min-free-inodes-percent` / `MIN_FREE_INODES_PERCENT` | `10` | `DISK_INODES_LOW` | Dọn tệp nhỏ tích tụ, kiểm tra thư mục tạm/log ngoài kho |
 | Socket broker sẵn sàng | `--worker-socket` | `true` | `BROKER_UNAVAILABLE` | Khởi động lại `neurostudio-broker`, kiểm tra Docker & cgroup |
-| Tuổi bản sao lưu & SHA-256 | `--max-backup-age-hours` / `MAX_BACKUP_AGE_HOURS` (`--backup-dir`) | `26` giờ + khớp manifest & `.sha256` | `BACKUP_MISSING`, `BACKUP_STALE`, `BACKUP_CHECKSUM_MISMATCH`, `BACKUP_SIDECAR_MISMATCH` | Kiểm tra lịch sao lưu, dung lượng `/mnt/laila-backups` và tạo bản sao mới |
+| Tuổi bản sao lưu & SHA-256 | `--max-backup-age-hours` / `MAX_BACKUP_AGE_HOURS` (`--backup-dir`) | `26` giờ (`manifest.created_at` UTC) + khớp manifest & `.sha256` | `BACKUP_MISSING`, `BACKUP_STALE`, `BACKUP_CHECKSUM_MISMATCH`, `BACKUP_SIDECAR_MISMATCH` | Dùng `created_at` UTC trong `BACKUP_MANIFEST.json` (không bị che bởi `mtime` khi sao chép); ZIP cũ ghi rõ `timestamp_source=file_mtime_estimated` |
 
 ### Mục tiêu RTO / RPO cho triển khai một máy Linux
 
