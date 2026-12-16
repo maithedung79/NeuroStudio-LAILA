@@ -253,8 +253,8 @@ def strict_batch_csv(page, python, root):
 
     with studio(python, root, free_port(), local=True) as url:
         api = LocalApi(page, url)
-        source = "x,nhóm,target\n" + "".join(
-            f"{i},{'ABC'[i % 3]},{i % 2}\n" for i in range(120)
+        source = "x,nhóm,member,target\n" + "".join(
+            f"{i},{'ABC'[i % 3]},{bool(i % 2)},{i % 2}\n" for i in range(120)
         )
         uploaded = api.job(
             "datasets/import",
@@ -279,18 +279,23 @@ def strict_batch_csv(page, python, root):
         run = api.train(api.write("projects", data=config))
         path = f"runs/{run['id']}/inference"
         assert api.job(path, data={})["result"][0]["label"] in run["manifest"]["labels"]
-        samples = [{"x": i, "nhóm": "ABC"[i % 3]} for i in range(130)]
+        samples = [
+            {"x": i, "nhóm": "ABC"[i % 3], "member": bool(i % 2)} for i in range(130)
+        ]
         samples[1]["nhóm"] = "Z"
         samples[2]["x"] = "lỗi"
         samples[127]["nhóm"] = "Z"
-        valid = [row for i, row in enumerate(samples) if i not in {1, 2, 127}]
+        samples[3]["member"] = "invalid"
+        valid = [row for i, row in enumerate(samples) if i not in {1, 2, 3, 127}]
         expected = api.job(path, data={"sample": valid})["result"]
         page.goto(url)
         page.locator(".open-project").click()
         nav(page, "Đánh giá")
         panel = page.locator(".batch-predict")
         panel.locator("summary").click()
-        content = "nhóm,x\n" + "".join(f"{r['nhóm']},{r['x']}\n" for r in samples)
+        content = "nhóm,x,member\n" + "".join(
+            f"{r['nhóm']},{r['x']},{r['member']}\n" for r in samples
+        )
         panel.locator("input[type=file]").set_input_files(
             {"name": "strict.csv", "mimeType": "text/csv", "buffer": content.encode()}
         )
@@ -301,9 +306,10 @@ def strict_batch_csv(page, python, root):
         with download.value.path().open(encoding="utf-8-sig", newline="") as f:
             rows = list(csv.DictReader(f))
         assert [int(r["line"]) for r in rows] == list(range(2, 132))
-        assert [r["line"] for r in rows if r["status"] == "error"] == ["3", "4", "129"]
+        assert [r["line"] for r in rows if r["status"] == "error"] == ["3", "4", "5", "129"]
         assert "nhóm" in rows[1]["error"] and "nhóm" in rows[127]["error"]
         assert "x" in rows[2]["error"]
+        assert "member" in rows[3]["error"]
         for row, prediction in zip(
             (r for r in rows if r["status"] == "ok"), expected, strict=True
         ):

@@ -9,14 +9,36 @@ def example_rows(features, dtypes):
     """Build a standalone example from the schema alone, including for legacy exports."""
     return [
         {
-            name: "example" if dtypes.get(name) == "categorical" else 0.125
+            name: {"categorical": "example", "boolean": False}.get(dtypes.get(name), 0.125)
             for name in features
         }
     ]
 
 
+def categorical_booleans(frame):
+    """SimpleImputer expects categorical booleans as objects, not a bool array."""
+    columns = frame.select_dtypes(include="bool").columns
+    return frame.astype(dict.fromkeys(columns, object)) if len(columns) else frame
+
+
+def feature_dtypes(frame):
+    """Match sklearn_model's column selection while retaining boolean semantics."""
+    import pandas as pd
+
+    numeric = set(frame.select_dtypes(include="number").columns)
+    return {
+        name: "numeric" if name in numeric else (
+            "boolean" if pd.api.types.infer_dtype(frame[name], skipna=True) == "boolean"
+            else "categorical"
+        )
+        for name in frame
+    }
+
+
 def infer_feature_dtypes(model):
-    """Recover numeric/categorical dtypes from a fitted preprocessing pipeline."""
+    """Recover column types from a fitted preprocessing pipeline."""
+    import pandas as pd
+
     dtypes = {}
     if "preprocess" in getattr(model, "named_steps", {}):
         for name, _, cols in getattr(
@@ -24,6 +46,9 @@ def infer_feature_dtypes(model):
         ):
             for c in cols:
                 dtypes[c] = "numeric" if name == "numeric" else "categorical"
+        for column, values in fitted_categories(model):
+            if pd.api.types.infer_dtype(values, skipna=True) == "boolean":
+                dtypes[column] = "boolean"
     return dtypes
 
 
@@ -42,7 +67,18 @@ def validate_row(row, expected, dtypes, index=None):
             raise ValueError(
                 f"INFERENCE_INVALID_TYPE: Cột '{col}'{location} cần giá trị đơn."
             )
-        if dtypes.get(col) != "numeric":
+        if dtypes.get(col) == "boolean":
+            if isinstance(val, str):
+                val = val.strip().lower()
+            if val in (True, "true", "1"):
+                item[col] = True
+            elif val in (False, "false", "0"):
+                item[col] = False
+            else:
+                raise ValueError(
+                    f"INFERENCE_INVALID_TYPE: Cột '{col}'{location} cần true hoặc false."
+                )
+        elif dtypes.get(col) != "numeric":
             item[col] = val
         elif val is None or val == "":
             item[col] = float("nan")
@@ -76,14 +112,14 @@ def validate_rows(rows, expected, dtypes):
     return [validate_row(row, expected, dtypes, i) for i, row in enumerate(rows, 1)]
 
 
-def strict_categories(model):
-    """Return the fitted vocabularies only where unknown values are rejected."""
+def fitted_categories(model, *, strict_only=False):
+    """Associate each encoder vocabulary with its input column."""
     preprocessor = model.named_steps["preprocess"]
     for name, pipeline, columns in preprocessor.transformers_:
         if name != "categorical":
             continue
         encoder = pipeline.named_steps["encode"]
-        if encoder.handle_unknown != "error":
+        if strict_only and encoder.handle_unknown != "error":
             continue
         if "impute" in pipeline.named_steps:
             # SimpleImputer can drop a column that was empty throughout training.
@@ -115,6 +151,7 @@ def class_probabilities(model, frame, labels):
 
 
 def predict(model, frame, labels, regression):
+    frame = categorical_booleans(frame)
     if regression:
         return [{"value": float(value)} for value in model.predict(frame)]
     return [
@@ -127,7 +164,7 @@ def predict_batch(model, rows, expected, dtypes, labels, regression):
     """Validate rows separately and predict all accepted rows in one call."""
     import pandas as pd
 
-    known = {name: set(values) for name, values in strict_categories(model)}
+    known = {name: set(values) for name, values in fitted_categories(model, strict_only=True)}
     results = []
     valid = []
     for row in rows:
@@ -164,7 +201,9 @@ def inference(out, sample=None, *, row_errors=False):
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     model = joblib.load(out / "pipeline.joblib")
     expected = manifest["features"]
-    dtypes = manifest.get("feature_dtypes") or infer_feature_dtypes(model)
+    # Older manifests classified boolean columns as numeric even though the
+    # fitted encoder stores actual booleans.
+    dtypes = {**manifest.get("feature_dtypes", {}), **infer_feature_dtypes(model)}
     labels = manifest["labels"]
     task = manifest.get("task")
     if task is None:
@@ -176,7 +215,7 @@ def inference(out, sample=None, *, row_errors=False):
         # Resolve the demo in memory. Never write learned categories to sample.json
         # or silently replace an unknown category supplied by a user.
         sample = example_rows(expected, dtypes)
-        for name, values in strict_categories(model):
+        for name, values in fitted_categories(model, strict_only=True):
             sample[0][name] = values[0]
     cleaned = validate_rows(sample, expected, dtypes)
     return predict(model, pd.DataFrame(cleaned, columns=expected), labels, regression)

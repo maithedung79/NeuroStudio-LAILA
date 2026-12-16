@@ -156,6 +156,7 @@ def tabular_data(spec, descriptor):
         if missing_features: raise ValueError(f"FEATURE_MISSING: Không tìm thấy cột đặc trưng: {', '.join(missing_features)}.")
         frame = frame[spec["data"]["features"]]
     if frame.empty: raise ValueError("EMPTY_FEATURES: Chọn ít nhất một đặc trưng.")
+    frame = tabular_inference.categorical_booleans(frame)
     if spec.get('task')=='regression':
         try: y=pd.to_numeric(target,errors='raise').to_numpy(dtype=float)
         except (TypeError,ValueError) as e: raise ValueError(f"INVALID_TARGET: Cột nhãn hồi quy cần là số hợp lệ ({e}).") from e
@@ -417,8 +418,7 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
         splits=resolved_splits(y,{**spec["data"],"stratify":False} if spec.get("task")=="regression" else spec["data"],t["seed"],descriptor)
         # Duplicates can inflate validation/test scores; fail rather than silently leak.
         audit_duplicate_splits(frame.astype(str).apply(lambda r:digest(r.tolist()),axis=1).tolist(),splits)
-        import pandas as pd
-        feature_dtypes={c:("numeric" if pd.api.types.is_numeric_dtype(frame[c]) else "categorical") for c in frame.columns}
+        feature_dtypes=tabular_inference.feature_dtypes(frame)
         dump(out/"splits.json",splits);manifest.update(effective_device="cpu",fallback_reason="scikit-learn CPU backend",split_hash=digest(splits),labels=labels,features=frame.columns.tolist(),feature_dtypes=feature_dtypes)
         dump(out/"manifest.json",manifest);emit("device",manifest)
         model=sklearn_model(spec,frame)

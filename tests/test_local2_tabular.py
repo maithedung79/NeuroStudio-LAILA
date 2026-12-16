@@ -472,6 +472,46 @@ def test_82_strict_demo_uses_fitted_categories_only_in_memory(tmp_path, strict_r
     assert json.loads((cli / "artifacts" / "sample.json").read_bytes()) == sample
 
 
+@pytest.mark.parametrize("mode", ["error", "ignore"])
+def test_82_boolean_features_keep_their_types_in_demos_and_csv(tmp_path, mode):
+    path = tmp_path / "flags.csv"
+    path.write_text(
+        "x,member,target\n" + "".join(f"{i},{bool(i % 2)},{i % 2}\n" for i in range(80)),
+        encoding="utf-8",
+    )
+    desc = dict(id="flags", kind="csv", path=str(path), hash=file_hash(path))
+    project = template("iris")
+    project.classes = 2
+    project.data.dataset_id = "flags"
+    encoder = next(n for g in project.graphs for n in g.nodes if n.type == "OneHotEncoder")
+    encoder.params["handle_unknown"] = mode
+    run = tmp_path / "run"
+    train(compile_project(project, run / "compiled-project"), desc, run)
+    manifest = json.loads((run / "manifest.json").read_bytes())
+    assert manifest["feature_dtypes"] == {"x": "numeric", "member": "boolean"}
+    assert json.loads((run / "sample.json").read_bytes())[0]["member"] is False
+    rows = [{"x": 1, "member": True}, {"x": 1, "member": False}]
+    expected = inference(run, rows)
+    assert [p["label"] for p in expected] == ["1", "0"]
+    batch = [{"x": 1, "member": value} for value in ("True", "bad", " FALSE ")]
+    predictions = inference(run, batch, row_errors=True)
+    assert [predictions[0], predictions[2]] == expected
+    assert "member" in predictions[1]["error"]
+    with pytest.raises(ValueError, match="boolean"):
+        inference(run, {"x": True, "member": False})
+    demo = inference(run)
+    # Older manifests declared this boolean numeric. The fitted vocabulary wins.
+    manifest["feature_dtypes"]["member"] = "numeric"
+    (run / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    assert inference(run, rows) == expected
+    cli = tmp_path / "cli"
+    with ZipFile(export_run(run, tmp_path / "export")) as archive:
+        archive.extractall(cli)
+    assert json.loads(subprocess.check_output(
+        [sys.executable, "-E", "inference.py"], cwd=cli, timeout=60
+    )) == demo
+
+
 def test_87_probabilities_follow_manifest_when_train_misses_a_class(tmp_path):
     import pandas as pd
 

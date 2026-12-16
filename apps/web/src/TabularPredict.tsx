@@ -3,6 +3,7 @@ import { AlertCircle, FlaskConical, LoaderCircle, Play } from 'lucide-react';
 import type { StudioApi } from './auth/bootstrap/session';
 import { getLanguage } from './i18n';
 import { terminal } from './jobLabels';
+import { booleanFeature } from './predictionValues';
 
 type Any = any;
 
@@ -33,15 +34,12 @@ export function TabularPredict({
   useEffect(() => {
     mounted.current = true;
     const initial: Record<string, string> = {};
-    for (const col of features) initial[col] = dtypes[col] === 'categorical' ? '' : '0';
+    const sample = Object.fromEntries(features.map(col => [
+      col, dtypes[col] === 'boolean' ? false : dtypes[col] === 'categorical' ? '' : 0,
+    ]));
+    for (const col of features) initial[col] = String(sample[col]);
     setValues(initial);
-    setRawJson(
-      JSON.stringify(
-        [Object.fromEntries(features.map((col) => [col, dtypes[col] === 'categorical' ? '' : 0]))],
-        null,
-        2,
-      ),
-    );
+    setRawJson(JSON.stringify([sample], null, 2));
     setError('');
     setResult(null);
     return () => { mounted.current = false; };
@@ -77,6 +75,15 @@ export function TabularPredict({
               return;
             }
             const value = row[col];
+            if (dtypes[col] === 'boolean') {
+              const parsed = booleanFeature(value);
+              if (parsed === undefined) {
+                setError(prefix + col + (en ? ' requires true or false.' : ' cần true hoặc false.'));
+                return;
+              }
+              row[col] = parsed;
+              continue;
+            }
             if (value !== null && (typeof value === 'object' ||
                 (dtypes[col] === 'numeric' && (typeof value === 'boolean' || !Number.isFinite(Number(value)))))) {
               setError(prefix + (en ? 'Invalid value in ' : 'Giá trị không hợp lệ ở cột ') + col);
@@ -104,7 +111,13 @@ export function TabularPredict({
           );
           return;
         }
-        if (dtypes[col] === 'numeric') {
+        if (dtypes[col] === 'boolean') {
+          row[col] = booleanFeature(raw);
+          if (row[col] === undefined) {
+            setError(col + (en ? ' requires true or false.' : ' cần true hoặc false.'));
+            return;
+          }
+        } else if (dtypes[col] === 'numeric') {
           const parsed = Number(raw);
           if (!Number.isFinite(parsed)) {
             setError(
@@ -214,7 +227,7 @@ export function TabularPredict({
                 <span>
                   {col}{' '}
                   <small className="muted">
-                    ({dtypes[col] === 'categorical' ? (en ? 'text' : 'chữ') : en ? 'number' : 'số'})
+                    ({dtypes[col] === 'boolean' ? 'true / false' : dtypes[col] === 'categorical' ? (en ? 'text' : 'chữ') : en ? 'number' : 'số'})
                   </small>
                 </span>
                 <input
@@ -222,7 +235,7 @@ export function TabularPredict({
                   disabled={busy}
                   name={col}
                   type="text"
-                  inputMode={dtypes[col] === 'categorical' ? 'text' : 'decimal'}
+                  inputMode={dtypes[col] === 'numeric' ? 'decimal' : 'text'}
                   value={values[col] ?? ''}
                   onChange={(e) => setValues((prev) => ({ ...prev, [col]: e.target.value }))}
                 />

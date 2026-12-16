@@ -3,6 +3,7 @@ import {getLanguage} from './i18n';
 import {csvCell,maxBytes,maxRows,readCsv} from './csv';
 import type {StudioApi} from './auth/bootstrap/session';
 import {terminal} from './jobLabels';
+import {booleanFeature} from './predictionValues';
 
 type Table=ReturnType<typeof readCsv>;
 type Prediction={label?:string;value?:number;scores?:number[];error?:string};
@@ -66,7 +67,11 @@ export function BatchPredict({api,run,offline}:{api:StudioApi;run:any;offline:bo
           for(const [i,f] of features.entries()){
             const value=cells[mapping[i]];
             if(!value.trim())return {error:tr('Thiếu giá trị','Missing value')+' · '+f};
-            if(types[f]==='numeric'){
+            if(types[f]==='boolean'){
+              const parsed=booleanFeature(value);
+              if(parsed===undefined)return {error:tr('Cần true hoặc false','Expected true or false')+' · '+f};
+              row[f]=parsed;
+            }else if(types[f]==='numeric'){
               if(!Number.isFinite(Number(value))||!/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(value.trim()))
                 return {error:tr('Cần số hữu hạn','Expected a finite number')+' · '+f};
               row[f]=Number(value);
