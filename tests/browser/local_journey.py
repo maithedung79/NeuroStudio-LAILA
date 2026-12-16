@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 
 from playwright.sync_api import expect, sync_playwright
 
+from local_api import LocalApi
 from local_csv import csv_roundtrip
 from local_import import csv_import_checks
 from local_offline import offline_bundle
@@ -231,6 +232,57 @@ def duplicate_after_failed_save(page):
     print("PASS export waits for save and duplicates the latest project")
 
 
+def edit_during_recovery(page, python, root):
+    for deleted in (False, True):
+        with studio(python, root / ("trash" if deleted else "changed"), free_port(), local=True) as url:
+            api = LocalApi(page, url)
+            project = api.get("templates").json()["iris"]
+            original = api.write("projects", data=project)
+            path = "projects/" + original["id"]
+            page.goto(url)
+            page.locator(".open-project").click()
+            expect(page.locator(".studio")).to_be_visible()
+            if deleted:
+                api.write(path, method="DELETE", data={"revision": 1})
+            else:
+                api.write(path, method="PUT", data={"revision": 1, "project": {**project, "name": "Tab 2"}})
+            train = page.get_by_label("train %", exact=True)
+            validation = page.get_by_label("validation %", exact=True)
+            with page.expect_response(lambda r: r.url.endswith(path) and r.request.method == "PUT") as saved:
+                train.fill("65")
+                validation.fill("20")
+            assert saved.value.status == (404 if deleted else 409)
+            warning = page.locator(".save-conflict")
+            pending = []
+
+            def delay_copy(route):
+                if route.request.method == "POST":
+                    pending.append(route)
+                else:
+                    route.continue_()
+
+            page.route("**/api/v1/projects", delay_copy)
+            with page.expect_request(lambda r: r.url.endswith("/projects") and r.method == "POST"):
+                warning.get_by_role("button", name="Lưu thành bản sao").click()
+            response = pending[0].fetch()
+            assert response.ok and response.json()["project"]["data"]["train"] == 0.65
+            train.fill("60")
+            validation.fill("25")
+            pending[0].fulfill(response=response)
+            page.unroute("**/api/v1/projects", delay_copy)
+            expect(page.locator(".banner.notice")).to_contain_text("Đã tạo bản sao")
+            expect(page.locator(".saved")).to_have_text("Xung đột")
+            assert download_draft(page, warning)["data"]["train"] == 0.60
+            page.reload()
+            recovery = page.get_by_role("dialog", name="Khôi phục bản nháp")
+            draft = download_draft(page, recovery)
+            assert draft["data"]["train"] == 0.60 and draft["data"]["validation"] == 0.25
+            copies = [p for p in projects(page) if p["id"] != original["id"]]
+            assert len(copies) == 1 and copies[0]["project"]["data"]["train"] == 0.65
+            page.goto("about:blank")
+    print("PASS #77 edits survive delayed copy acknowledgement after conflict and trash")
+
+
 def interrupted_recovery(page, url):
     def lose_response(route):
         if route.request.method == "PUT":
@@ -361,6 +413,7 @@ def main():
             if args.offline_zip:
                 offline_bundle(page, url, args.offline_zip)
             page.goto("about:blank")
+        edit_during_recovery(page, python, Path(temp).resolve())
         csv_import_checks(page, python, Path(temp).resolve())
         csv_roundtrip(page, python, Path(temp).resolve())
         assert not errors, errors

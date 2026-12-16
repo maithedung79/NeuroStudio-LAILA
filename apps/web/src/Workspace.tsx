@@ -270,18 +270,30 @@ export default function Workspace(props: WorkspaceSession & Preferences){
  function recoverDraft(asCopy:boolean){
   return act(async()=>{
    const draft=draftRef.current;
+   const source=recordRef.current;
+   // The editor is still live while the request is in flight. A response
+   // only covers the draft that was submitted, even after a confirmed discard.
+   const unchanged=()=>draftRef.current===draft&&recordRef.current===source;
+   const keepEdits=()=>setNotice(asCopy
+    ?langTxt('Đã tạo bản sao. Các chỉnh sửa mới hơn vẫn ở bản nháp đang mở.','Copy created. Your newer edits are still in the open draft.')
+    :langTxt('Bản nháp vừa thay đổi nên chưa tải lại dự án.','The draft changed, so the project was not reloaded.'));
    if(asCopy){
     const entry=await api('/projects',{...draft,name:copyName(draft.name)});
-    addAndOpen(entry);
+    if(unchanged())addAndOpen(entry);
+    else{
+     setProjects(previous=>[entry,...previous.filter(p=>p.id!==entry.id)]);
+     keepEdits();
+    }
     await refreshLibrary();
     return;
    }
    try{
-    const entry=await api('/projects/'+recordRef.current.id);
+    const entry=await api('/projects/'+source.id);
+    if(!unchanged())return keepEdits();
     addAndOpen(entry);
-    await refreshLibrary();
    }catch(e){
     if(e instanceof WorkspaceError&&e.status===404){
+     if(!unchanged())return keepEdits();
      setConflict(false);setSaveFailed(false);setDirty(false);
      recordRef.current=null;draftRef.current=null;setRecord(null);setDraft(null);
      await refreshLibrary();
@@ -291,6 +303,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
     }
     throw e;
    }
+   await refreshLibrary();
   })
  }
  async function create(name:string){await act(async()=>{if(record)await save();const r=await api('/projects',{...templates[name],name:t(templates[name].name)});setProjects(p=>[r,...p]);open(r)})}
