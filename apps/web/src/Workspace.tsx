@@ -170,7 +170,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
   const workspaceScope = user?.id || system?.data_directory || 'local';
   const draftScopeKey = ready
     ? user
-      ? draftStorageKey({ kind: 'account', userId: user.id })
+      ? props.accountDraftKey
       : system?.data_directory
         ? draftStorageKey({ kind: 'local', folder: system.data_directory })
         : undefined

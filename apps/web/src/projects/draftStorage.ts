@@ -1,9 +1,11 @@
 export const LOCAL_DRAFT_PREFIX = 'laila:personal-draft:v1:';
 export const ACCOUNT_DRAFT_PREFIX = 'laila:account-draft:v1:';
 
+type DraftSession = { user: { id: string }; expires_at: number };
+
 export type DraftScope =
   | { kind: 'local'; folder: string }
-  | { kind: 'account'; userId: string };
+  | { kind: 'account'; session: DraftSession };
 
 export type DraftProjectData = {
   dataset_id: string;
@@ -52,7 +54,7 @@ export function defaultSessionStorage(): StorageLike | null {
 export function draftStorageKey(scope: DraftScope): string {
   return scope.kind === 'local'
     ? LOCAL_DRAFT_PREFIX + scope.folder
-    : ACCOUNT_DRAFT_PREFIX + scope.userId;
+    : ACCOUNT_DRAFT_PREFIX + scope.session.user.id + ':' + scope.session.expires_at;
 }
 
 export function clearDraft(
@@ -132,22 +134,37 @@ function removeMatchingKeys(
 
 export function clearAccountDrafts(
   storage: StorageLike | null = defaultSessionStorage(),
-  userId?: string,
 ): void {
-  if (userId) {
-    clearDraft(ACCOUNT_DRAFT_PREFIX + userId, storage);
-    return;
-  }
   removeMatchingKeys(storage, key => key.startsWith(ACCOUNT_DRAFT_PREFIX));
 }
 
 export function clearOtherAccountDrafts(
-  storage: StorageLike | null = defaultSessionStorage(),
-  activeUserId?: string,
+  storage: StorageLike | null,
+  session: DraftSession,
 ): void {
-  const keep = activeUserId ? ACCOUNT_DRAFT_PREFIX + activeUserId : null;
+  const keep = draftStorageKey({ kind: 'account', session });
   removeMatchingKeys(
     storage,
     key => key.startsWith(ACCOUNT_DRAFT_PREFIX) && key !== keep,
   );
+}
+
+/** A reload may start offline. Expire stored drafts even before /auth/me can respond. */
+export function pruneExpiredAccountDrafts(
+  storage: StorageLike | null = defaultSessionStorage(),
+  now = Date.now(),
+): number | undefined {
+  let next: number | undefined;
+  removeMatchingKeys(storage, key => {
+    if (!key.startsWith(ACCOUNT_DRAFT_PREFIX)) return false;
+    const suffix = key.slice(ACCOUNT_DRAFT_PREFIX.length);
+    const separator = suffix.lastIndexOf(':');
+    // Old, account-only keys cannot be attributed to an active login.
+    if (separator < 1) return true;
+    const deadline = Number(suffix.slice(separator + 1)) * 1000;
+    if (!Number.isFinite(deadline) || deadline <= now) return true;
+    next = next === undefined ? deadline : Math.min(next, deadline);
+    return false;
+  });
+  return next;
 }
