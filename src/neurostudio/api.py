@@ -31,7 +31,7 @@ from .core.registry import REGISTRY
 from .core.validation import validate, resolve, GraphError
 from .storage import Store,Conflict,QueueFull
 from .supervisor import Supervisor,TERMINAL
-from .util import atomic_json,read_json,data_home,file_hash,safe_child
+from .util import atomic_json,canonical,read_json,data_home,file_hash,safe_child
 from .compiler import compile_project,export_run
 
 
@@ -746,17 +746,23 @@ def create_app(
         body = await request.json()
         if not isinstance(body, dict) or ('sample' in body and body['sample'] is None):
             raise ValueError('INFERENCE_INPUT: Mẫu JSON không được là null.')
+        if 'row_errors' in body and type(body['row_errors']) is not bool:
+            raise ValueError('INFERENCE_INPUT: row_errors phải là giá trị boolean.')
         sample = body.get('sample')
         tabular = j['spec']['project']['backend'] == 'sklearn'
+        if sample is not None and len(canonical(sample).encode('utf-8')) > 4 * 1024 * 1024:
+            raise ValueError('INFERENCE_BATCH_LIMIT: Kích thước lô dự đoán vượt quá 4 MiB.')
         spec = dict(run_directory=str(supervisor.directory(id)), sample=sample)
-        # Only the local CSV importer opts into per-row errors. Ordinary JSON
-        # requests keep their all-or-nothing validation and omitted-sample demo.
+        # Batch CSV inference opts into per-row errors in 128-row chunks (local and accounts).
+        # Ordinary JSON requests keep all-or-nothing validation and omitted-sample demo.
         if body.get('row_errors') is True:
-            if (accounts or not tabular or not isinstance(sample, list)
+            if (not tabular or not isinstance(sample, list)
                     or not 1 <= len(sample) <= 128 or not all(isinstance(row, dict) for row in sample)):
-                raise ValueError('INFERENCE_INPUT: Cần từ 1 đến 128 mẫu bảng trong chế độ cá nhân.')
+                raise ValueError('INFERENCE_INPUT: Cần từ 1 đến 128 mẫu bảng.')
             spec['row_errors'] = True
         elif sample is not None and tabular:
+            if isinstance(sample, list) and len(sample) > 512:
+                raise ValueError('INFERENCE_BATCH_LIMIT: Tối đa 512 mẫu mỗi yêu cầu dự đoán.')
             from .engine.tabular_inference import validate_rows
             manifest = read_json(supervisor.directory(id) / 'manifest.json')
             validate_rows(sample, manifest['features'], manifest.get('feature_dtypes', {}))

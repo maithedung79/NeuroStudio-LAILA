@@ -50,6 +50,15 @@ def validate_task(kind, spec):
         for path in spec.get("split_import", {}).get("files", {}).values()
     ):
         raise ValueError("DOCKER_CPU_ONLY: Chỉ nhận tệp CSV.")
+    if kind == "inference" and spec.get("row_errors") is not None:
+        sample = spec.get("sample")
+        if (
+            spec.get("row_errors") is not True
+            or not isinstance(sample, list)
+            or not 1 <= len(sample) <= 128
+            or not all(isinstance(row, dict) for row in sample)
+        ):
+            raise ValueError("INFERENCE_INPUT: Cần từ 1 đến 128 mẫu bảng.")
 
 
 def child(root, section, identifier):
