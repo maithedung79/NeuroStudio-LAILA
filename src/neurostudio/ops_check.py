@@ -17,6 +17,7 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+from tempfile import TemporaryDirectory
 import time
 import zipfile
 
@@ -267,6 +268,36 @@ def _query_database_metrics(
     return db_report, queue_report, pending_count
 
 
+def _read_wal_metrics(
+    db_path: Path, *, now_ts: float, thresholds: OpsThresholds
+) -> tuple[dict, dict, int]:
+    wal = db_path.with_name(db_path.name + "-wal")
+    shm = db_path.with_name(db_path.name + "-shm")
+    if shm.is_file() and wal.is_file():
+        return _query_database_metrics(db_path, immutable=False, now_ts=now_ts, thresholds=thresholds)
+
+    # Even mode=ro can create SHM. Read a detached DB + WAL pair in a private
+    # directory so SQLite can rebuild its index without touching the source.
+    def signature():
+        return tuple(
+            (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+            for s in (db_path.stat(), wal.stat())
+        )
+
+    before = signature()
+    with TemporaryDirectory(prefix="laila-ops-") as folder:
+        copy = Path(folder) / db_path.name
+        shutil.copyfile(db_path, copy)
+        shutil.copyfile(wal, copy.with_name(wal.name))
+        if shm.exists() or signature() != before:
+            raise OSError("Database changed during snapshot")
+        report, queue, pending = _query_database_metrics(
+            copy, immutable=False, now_ts=now_ts, thresholds=thresholds
+        )
+        report["read_mode"] = "ro_wal_snapshot"
+        return report, queue, pending
+
+
 def _sidecar_sha256_matches(archive: Path, actual_sha256: str) -> bool | None:
     for candidate in (Path(str(archive) + ".sha256"), archive.with_suffix(".sha256")):
         if candidate.is_file() and not candidate.is_symlink():
@@ -321,18 +352,17 @@ def inspect_workspace(
         add_alert("DATABASE_MISSING", "studio.db not found in data directory", False, True)
     else:
         wal_path = Path(str(db_path) + "-wal")
-        shm_path = Path(str(db_path) + "-shm")
-        # Use immutable=1 ONLY when no WAL/SHM sidecar exists (cleanly closed DB), so SQLite never
-        # creates -shm/-wal files and succeeds even in read-only directories. If a live writer starts
-        # and creates -wal mid-read, fall back to ?mode=ro so live WAL frames are never missed.
-        use_immutable = not wal_path.exists() and not shm_path.exists()
+        use_immutable = not wal_path.exists()
         try:
-            db_report, queue_report, pending_count = _query_database_metrics(
-                db_path, immutable=use_immutable, now_ts=now_ts, thresholds=thresholds
-            )
-            if use_immutable and (wal_path.exists() or shm_path.exists()):
+            if use_immutable:
                 db_report, queue_report, pending_count = _query_database_metrics(
-                    db_path, immutable=False, now_ts=now_ts, thresholds=thresholds
+                    db_path, immutable=True, now_ts=now_ts, thresholds=thresholds
+                )
+            # A writer may have started during the immutable read.
+            if not use_immutable or wal_path.exists():
+                use_immutable = False
+                db_report, queue_report, pending_count = _read_wal_metrics(
+                    db_path, now_ts=now_ts, thresholds=thresholds
                 )
             if db_report["quick_check"] != "ok" or db_report["schema"] not in ("1", "2"):
                 add_alert(
@@ -341,6 +371,14 @@ def inspect_workspace(
                     db_report,
                     {"quick_check": "ok", "schema": "2"},
                 )
+        except OSError:
+            db_report["read_mode"] = "snapshot_unavailable"
+            add_alert(
+                "DATABASE_SNAPSHOT_UNAVAILABLE",
+                "Cannot obtain a stable DB and WAL copy. Check temporary space and retry.",
+                db_report,
+                {"stable_snapshot": True},
+            )
         except sqlite3.Error as exc:
             if not use_immutable and _is_shm_permission_error(exc, root, db_path):
                 db_report["read_mode"] = "ro_wal_permission_denied"

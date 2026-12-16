@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -341,9 +343,66 @@ def test_ops_check_closed_store_creates_no_wal_shm_and_succeeds_in_readonly_dir(
         os.chmod(closed_ws, orig_mode)
 
 
+def test_ops_check_static_wal_without_shm_never_writes_to_source(tmp_path, monkeypatch):
+    from neurostudio.storage import Store
+
+    live = tmp_path / "live"
+    snapshot_dir = tmp_path / "snapshot"
+    snapshot_dir.mkdir()
+    Store(live)
+    db = sqlite3.connect(live / "studio.db")
+    try:
+        db.execute("PRAGMA wal_autocheckpoint=0")
+        db.execute(
+            "INSERT INTO jobs (id,kind,state,spec,created,updated) "
+            "VALUES ('wal_only','explain','QUEUED','{}',?,?)",
+            (time.time(), time.time()),
+        )
+        db.commit()
+        for name in ("studio.db", "studio.db-wal"):
+            shutil.copyfile(live / name, snapshot_dir / name)
+    finally:
+        db.close()
+
+    def contents():
+        return {p.name: (file_hash(p), p.stat().st_mtime_ns) for p in snapshot_dir.iterdir()}
+
+    expected = contents()
+    try:
+        for mode in (0o755, 0o555):
+            snapshot_dir.chmod(mode)
+            result = subprocess.run(
+                [sys.executable, "-m", "neurostudio.maintenance", "check",
+                 "--data-dir", str(snapshot_dir), "--min-free-mib", "1"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            assert result.returncode == 0, result.stderr + result.stdout
+            report = json.loads(result.stdout)
+            assert report["queue"]["queued"] == 1
+            assert contents() == expected
+            assert report["database"]["read_mode"] == "ro_wal_snapshot"
+    finally:
+        snapshot_dir.chmod(0o755)
+
+    # A writer starting mid-copy must not produce a reassuring but stale report.
+    copyfile = shutil.copyfile
+
+    def writer_started(src, dst):
+        saved = copyfile(src, dst)
+        if src.name == "studio.db-wal":
+            (snapshot_dir / "studio.db-shm").touch()
+        return saved
+
+    monkeypatch.setattr(ops_check.shutil, "copyfile", writer_started)
+    report = ops_check.inspect_workspace(snapshot_dir, thresholds=ops_check.OpsThresholds(min_free_mib=1))
+    assert not report["ok"]
+    assert {a["code"] for a in report["alerts"]} == {"DATABASE_SNAPSHOT_UNAVAILABLE"}
+
+
 def test_ops_check_reads_live_wal_and_distinguishes_shm_permission_from_corruption(tmp_path, monkeypatch):
     """Regression for #101 review: active WAL data must be read, and SHM permission != DB corruption."""
-    import sqlite3
     from neurostudio.storage import Store
 
     live_ws = tmp_path / "live_ws"
