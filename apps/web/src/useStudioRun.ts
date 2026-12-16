@@ -2,18 +2,43 @@ import { useEffect, useRef, useState } from 'react';
 import type { StudioApi } from './auth/bootstrap/session';
 import { terminal } from './jobLabels';
 
+export interface StudioRunBase {
+  id: string;
+  state: string;
+  parent_id?: string | null;
+  kind?: string;
+  error?: string | null;
+}
+
+function errorName(error: unknown): string | undefined {
+  return typeof error === 'object' && error !== null && 'name' in error && typeof error.name === 'string'
+    ? error.name
+    : undefined;
+}
+
+function errorStatus(error: unknown): number | undefined {
+  return typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number'
+    ? error.status
+    : undefined;
+}
+
 /** A selection has its own lifetime, even when the user goes from A to B to A. */
-export function useStudioRun(api: StudioApi, onError: (error: unknown) => void) {
+export function useStudioRun<T extends StudioRunBase = StudioRunBase>(
+  api: StudioApi,
+  onError: (error: unknown) => void,
+) {
   const [selection, setSelection] = useState({ id: '', version: 0 });
-  const [run, setRun] = useState<any>(null);
+  const [run, setRun] = useState<T | null>(null);
   const version = useRef(0);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
+    return () => {
+      mounted.current = false;
+    };
   }, []);
   const current = () => mounted.current && version.current === selection.version;
-  const select = (id: string, initial: any = null) => {
+  const select = (id: string, initial: T | null = null) => {
     setSelection({ id, version: ++version.current });
     setRun(initial);
   };
@@ -22,9 +47,15 @@ export function useStudioRun(api: StudioApi, onError: (error: unknown) => void) 
     if (!selection.id) return;
     let live = true;
     let timer: number | undefined;
+    const stop = () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+    window.addEventListener('pagehide', stop);
+
     async function read() {
       try {
-        const detail = await api('/runs/' + selection.id);
+        const detail = (await api('/runs/' + selection.id)) as T;
         if (!live || !current()) return;
         if (detail.id !== selection.id) {
           setRun(null);
@@ -33,21 +64,22 @@ export function useStudioRun(api: StudioApi, onError: (error: unknown) => void) 
         }
         setRun(detail);
         if (terminal.includes(detail.state)) return;
-      } catch (error: any) {
-        if (!live || !current() || error.name === 'AbortError') return;
+      } catch (error: unknown) {
+        if (!live || !current() || errorName(error) === 'AbortError') return;
         onError(error);
-        if (error.status >= 400 && error.status < 500) {
+        const status = errorStatus(error);
+        if (status !== undefined && status >= 400 && status < 500) {
           setRun(null);
           return;
         }
       }
       // Never overlap reads. A delayed RUNNING response must not win over COMPLETED.
-      timer = window.setTimeout(read, 1500);
+      if (live) timer = window.setTimeout(read, 1500);
     }
     void read();
     return () => {
-      live = false;
-      window.clearTimeout(timer);
+      window.removeEventListener('pagehide', stop);
+      stop();
     };
   }, [api, selection]);
 

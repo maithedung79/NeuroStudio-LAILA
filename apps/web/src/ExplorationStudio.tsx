@@ -11,7 +11,7 @@ import {
 } from 'recharts';
 import { getLanguage, t } from './i18n';
 import { statusNames, terminal } from './jobLabels';
-import { useStudioRun } from './useStudioRun';
+import { useStudioRun, type StudioRunBase } from './useStudioRun';
 
 const colors = ['#365edc', '#7956cf', '#187347', '#b45309', '#be185d', '#0f766e'];
 const shapes: Array<'circle' | 'diamond' | 'triangle' | 'square' | 'star' | 'wye'> = [
@@ -67,8 +67,8 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
     sample_limit: 1000,
     seed: 42,
   });
-  const { run, select, current, id: selected } = useStudioRun(api, onError);
-  const { run: requestedExport, select: selectExport } = useStudioRun(api, onError);
+  const { run, select, current, id: selected } = useStudioRun<StudioRunBase & { result?: any }>(api, onError);
+  const { run: requestedExport, select: selectExport } = useStudioRun<StudioRunBase & { result?: any }>(api, onError);
   const [busy, setBusy] = useState(false);
   const [columns, setColumns] = useState<string[]>(builtinColumns.iris);
   const [featuresText, setFeaturesText] = useState('');
