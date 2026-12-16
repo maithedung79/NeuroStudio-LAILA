@@ -454,6 +454,57 @@ def test_60_to_65_api_torch_fallback_and_resume_guards(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _cpu_image_project(tmp_path):
+    # Synthetic 2-class image folder for PyTorch CNN train -> stop/resume -> export parity
+    img_root = tmp_path / "img_cls"
+    for cls_idx, (cname, rgb) in enumerate([("red", (180, 20, 20)), ("blue", (20, 20, 180))]):
+        for j in range(6):
+            _write_png(img_root / cname / f"{cls_idx}_{j}.png", (32, 32), (rgb[0] + j * 5, rgb[1] + j * 3, rgb[2]))
+    desc = {"id": "custom_imgs", "kind": "images", "name": "imgs", "path": str(img_root), "hash": "custom-img-v1"}
+
+    proj = template("cifar10")
+    proj.classes = 2
+    proj.data.dataset_id = "custom_imgs"
+    mg = next(g for g in proj.graphs if g.kind == "model")
+    next(n for n in mg.nodes if n.type == "Linear").params["out_features"] = 2
+    proj.training.epochs = 2
+    proj.training.batch_size = 4
+    proj.training.device = "cpu"
+    return proj, desc
+
+
+@pytest.mark.parametrize(("epochs", "min_lr"), [(3, 0.0), (5, 0.0001)])
+def test_60_resume_completed_cosine_recomputes_lr_and_updates_weights(tmp_path, epochs, min_lr):
+    torch = pytest.importorskip("torch")
+    project, desc = _cpu_image_project(tmp_path)
+    project.training.scheduler = "CosineAnnealingLR"
+    project.training.min_lr = min_lr
+    first = tmp_path / "first"
+    portable.train(compile_project(project, first / "compiled"), desc, first)
+    previous = torch.load(first / "last.pt", map_location="cpu", weights_only=False)
+    assert previous["optimizer"]["param_groups"][0]["lr"] == pytest.approx(min_lr)
+
+    project.training.epochs = epochs
+    resumed = tmp_path / "resumed"
+    rates = []
+    portable.train(
+        compile_project(project, resumed / "compiled"),
+        desc,
+        resumed,
+        resume=first / "last.pt",
+        emit=lambda kind, row: rates.append(row["lr"]) if kind == "metric" else None,
+    )
+    expected = [
+        min_lr + (project.training.learning_rate - min_lr) * (1 + math.cos(math.pi * i / epochs)) / 2
+        for i in range(previous["epoch"], epochs)
+    ]
+    assert rates == pytest.approx(expected)
+    checkpoint = torch.load(resumed / "last.pt", map_location="cpu", weights_only=False)
+    assert checkpoint["scheduler"]["T_max"] == checkpoint["scheduler"]["last_epoch"] == epochs
+    assert checkpoint["optimizer"]["param_groups"][0]["lr"] == pytest.approx(min_lr)
+    assert any(not torch.equal(weight, checkpoint["model"][k]) for k, weight in previous["model"].items())
+
+
 def test_60_torch_graph_layers_resume_and_export(tmp_path: Path, monkeypatch) -> None:
     torch = pytest.importorskip("torch")
     from neurostudio.engine.layers import make_layer
@@ -473,21 +524,7 @@ def test_60_torch_graph_layers_resume_and_export(tmp_path: Path, monkeypatch) ->
         assert ["B", *out.shape[1:]] == expected_shape
         assert sum(p.numel() for p in mod.parameters() if p.requires_grad) == expected_count, name
 
-    # Synthetic 2-class image folder for PyTorch CNN train -> stop/resume -> export parity
-    img_root = tmp_path / "img_cls"
-    for cls_idx, (cname, rgb) in enumerate([("red", (180, 20, 20)), ("blue", (20, 20, 180))]):
-        for j in range(6):
-            _write_png(img_root / cname / f"{cls_idx}_{j}.png", (32, 32), (rgb[0] + j * 5, rgb[1] + j * 3, rgb[2]))
-    desc = {"id": "custom_imgs", "kind": "images", "name": "imgs", "path": str(img_root), "hash": "custom-img-v1"}
-
-    proj = template("cifar10")
-    proj.classes = 2
-    proj.data.dataset_id = "custom_imgs"
-    mg = next(g for g in proj.graphs if g.kind == "model")
-    next(n for n in mg.nodes if n.type == "Linear").params["out_features"] = 2
-    proj.training.epochs = 2
-    proj.training.batch_size = 4
-    proj.training.device = "cpu"
+    proj, desc = _cpu_image_project(tmp_path)
 
     # Interrupt cleanly at epoch 1 so we can resume to epoch 3
     run1 = tmp_path / "run1"

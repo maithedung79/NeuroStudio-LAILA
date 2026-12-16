@@ -396,6 +396,21 @@ def verify_dataset(descriptor):
             if sha(Path(descriptor['path'])/name)!=expected:raise ValueError('DATASET_CHANGED: Nội dung ảnh đã thay đổi.')
 
 
+def _restore_scheduler(scheduler, saved):
+    from torch.optim.lr_scheduler import CosineAnnealingLR
+
+    if isinstance(scheduler, CosineAnnealingLR) and saved["T_max"] != scheduler.T_max:
+        # Checkpoints follow scheduler.step(). The next epoch must start at
+        # the same position on the new curve, even if the old LR reached zero.
+        factor = (1 + math.cos(math.pi * saved["last_epoch"] / scheduler.T_max)) / 2
+        floor = scheduler.eta_min
+        rates = [floor + (base - floor) * factor for base in saved["base_lrs"]]
+        for group, rate in zip(scheduler.optimizer.param_groups, rates, strict=True):
+            group["lr"] = rate
+        saved = {**saved, "T_max": scheduler.T_max, "_last_lr": rates}
+    scheduler.load_state_dict(saved)
+
+
 def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, stop_requested=lambda:False, resume=None, force_cpu_reason=None):
     import numpy as np
     out=Path(out);out.mkdir(parents=True,exist_ok=True)
@@ -529,7 +544,8 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
                 import shutil
                 shutil.copy2(parent_best,out/'best.pt')
             model.load_state_dict(state["model"]);optimizer.load_state_dict(state["optimizer"])
-            if scheduler:scheduler.load_state_dict(state["scheduler"])
+            if scheduler:
+                _restore_scheduler(scheduler, state["scheduler"])
             if amp and state["scaler"]:scaler.load_state_dict(state["scaler"])
             start_epoch=state["epoch"];best=state["best"];bad=state["bad"]
             if start_epoch >= t["epochs"]:

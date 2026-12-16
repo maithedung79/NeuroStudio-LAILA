@@ -93,7 +93,7 @@ Bạn có thể chạy nhiều workspace độc lập bằng cách trỏ `--data
 | `WORKSPACE_BUSY` | Đang có một tiến trình LAILA khác mở cùng thư mục `--data-dir`. Đóng cửa sổ launcher cũ rồi thử lại. |
 | `DISK_FULL` | Dung lượng đĩa trống thấp hơn ngưỡng an toàn (250 MB cho run / 512 MB cho offline bundle). Giải phóng đĩa hoặc chọn `--data-dir` trên phân vùng khác. |
 | `OFFLINE_CHECKSUM` / `OFFLINE_MISSING_FILE` | Tệp ZIP gói offline bị thiếu tệp hoặc sai SHA-256. Kiểm tra lại SHA-256 của ZIP và giải nén lại toàn bộ. |
-| `RESUME_COMPLETED` / `RESUME_UNSUPPORTED` | Checkpoint đã chạy đủ số epoch cấu hình (tăng `epochs` lớn hơn để tiếp tục) hoặc mô hình scikit-learn huấn luyện một bước không hỗ trợ resume. |
+| `RESUME_COMPLETED` / `RESUME_UNSUPPORTED` | Nếu checkpoint PyTorch đã chạy đủ số epoch, hãy tăng `epochs` để tiếp tục. Với `CosineAnnealingLR`, tốc độ học ở epoch tiếp theo được tính lại theo tổng số epoch mới và số epoch đã chạy. Mô hình scikit-learn huấn luyện một bước không hỗ trợ tiếp tục từ checkpoint. |
 
 ---
 
