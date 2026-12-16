@@ -1,4 +1,4 @@
-"""Read legacy CSV input types without loading a fitted model in the web process."""
+"""Read saved input metadata without loading fitted models in the web process."""
 
 from .engine.tabular_inference import needs_dtype_recovery
 from .util import read_json
@@ -29,10 +29,29 @@ def _profile(store, dataset):
 
 def read_run_manifest(store, job, directory):
     manifest = read_json(directory / "manifest.json")
+    if not manifest or job["state"] != "COMPLETED":
+        return manifest
+    if job["kind"] == "task_train" and manifest.get("task") == "time_series":
+        # The trained window is derived from the rows. A ZIP's optional
+        # source metadata and the current editor can both describe other sizes.
+        try:
+            config = read_json(directory / "config.json")
+        except (OSError, ValueError):
+            return manifest
+        if not isinstance(config, dict):
+            return manifest
+        scaler = config.get("series_scaler", {})
+        if isinstance(scaler, dict) and "window" in scaler:
+            return {
+                **manifest,
+                "series_input": {
+                    "window": scaler["window"],
+                    "horizon": scaler.get("horizon", 1),
+                },
+            }
+        return manifest
     if (
-        not manifest
-        or job["kind"] != "train"
-        or job["state"] != "COMPLETED"
+        job["kind"] != "train"
         or manifest.get("backend") != "sklearn"
         or not needs_dtype_recovery(manifest)
     ):

@@ -291,8 +291,15 @@ export function TaskStudio({
   );
 
   const metric = run?.test_evaluation || run?.evaluation;
-  const expectedWindow =
-    run?.spec?.config?.series_scaler?.window ?? run?.spec?.dataset?.source?.window ?? seriesWindow;
+  const series = run?.manifest?.series_input ?? run?.spec?.config?.series_scaler ?? run?.spec?.dataset?.source;
+  const windowLabel = series?.window
+    ? txt(`Cửa sổ đầu vào (mảng JSON gồm ${series.window} số)`, `Input window (JSON array of ${series.window} numbers)`)
+    : txt('Cửa sổ đầu vào (mảng JSON)', 'Input window (JSON array)');
+  const forecastLabel = series?.horizon > 1
+    ? txt(`Dự báo giá trị sau ${series.horizon} bước`, `Forecast value ${series.horizon} steps ahead`)
+    : txt('Dự báo giá trị tiếp theo', 'Forecast next value');
+  const sampleLabel = run?.spec?.config?.task === 'time_series' ? windowLabel
+    : run?.spec?.config?.task === 'text_generation' ? t('Văn bản đầu vào') : t('Văn bản cần phân loại');
 
   if (!loaded) {
     return (
@@ -1215,25 +1222,9 @@ export function TaskStudio({
               {run.spec.config.task.startsWith('text_') || run.spec.config.task === 'time_series' ? (
                 <>
                   <label>
-                    {run.spec.config.task === 'time_series'
-                      ? txt(
-                          `Cửa sổ đầu vào (mảng JSON gồm ${expectedWindow} số)`,
-                          `Input window (JSON array of ${expectedWindow} numbers)`,
-                        )
-                      : run.spec.config.task === 'text_generation'
-                        ? t('Văn bản đầu vào')
-                        : t('Văn bản cần phân loại')}
+                    {sampleLabel}
                     <textarea
-                      aria-label={
-                        run.spec.config.task === 'time_series'
-                          ? txt(
-                              `Cửa sổ đầu vào (mảng JSON gồm ${expectedWindow} số)`,
-                              `Input window (JSON array of ${expectedWindow} numbers)`,
-                            )
-                          : run.spec.config.task === 'text_generation'
-                            ? t('Văn bản đầu vào')
-                            : t('Văn bản cần phân loại')
-                      }
+                      aria-label={sampleLabel}
                       maxLength={100000}
                       disabled={childBusy}
                       value={sample}
@@ -1246,7 +1237,7 @@ export function TaskStudio({
                     onClick={() => submitChild('predict', { text: sample })}
                   >
                     {run.spec.config.task === 'time_series'
-                      ? txt('Dự báo giá trị tiếp theo', 'Forecast next value')
+                      ? forecastLabel
                       : run.spec.config.task === 'text_generation'
                         ? t('Sinh văn bản')
                         : t('Dự đoán văn bản')}

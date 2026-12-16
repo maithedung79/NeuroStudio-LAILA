@@ -914,6 +914,22 @@ def test_64_audio_classification_cpu(tmp_path: Path) -> None:
     assert acli["label"] == pred["label"]
 
 
+def test_65_saved_forecast_exposes_only_input_dimensions(tmp_path: Path) -> None:
+    from neurostudio.run_manifest import read_run_manifest
+
+    manifest = {"task": "time_series", "completed": True}
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    job = dict(kind="task_train", state="COMPLETED")
+    assert read_run_manifest(None, job, tmp_path) == manifest
+    config = {"series_scaler": {"window": 4, "horizon": 3, "mean": 12.5, "std": 7.0}}
+    (tmp_path / "config.json").write_text(json.dumps(config), encoding="utf-8")
+    assert read_run_manifest(None, job, tmp_path) == {
+        **manifest, "series_input": {"window": 4, "horizon": 3}
+    }
+    (tmp_path / "config.json").write_bytes(b"{")
+    assert read_run_manifest(None, job, tmp_path) == manifest
+
+
 def test_65_time_series_train_only_scaler_and_export_cpu(tmp_path: Path) -> None:
     pytest.importorskip("torch")
     base_dt = dt.datetime(2025, 1, 1)
