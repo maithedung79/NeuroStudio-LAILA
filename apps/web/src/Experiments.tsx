@@ -39,32 +39,11 @@ function Differences({a,b}:{a:Item;b:Item}) {
   </div>
 }
 
-export function Experiments({api,project,run,compare,select,copy,blocked}:{
-  api:StudioApi;project:string;run:Item|null;compare:Item|null;select:(id:string)=>void;
-  copy:(run:Item)=>void;blocked:boolean;
-}) {
-  const path='/local/experiments/'+project;
-  const [history,setHistory]=useState<Item>({runs:[],chosen:null});
-  const [filter,setFilter]=useState('');
-  const [error,setError]=useState<{id?:string;message:string}|null>(null);
-  const [refresh,reload]=useState(0);
-  const [busy,setBusy]=useState(false);
+// Keep drafts in this workspace tab across navigation, never in shared storage.
+export function useExperimentDrafts(){
   const [edits,setEdits]=useState<Record<string,Item>>({});
-  const [saved,notify]=useState<string|null>(null);
-  const read=useRef(0);
-  useEffect(()=>{
-    const request=++read.current;
-    api(path).then(r=>{if(request===read.current)setHistory(r)})
-      .catch(e=>{if(request===read.current)setError({message:e.message})});
-    return ()=>{read.current++};
-  },[path,refresh,run?.id,run?.state]);
-  const current=history.runs.find((x:Item)=>x.id===run?.id);
-  const draft=current&&(edits[current.id]??current);
-  const chosen=history.chosen===run?.id;
-  const matches=history.runs.filter((r:Item)=>[r.model,r.dataset,r.dataset_id,r.title,r.id].join(' ').toLowerCase().includes(filter.toLowerCase()));
-  function edit(next:Item){
-    notify(null);
-    setEdits(prev=>({...prev,[next.id]:next}));
+  function put(draft:Item){
+    setEdits(prev=>({...prev,[draft.id]:draft}));
   }
   function discard(id:string){
     setEdits(prev=>{
@@ -72,6 +51,38 @@ export function Experiments({api,project,run,compare,select,copy,blocked}:{
       delete next[id];
       return next;
     });
+  }
+  return {edits,put,discard,dirty:Object.keys(edits).length>0};
+}
+
+export function Experiments({api,project,run,compare,select,copy,blocked,notes}:{
+  api:StudioApi;project:string;run:Item|null;compare:Item|null;select:(id:string)=>void;
+  copy:(run:Item)=>void;blocked:boolean;notes:ReturnType<typeof useExperimentDrafts>;
+}) {
+  const path='/local/experiments/'+project;
+  const [history,setHistory]=useState<Item>({runs:[],chosen:null});
+  const [filter,setFilter]=useState('');
+  const [error,setError]=useState<{id?:string;message:string}|null>(null);
+  const [refresh,reload]=useState(0);
+  const [working,setWorking]=useState(false);
+  const {edits,put,discard}=notes;
+  const saving=!!(run&&edits[run.id]?.saving);
+  const busy=working||saving;
+  const [saved,notify]=useState<string|null>(null);
+  const read=useRef(0);
+  useEffect(()=>{
+    const request=++read.current;
+    api(path).then(r=>{if(request===read.current)setHistory(r)})
+      .catch(e=>{if(request===read.current)setError({message:e.message})});
+    return ()=>{read.current++};
+  },[path,refresh,run?.id,run?.state,saving]);
+  const current=history.runs.find((x:Item)=>x.id===run?.id);
+  const draft=current&&(edits[current.id]??current);
+  const chosen=history.chosen===run?.id;
+  const matches=history.runs.filter((r:Item)=>[r.model,r.dataset,r.dataset_id,r.title,r.id].join(' ').toLowerCase().includes(filter.toLowerCase()));
+  function edit(next:Item){
+    notify(null);
+    put({...next,saveError:undefined});
   }
   function refreshNotebook(){
     if(current&&edits[current.id]){
@@ -82,7 +93,7 @@ export function Experiments({api,project,run,compare,select,copy,blocked}:{
   }
   const submit=async(mark:boolean)=>{
     if(busy||!current)return;
-    setBusy(true);setError(null);notify(null);
+    setWorking(true);setError(null);notify(null);
     try{
       if(mark){
         const result=await api(path+'/selection',{previous:history.chosen,chosen:chosen?null:run?.id},'PUT');
@@ -90,12 +101,16 @@ export function Experiments({api,project,run,compare,select,copy,blocked}:{
         setHistory(prev=>({...prev,chosen:result.chosen}));
       }else{
         const {title,note,revision}=draft;
+        put({...draft,saving:true,saveError:undefined});
         const result=await api(path+'/notes/'+draft.id,{title,note,revision},'PUT');
         read.current++;
         setHistory(prev=>({...prev,runs:prev.runs.map((r:Item)=>r.id===draft.id?{...r,title:title.trim(),note,...result}:r)}));
         discard(draft.id);notify(draft.id);
       }
-    }catch(e:any){setError({id:current.id,message:e.message})}finally{setBusy(false)}
+    }catch(e:any){
+      if(mark)setError({id:current.id,message:e.message});
+      else put({...draft,saving:false,saveError:e.message});
+    }finally{setWorking(false)}
   };
   return <section className="card experiments">
     <h3>{tr('Sổ thí nghiệm','Experiment notebook')}</h3>
@@ -121,6 +136,7 @@ export function Experiments({api,project,run,compare,select,copy,blocked}:{
     </>}
     {run?.evaluation&&<ExperimentReport key={run.id} run={run} compare={compare} note={draft?.note??''} warning={!!compare&&!comparable(run,compare)}/>}
     {error&&(!error.id||error.id===current?.id)&&<p role="alert">{error.message}</p>}
+    {draft?.saveError&&<p role="alert">{draft.saveError}</p>}
     <button className="text-btn" disabled={busy} onClick={refreshNotebook}>{tr('Đọc lại sổ','Refresh notebook')}</button>
     {run&&compare&&run.id!==compare.id&&<Differences a={run} b={compare}/>}
   </section>

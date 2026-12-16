@@ -398,6 +398,10 @@ def notebook(page, python, root):
         card.locator("textarea").fill("Giữ cấu hình ban đầu.")
         history.select_option(runs[1]["id"])
         card.locator("textarea").fill("Ghi chú thứ hai")
+        nav(page, "Huấn luyện")
+        expect(card).to_have_count(0)
+        nav(page, "Đánh giá")
+        expect(card.locator("textarea")).to_have_value("Ghi chú thứ hai")
         history.select_option(runs[0]["id"])
         expect(card.get_by_label("Tên lượt chạy")).to_have_value("Mốc ban đầu")
         expect(card.locator("textarea")).to_have_value("Giữ cấu hình ban đầu.")
@@ -429,8 +433,23 @@ def notebook(page, python, root):
         history.select_option(runs[1]["id"])
         expect(card.locator("textarea")).to_have_value("Ghi chú thứ hai")
         expect(card).not_to_contain_text("Đã lưu ghi chú")
-        card.get_by_role("button", name="Lưu ghi chú").click()
-        expect(card).to_contain_text("Đã lưu ghi chú")
+        # Returning to the notebook during a save must not create a second
+        # editable copy or lose the acknowledged revision.
+        save_path = "**/notes/" + runs[1]["id"]
+        held = []
+        page.route(save_path, lambda route: held.append(route), times=1)
+        with page.expect_request(save_path):
+            card.get_by_role("button", name="Lưu ghi chú").click()
+        nav(page, "Huấn luyện")
+        nav(page, "Đánh giá")
+        expect(card.locator("textarea")).to_be_disabled()
+        expect(card.locator("textarea")).to_have_value("Ghi chú thứ hai")
+        with page.expect_response(save_path) as saved:
+            held[0].continue_()
+        assert saved.value.ok
+        expect(card.locator("textarea")).to_be_enabled()
+        expect(card.locator("textarea")).to_have_value("Ghi chú thứ hai")
+        expect(card).not_to_contain_text("Ghi chú chưa lưu")
         page.goto("about:blank")
     with studio(python, root, free_port(), local=True) as url:
         api = LocalApi(page, url)
@@ -457,7 +476,7 @@ def notebook(page, python, root):
             == runs[0]["evaluation"]
         )
         page.goto("about:blank")
-    print("PASS #86 notes, comparison and saved choice after restart, historical copy")
+    print("PASS #86 note drafts across steps, comparison and saved choice after restart, historical copy")
 
 
 def legacy_scores(page, api, url):
