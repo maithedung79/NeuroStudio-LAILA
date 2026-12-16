@@ -14,6 +14,19 @@ from playwright.sync_api import expect, sync_playwright
 from web_journey import DESKTOP, browser_options, free_port, launch_browser, nav, studio
 
 
+def check_run_history(page, events_url, scenario):
+    expect(page.locator(".run-status .pill")).to_have_text("Hoàn tất", timeout=120000)
+    log = page.locator(".training-main details pre").first
+    expect(log).to_contain_text("COMPLETED", timeout=15000)
+    recorded = page.evaluate("async url => (await fetch(url)).json()", events_url)
+    displayed = [json.loads(line) for line in log.text_content().splitlines()]
+    assert [event["seq"] for event in displayed] == [event["seq"] for event in recorded]
+    points = [event["data"]["epoch"] for event in recorded if event["type"] == "metric"]
+    assert points and points == [event["data"]["epoch"] for event in displayed if event["type"] == "metric"]
+    expect(page.locator(".training-main .chart-caption")).to_have_count(0)
+    print(f"PASS #103 kept all {len(recorded)} events including {len(points)} metrics after {scenario}")
+
+
 def run_phase2_modelgraph_ui(page, url: str, tmp: Path) -> None:
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
@@ -66,16 +79,7 @@ def run_phase2_modelgraph_ui(page, url: str, tmp: Path) -> None:
     page.get_by_label("validation %", exact=True).fill("20")
     expect(page.locator(".saved")).to_have_text("Đã lưu", timeout=15000)
     nav(page, "Huấn luyện")
-    expect(page.locator(".run-status .pill")).to_have_text("Hoàn tất", timeout=120000)
-    log = page.locator(".training-main details pre").first
-    expect(log).to_contain_text("COMPLETED", timeout=15000)
-    recorded = page.evaluate("async url => (await fetch(url)).json()", events_url)
-    displayed = [json.loads(line) for line in log.text_content().splitlines()]
-    assert [event["seq"] for event in displayed] == [event["seq"] for event in recorded]
-    points = [event["data"]["epoch"] for event in recorded if event["type"] == "metric"]
-    assert points and points == [event["data"]["epoch"] for event in displayed if event["type"] == "metric"]
-    expect(page.locator(".training-main .chart-caption")).to_have_count(0)
-    print(f"PASS #103 kept all {len(recorded)} events including {len(points)} metrics after cancelled unload")
+    check_run_history(page, events_url, "cancelled unload")
 
     # 4. Evaluation Lab + TabularPredict single sample prediction
     nav(page, "Đánh giá")
@@ -133,8 +137,11 @@ def run_phase2_modelgraph_ui(page, url: str, tmp: Path) -> None:
     expect(page.locator(".content.studio")).to_contain_text('["B",8,4]')
     nav(page, "Huấn luyện")
     expect(page.get_by_role("button", name="Bắt đầu huấn luyện")).to_be_enabled(timeout=15000)
-    page.get_by_role("button", name="Bắt đầu huấn luyện").click()
-    expect(page.locator(".run-status .pill")).to_have_text("Hoàn tất", timeout=120000)
+    stream_pattern = "**/events?stream=true&after_seq=*"
+    page.route(stream_pattern, lambda route: route.abort("connectionreset"), times=1)
+    with page.expect_request(stream_pattern) as interrupted:
+        page.get_by_role("button", name="Bắt đầu huấn luyện").click()
+    check_run_history(page, interrupted.value.url.split("?")[0], "SSE connection reset")
 
     assert not errors, f"Uncaught page errors: {errors}"
 

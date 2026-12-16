@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import { terminal } from '../../jobLabels';
 import type { RunDetail, RunEvent } from '../../types';
+import { WorkspaceError } from '../../auth/bootstrap/session';
 import type { Api } from '../contracts';
 
 interface UseRunEventsOptions {
@@ -26,12 +27,19 @@ export function useRunEvents({
   onError,
 }: UseRunEventsOptions): void {
   const runId = run?.id;
-  const runState = run?.state;
+  const finished = !!run && terminal.includes(run.state);
 
   useEffect(() => {
-    if (!runId) return;
     setEvents([]);
+  }, [runId]);
+
+  // Polling can observe completion even if the last SSE message was lost.
+  // Refresh the history on that transition without opening another stream.
+  useEffect(() => {
+    if (!runId) return;
     let generation = 0;
+    let retryDelay = 1000;
+    let reportedFailure = false;
     let resumeTimer: number | undefined;
     let source: EventSource | undefined;
 
@@ -40,6 +48,11 @@ export function useRunEvents({
       window.clearTimeout(resumeTimer);
       source?.close();
       source = undefined;
+    };
+    const retry = () => {
+      stop();
+      resumeTimer = window.setTimeout(load, retryDelay);
+      retryDelay = Math.min(10000, retryDelay * 2);
     };
     const pauseForUnload = () => {
       stop();
@@ -58,11 +71,23 @@ export function useRunEvents({
         if (current()) onError(error);
       };
       if (!current()) return;
-      const old = await api<RunEvent[]>('/runs/' + runId + '/events').catch(eventError);
+      const old = await api<RunEvent[]>('/runs/' + runId + '/events').catch((error) => {
+        if (!current()) return;
+        if (error instanceof WorkspaceError && error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status)) {
+          onError(error);
+          return;
+        }
+        if (!reportedFailure && retryDelay >= 4000) {
+          onError(error);
+          reportedFailure = true;
+        }
+        retry();
+      });
       if (!old || !current()) return;
+      reportedFailure = false;
       setEvents(old);
       const last = old.at(-1);
-      if (runState && terminal.includes(runState)) return;
+      if (finished) return;
       if (last?.type === 'status' && last.data.state && terminal.includes(last.data.state)) return;
 
       const stream = new EventSource('/api/v1/runs/' + runId + '/events?stream=true&after_seq=' + (last?.seq ?? 0));
@@ -70,6 +95,7 @@ export function useRunEvents({
       stream.onmessage = (event) => {
         if (!current() || source !== stream) return;
         const parsed = JSON.parse(event.data) as RunEvent;
+        retryDelay = 1000;
         setEvents((prev) => (prev.some((v) => v.seq === parsed.seq) ? prev : [...prev, parsed]));
         if (parsed.type === 'status' && parsed.data.state && terminal.includes(parsed.data.state)) {
           stream.close();
@@ -83,13 +109,8 @@ export function useRunEvents({
       };
       stream.onerror = () => {
         if (!current() || source !== stream) return;
-        stream.close();
-        source = undefined;
-        api<RunEvent[]>('/runs/' + runId + '/events')
-          .then((list) => {
-            if (current()) setEvents(list);
-          })
-          .catch(eventError);
+        // Replay the gap before reopening SSE at the latest sequence number.
+        retry();
       };
     }
 
@@ -99,5 +120,5 @@ export function useRunEvents({
       window.removeEventListener('pagehide', stop);
       stop();
     };
-  }, [runId]);
+  }, [runId, finished]);
 }
