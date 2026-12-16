@@ -222,6 +222,36 @@ def test_102_leakage_guards_modality_and_docker_cpu_block(tmp_path: Path) -> Non
         assert ("MODALITY" in json.dumps(resp.json())) or ("PYTORCH_REQUIRED" in json.dumps(resp.json()))
 
 
+def test_102_check_sparse_shape_before_dense_allocation(tmp_path: Path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    import pandas as pd
+    import psutil
+    from scipy.sparse import issparse
+
+    spec = compile_project(template("iris_mlp"), tmp_path / "compiled")
+    frame = pd.DataFrame({"id": [f"item-{i}" for i in range(64)], "value": np.arange(64)})
+    prep = portable.tabular_preprocessor(spec, frame).fit(frame)
+    matrix = prep.transform(frame)
+    assert issparse(matrix) and matrix.shape == (64, 65)
+
+    # Even a narrow CSV can produce a quadratic one-hot matrix.
+    def refuse_dense(*args, **kwargs):
+        pytest.fail("Densified a sparse matrix incompatible with the model input")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(matrix), "toarray", refuse_dense)
+        with pytest.raises(ValueError, match="INPUT_SHAPE_MISMATCH.*65"):
+            portable.transform_to_tensor_array(prep, frame, ["B", 4], "tabular")
+        patch.setattr(psutil, "virtual_memory", lambda: SimpleNamespace(available=1024))
+        with pytest.raises(ValueError, match="MEMORY_BUDGET"):
+            portable.transform_to_tensor_array(prep, frame, ["B", 65], "tabular")
+
+    tensor = portable.transform_to_tensor_array(prep, frame, ["B", 5, 13], "sequence_cl")
+    assert tensor.shape == (64, 5, 13) and tensor.dtype == np.float32
+    np.testing.assert_allclose(tensor.reshape(64, -1), matrix.toarray(), rtol=1e-6)
+
+
 def test_102_torch_cpu_tabular_seq_train_eval_export_parity_and_no_leakage(tmp_path: Path) -> None:
     torch = pytest.importorskip("torch")
     assert torch is not None

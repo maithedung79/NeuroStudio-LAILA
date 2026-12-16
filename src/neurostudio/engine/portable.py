@@ -253,18 +253,28 @@ def transform_to_tensor_array(prep, frame, input_shape, mode):
     import numpy as np
     prepared = tabular_inference.categorical_booleans(frame)
     matrix = prep.transform(prepared)
+    # A high-cardinality column can produce a huge, mostly empty one-hot matrix.
+    width = 1 if matrix.ndim == 1 else matrix.shape[1]
+    expected = math.prod(input_shape[1:])
+    if width != expected:
+        raise ValueError(
+            f"INPUT_SHAPE_MISMATCH: Tiền xử lý tạo {width} đặc trưng nhưng Input cần {input_shape} ({expected} phần tử). Hãy chỉnh shape của block Input."
+        )
     if hasattr(matrix, "toarray"):
-        matrix = matrix.toarray()
+        try:
+            import psutil
+        except ImportError:
+            pass  # Standalone exports do not require psutil.
+        else:
+            required = matrix.shape[0] * width * np.dtype(np.float32).itemsize
+            if required > psutil.virtual_memory().available * 0.6:
+                raise ValueError("MEMORY_BUDGET: Tensor đầu vào vượt ngân sách RAM. Hãy giảm số dòng hoặc số đặc trưng sau mã hóa.")
+        matrix = matrix.astype(np.float32, copy=False).toarray()
     arr = np.asarray(matrix, dtype=np.float32)
     if arr.ndim == 1:
         arr = arr[:, None]
     if not np.isfinite(arr).all():
         raise ValueError("NONFINITE: Dữ liệu còn giá trị thiếu hoặc vô hạn sau tiền xử lý. Hãy thêm block Imputer vào DataGraph.")
-    expected = math.prod(input_shape[1:])
-    if arr.shape[1] != expected:
-        raise ValueError(
-            f"INPUT_SHAPE_MISMATCH: Tiền xử lý tạo {arr.shape[1]} đặc trưng nhưng Input cần {input_shape} ({expected} phần tử). Hãy chỉnh shape của block Input."
-        )
     if mode == "tabular":
         return np.ascontiguousarray(arr.reshape(-1, input_shape[1]), dtype=np.float32)
     return np.ascontiguousarray(arr.reshape(-1, input_shape[1], input_shape[2]), dtype=np.float32)
