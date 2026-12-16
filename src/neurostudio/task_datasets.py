@@ -49,7 +49,7 @@ def create_text_csv(csv_path,destination,text_column='text',target_column='label
     if text_column not in frame or target_column not in frame:raise ValueError(f'CSV_COLUMNS: Cần cột {text_column!r} và {target_column!r}. Các cột hiện có: '+', '.join(map(str,frame.columns[:30])))
     if frame[[text_column,target_column]].isna().any().any():raise ValueError('CSV_MISSING: Cột văn bản và nhãn cần được điền đầy đủ.')
     raw_texts=frame[text_column].astype(str).str.strip()
-    raw_labels=frame[target_column].astype(str).str.strip()
+    raw_labels = frame[target_column].astype(str).str.strip().str.normalize("NFC")
     if (raw_texts=='').any() or (raw_labels=='').any():raise ValueError('CSV_MISSING: Không để trống nội dung văn bản hoặc nhãn.')
     labels=sorted(raw_labels.unique())
     if not 2<=len(labels)<=1000:raise ValueError('CSV_LABELS: Cần 2–1000 lớp.')
