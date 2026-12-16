@@ -172,6 +172,7 @@ export interface TaskAudioAudit {
 }
 
 export interface TaskRunManifest {
+  series_input?: { window: number; horizon: number };
   effective_device?: string;
   fallback_reason?: string | null;
   subset?: boolean;

@@ -30,6 +30,7 @@ from .core.schema import Project, effective_input_mode
 from .core.templates import template
 from .core.registry import REGISTRY
 from .core.validation import validate, resolve, GraphError
+from .run_manifest import read_run_manifest
 from .storage import Store,Conflict,QueueFull
 from .supervisor import Supervisor,TERMINAL
 from .util import atomic_json,canonical,read_json,data_home,file_hash,safe_child
@@ -749,7 +750,7 @@ def create_app(
     @workspace.get('/api/v1/runs/{id}')
     def run(store: CurrentWorkspace, id:str):
         job=store.job(id);out=supervisor.directory(id)
-        return dict(**job,manifest=read_json(out/'manifest.json'),evaluation=read_json(out/'evaluation.json'),test_evaluation=read_json(out/'test-evaluation.json'),test_history=read_json(out/'test-history.json'),result=read_json(out/'result.json'),study=read_json(out/'study.json'),history=read_json(out/'history.json'),predictions=read_json(out/'predictions.json'))
+        return dict(**job,manifest=read_run_manifest(job,out),evaluation=read_json(out/'evaluation.json'),test_evaluation=read_json(out/'test-evaluation.json'),test_history=read_json(out/'test-history.json'),result=read_json(out/'result.json'),study=read_json(out/'study.json'),history=read_json(out/'history.json'),predictions=read_json(out/'predictions.json'))
     @workspace.post('/api/v1/runs/{id}/study')
     async def submit_study(store: CurrentWorkspace, id:str,request:Request):
         import copy,math,random
