@@ -9,6 +9,13 @@ import type { SavedProject } from './ProjectLibrary';
 type Project = SavedProject['project'];
 type Draft = { id: string; revision: number; project: Project; edited: number };
 
+const partitions = ['train', 'validation', 'test'] as const;
+
+export function validSplit(data: Project['data']) {
+  return partitions.every(key => data[key] > 0 && data[key] < 1) &&
+    Math.abs(data.train + data.validation + data.test - 1) <= 1e-6;
+}
+
 function key(folder: string) {
   // Independent tabs can edit the same project. Do not share a single localStorage slot.
   return 'laila:personal-draft:v1:' + folder;
@@ -57,7 +64,7 @@ function read(folder: string, projects: SavedProject[]): Draft | null {
     const item: Draft = JSON.parse(raw);
     if (typeof item.id !== 'string' || !Number.isSafeInteger(item.revision) || item.revision < 1 ||
         !Number.isFinite(item.edited) || typeof item.project?.name !== 'string' ||
-        !Array.isArray(item.project.graphs)) return null;
+        !item.project.data || !Array.isArray(item.project.graphs)) return null;
     const current = projects.find(p => p.id === item.id);
     if (JSON.stringify(current?.project) === JSON.stringify(item.project)) {
       clear(folder);
@@ -78,6 +85,7 @@ export function LocalDraftRecovery({ folder, projects, api, copyName, open, down
   download: (name: string, project: Project) => void;
 }) {
   const [item, setItem] = useState(() => read(folder, projects));
+  const [repairSplit] = useState(() => item && !validSplit(item.project.data));
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -85,6 +93,7 @@ export function LocalDraftRecovery({ folder, projects, api, copyName, open, down
   const en = getLanguage() === 'en';
   const current = projects.find(p => p.id === item.id);
   const changed = conflict || current?.revision !== item.revision;
+  const invalid = !validSplit(item.project.data);
   const discard = () => {
     if (!busy && window.confirm(en ? 'Discard this unsaved draft?' : 'Bỏ bản nháp chưa lưu này?')) {
       clear(folder);
@@ -92,7 +101,7 @@ export function LocalDraftRecovery({ folder, projects, api, copyName, open, down
     }
   };
   const recover = async (copy: boolean) => {
-    if (busy || (changed && !copy)) return;
+    if (busy || invalid || (changed && !copy)) return;
     setBusy(true);
     setFailed(false);
     try {
@@ -116,16 +125,29 @@ export function LocalDraftRecovery({ folder, projects, api, copyName, open, down
       {changed && <p role="status">{en
         ? 'The original changed or was moved to trash. Save a copy to keep both versions.'
         : 'Bản gốc đã thay đổi hoặc đã vào thùng rác. Hãy lưu bản sao để giữ cả hai.'}</p>}
+      {repairSplit && <>
+        <p role="status">{en
+          ? 'Set positive split percentages totalling 100% before saving.'
+          : 'Chỉnh từng tỷ lệ chia lớn hơn 0% và tổng bằng 100% trước khi lưu.'}</p>
+        <div className="form-grid">{partitions.map(key => <label key={key}>{key} %
+          <input type="number" min={1} max={98} disabled={busy}
+            value={Math.round(item.project.data[key] * 100)}
+            onChange={event => {
+              const data = { ...item.project.data, [key]: Number(event.target.value) / 100 };
+              setItem({ ...item, project: { ...item.project, data } });
+            }} />
+        </label>)}</div>
+      </>}
       {failed && <p role="alert">{en ? 'Could not save. Retry or download the JSON.' : 'Chưa lưu được. Thử lại hoặc tải tệp JSON.'}</p>}
       <div className="dialog-buttons">
         <button className="text-btn" disabled={busy} onClick={discard}>{en ? 'Discard' : 'Bỏ bản nháp'}</button>
         <button className="secondary" onClick={() => download('LAILA-draft.json', item.project)}>
           <Download size={16}/>{en ? 'Download JSON' : 'Tải JSON'}
         </button>
-        <button className={changed ? 'primary' : 'secondary'} disabled={busy} onClick={() => void recover(true)}>
+        <button className={changed ? 'primary' : 'secondary'} disabled={busy || invalid} onClick={() => void recover(true)}>
           <Copy size={16}/>{en ? 'Save a copy' : 'Lưu thành bản sao'}
         </button>
-        {!changed && <button className="primary" disabled={busy} onClick={() => void recover(false)}>
+        {!changed && <button className="primary" disabled={busy || invalid} onClick={() => void recover(false)}>
           <Save size={16}/>{en ? 'Save to project' : 'Lưu vào dự án'}
         </button>}
       </div>

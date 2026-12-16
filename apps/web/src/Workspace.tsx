@@ -11,7 +11,7 @@ import {WorkspaceNav, WorkspaceHeader, Environment} from './WorkspaceNav';
 import {AccountSettings} from './auth/AccountSettings';
 import {AccountMode} from './auth/AccountMode';
 import {ProjectLibrary, RenameProject, TrashProject, VersionHistory} from './projects/ProjectLibrary';
-import {LocalDraftRecovery, useLocalDraft} from './projects/LocalDraft';
+import {LocalDraftRecovery, useLocalDraft, validSplit} from './projects/LocalDraft';
 import type {SavedProject} from './projects/ProjectLibrary';
 import {WorkspaceError} from './auth/bootstrap/session';
 import './workspace.css';
@@ -90,7 +90,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
  const updateLessonPath=useCallback((next:string)=>{setLessonPath(next);writeStepStore('neurostudio-lesson:'+workspaceScope,{id:next});if(!user)api('/local/state',{last_lesson_id:next},'PUT').catch(()=>{})},[user,workspaceScope]);
  function open(r:Any,initialLab=0){setConflict(false);setSaveFailed(false);setNotice('');setCompare(null);setCell(null);setFilter('');recordRef.current=r;draftRef.current=clone(r.project);setRecord(r);setDraft(clone(r.project));setDirty(false);undo.current=[];redo.current=[];setProfile(null);setRun(null);selectedRun.current=null;setEvents([]);setLab(initialLab);pageRef.current='studio';setPage('studio');setValidation(null);setValidationGeneration(g=>g+1);setTransformPreview(null);setFeatureMaps(null);setExplanation(null)}
  const splitSum=draft?Math.round((draft.data.train+draft.data.validation+draft.data.test)*100):100;
- const splitInvalid=!!draft&&Math.abs(draft.data.train+draft.data.validation+draft.data.test-1)>1e-4;
+ const splitInvalid=!!draft&&!validSplit(draft.data);
  const edit=useCallback((fn:(p:Any)=>void)=>{if(!draftRef.current)return;const p=clone(draftRef.current);fn(p);undo.current.push(clone(draftRef.current));if(undo.current.length>80)undo.current.shift();redo.current=[];draftRef.current=p;setDraft(p);setDirty(true);setTransformPreview(null);pendingTrainKey.current=null},[]);
  function history(back:boolean){const source=back?undo.current:redo.current,target=back?redo.current:undo.current;if(!source.length)return;target.push(clone(draftRef.current));const p=source.pop();draftRef.current=p;setDraft(p);setDirty(true);setTransformPreview(null);pendingTrainKey.current=null}
  async function save():Promise<Any>{
