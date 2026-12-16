@@ -120,6 +120,14 @@ Bổ sung cho bài `bwrap` ở trên, bộ [tests/ops/load_rehearsal.py](../test
 | Mất `neurostudio-broker` giữa chừng & phục hồi | `uv run --no-sync python tests/ops/load_rehearsal.py --skip-load --skip-disk-rollback` | Đọc/lưu dự án giữ `200`, tác vụ mới trả `503 WORKER_UNAVAILABLE`, `0` lần fallback `subprocess.Popen` trên web, tự phục hồi về `200` |
 | Giả lập đầy đĩa `ENOSPC` & nâng cấp/quay lui kho tạm | `uv run --no-sync pytest -q tests/test_web2_rehearsal.py tests/test_production.py tests/test_maintenance.py` | Đích lỗi sạch, giữ nguyên nguồn và SHA-256 ZIP, quay lui phiên bản dự án/tiến độ học và vô hiệu hóa cookie cũ |
 
+Để kiểm tra quay lui giữa hai wheel, cài mỗi wheel cùng `httpx==0.28.1` cho `TestClient` trong một môi trường riêng. Đặt `NEW` và `OLD` trỏ tới hai tệp thực thi Python tương ứng rồi chạy trên kho tạm.
+
+```bash
+"$NEW" tests/ops/load_rehearsal.py --skip-load --skip-outage --legacy-python "$OLD"
+```
+
+`external_python_used` ghi nhận việc dùng tiến trình Python cho bước tạo và đọc lại kho cũ. `cross_build_verified` yêu cầu nội dung gói ứng dụng có SHA-256 khác nhau. `cross_wheel_verified` còn yêu cầu cả hai môi trường thực sự chạy mã đã cài từ wheel. Truyền cùng bản cài, kể cả qua hai đường dẫn khác nhau, vẫn kiểm tra khôi phục từng phiên bản dự án.
+
 ## Chỉ số vận hành, ngưỡng cảnh báo, mục tiêu RTO/RPO và sổ tay Game-day
 
 Lệnh `neurostudio-maintenance check` chạy **chỉ đọc hoàn toàn** (dùng SQLite `?mode=ro`, không khóa ghi, không sửa `studio.db`, không mở qua HTTP và không xuất dữ liệu cá nhân/tên dự án/email). Khi bất kỳ ngưỡng nào vượt giới hạn, lệnh in JSON chi tiết ra stdout và trả mã thoát `2` để tích hợp `systemd` timer nội bộ:
