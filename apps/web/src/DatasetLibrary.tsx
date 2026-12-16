@@ -89,7 +89,7 @@ export function DatasetLibrary({api,datasets,projects,jobs,create,explore,disabl
           {invalid&&<p role="alert">{t('Chọn cột không thiếu nhãn, có 2–1000 lớp hoặc giá trị số cho hồi quy.','Choose a complete target with 2–1000 classes or numeric values for regression.')}</p>}
           <div className="row spaced">
             <button className="primary" disabled={disabled||offline||invalid} onClick={()=>create(data,profile,label,task)}>{t('Tạo dự án từ dữ liệu','Create project from dataset')}</button>
-            {!tabularOnly&&<button className="secondary" disabled={disabled||offline} onClick={()=>explore(data.id,label)}>{t('Khám phá dữ liệu','Explore data')}</button>}
+            <button className="secondary" disabled={disabled||offline} onClick={()=>explore(data.id,label)}>{t('Khám phá dữ liệu','Explore data')}</button>
           </div>
         </>}
       <button className="text-btn" disabled={disabled} onClick={()=>choose(null)}>{t('Hủy','Cancel')}</button>

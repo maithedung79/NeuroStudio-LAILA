@@ -36,7 +36,7 @@ def main(directory=None, *, on_event=None):
         emit('status',dict(state='PREPARING'))
         kind=task['kind']
         isolated = os.environ.get('NEUROSTUDIO_ISOLATED') == '1'
-        if isolated and kind == 'export':
+        if isolated and kind in {'export', 'exploration_export'}:
             task['output_directory'] = str(out / 'export')
         if isolated and kind == 'study':
             task['run_directory'] = str(out)
