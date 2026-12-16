@@ -237,8 +237,9 @@ def test_exploration_export_runs_standalone_outside_repo(tmp_path: Path) -> None
     with ZipFile(archive) as z:
         names = set(z.namelist())
         assert "sample.json" in names
-        assert not any(name.endswith("clusters_raw.csv") or name == "clusters.csv" and False for name in names)
-        assert "clusters.csv" in names  # Cluster assignment output is expected; original input CSV is excluded.
+        assert {name for name in names if name.endswith(".csv")} == {"clusters.csv"}
+        assert z.read("clusters.csv") == (run_dir / "clusters.csv").read_bytes()
+        assert z.read("clusters.csv") != csv_path.read_bytes()
         z.extractall(extracted)
 
     pred_out = subprocess.check_output(
@@ -305,6 +306,37 @@ def test_curriculum_bilingual_integrity_and_offline_flags() -> None:
         assert "thử nhiều prompt" not in combined
 
 
+@pytest.mark.parametrize("missing", [False, True])
+def test_82_boolean_cluster_input_survives_imputation_and_export(tmp_path, missing):
+    path = tmp_path / "membership.csv"
+    path.write_text(
+        "n,member\n" + "".join(
+            f"{i},\n" if missing and i == 2 else f"{i},{bool(i % 2)}\n"
+            for i in range(12)
+        ),
+        encoding="utf-8-sig",
+    )
+    run = tmp_path / "run"
+    run_exploration(
+        dict(seed=42, sample_limit=100, method="kmeans", projection="pca", clusters=2),
+        {"kind": "csv", "path": str(path)}, run,
+    )
+    samples = [{"n": 0.125, "member": False}, {"n": 1.125, "member": True}]
+    assert json.loads((run / "sample.json").read_bytes()) == samples
+    clusters = predict_clusters(run, samples)
+    coordinates = transform_projection(run, samples)
+    (run / "sample.json").write_text('[{"private": "sentinel"}]', encoding="utf-8")
+    cli = tmp_path / "cli"
+    with ZipFile(export_exploration(run, tmp_path / "export")) as archive:
+        assert json.loads(archive.read("sample.json")) == samples
+        archive.extractall(cli)
+    for args, expected in [([], clusters), (["--project"], {"projection": coordinates})]:
+        result = subprocess.check_output(
+            [sys.executable, "-E", "inference.py", *args], cwd=cli, timeout=60,
+        )
+        assert json.loads(result) == expected
+
+
 @pytest.mark.parametrize("missing", [2, 8])
 def test_synthetic_cluster_sample_with_missing_cells(tmp_path, missing):
     path = tmp_path / "input.csv"
@@ -321,6 +353,10 @@ def test_synthetic_cluster_sample_with_missing_cells(tmp_path, missing):
     assert (run / "clusters.csv").is_file()
     example = json.loads((run / "sample.json").read_text(encoding="utf-8"))
     assert example[0] == {"x": 0.125, "y": 0.125, "tag": "example-0"}
+    if missing == 8:
+        # Older runs have encoded feature names but no column types.
+        result.pop("feature_dtypes")
+        (run / "result.json").write_text(json.dumps(result), encoding="utf-8")
     (run / "sample.json").write_text('[{"tag":"private"}]', encoding="utf-8")
     with ZipFile(export_exploration(run, tmp_path / "export")) as archive:
         assert json.loads(archive.read("sample.json")) == example

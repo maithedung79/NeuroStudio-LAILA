@@ -3,9 +3,20 @@ import json
 from pathlib import Path
 import time
 
+if __package__:
+    from .tabular_inference import categorical_booleans, feature_dtypes
+else:  # Standalone export, alongside runtime.py.
+    from tabular_inference import categorical_booleans, feature_dtypes
 
-def example_rows(columns, numeric):
-    return [{c: i + 0.125 if c in numeric else f"example-{i}" for c in columns} for i in range(2)]
+
+def example_rows(columns, dtypes):
+    return [
+        {
+            c: {"numeric": i + 0.125, "boolean": bool(i)}.get(dtypes.get(c), f"example-{i}")
+            for c in columns
+        }
+        for i in range(2)
+    ]
 
 
 def frame_data(descriptor,target='target'):
@@ -40,8 +51,11 @@ def run_exploration(config,descriptor,out,control=lambda:None):
         frame=frame[requested_features]
     if not 2<=len(frame)<=250000 or not 1<=len(frame.columns)<=200:raise ValueError('EXPLORATION_SIZE: Cần 2–250.000 dòng và 1–200 đặc trưng.')
     indices=np.random.default_rng(config['seed']).choice(len(frame),min(config['sample_limit'],len(frame)),replace=False)
-    frame=frame.iloc[indices];control()
-    numeric=frame.select_dtypes(include='number').columns.tolist();categorical=[c for c in frame if c not in numeric]
+    dtypes = feature_dtypes(frame)
+    frame = categorical_booleans(frame.iloc[indices])
+    control()
+    numeric = [c for c in frame if dtypes[c] == "numeric"]
+    categorical = [c for c in frame if dtypes[c] != "numeric"]
     transformations=[]
     if numeric:transformations.append(('numeric',make_pipeline(SimpleImputer(strategy='median',keep_empty_features=True),StandardScaler()),numeric))
     if categorical:transformations.append(('category',make_pipeline(SimpleImputer(strategy='most_frequent'),OneHotEncoder(handle_unknown='ignore',sparse_output=False,max_categories=32)),categorical))
@@ -84,42 +98,41 @@ def run_exploration(config,descriptor,out,control=lambda:None):
     supports=dict(clustering=method=='kmeans',projection=projection in {'pca','umap'})
     result=dict(metrics=metrics,cluster_counts=cluster_counts,supports_new_samples=supports,input_columns=frame.columns.tolist(),points=[dict(x=float(p[0]),y=float(p[1]),cluster=int(label),row=int(index)) for p,label,index in zip(points,labels,indices)],projection=projection,method=method,note=note,supervised_score=False,elapsed_seconds=time.monotonic()-began,features=prep.get_feature_names_out().tolist())
     dump(dict(preprocessor=prep,model=model,reducer=reducer,method=method,projection=projection,input_columns=frame.columns.tolist()),out/'pipeline.joblib')
-    (out/'sample.json').write_text(json.dumps(example_rows(frame.columns, numeric),allow_nan=False,indent=2)+'\n',encoding='utf-8')
+    result["feature_dtypes"] = dtypes
+    (out/'sample.json').write_text(json.dumps(example_rows(frame.columns, dtypes),allow_nan=False,indent=2)+'\n',encoding='utf-8')
     for name,value in [('config.json',config),('result.json',result),('dataset-source.json',descriptor)]:
         (out/name).write_text(json.dumps(value,allow_nan=False,indent=2)+'\n', encoding='utf-8')
     pd.DataFrame(result['points']).to_csv(out/'clusters.csv',index=False)
     return result
 
 
-def predict_clusters(directory,rows):
+def _transform_samples(state, rows):
     import pandas as pd
-    from joblib import load
-    state=load(Path(directory)/'pipeline.joblib')
-    if state['method']!='kmeans':raise ValueError('NO_PREDICT: DBSCAN/Agglomerative chỉ gán cụm cho dữ liệu đã fit; dùng clusters.csv.')
+
     cols=state.get('input_columns')
     frame=pd.DataFrame(rows)
     if cols:
         missing=[c for c in cols if c not in frame.columns]
         if missing:raise ValueError(f"EXPLORATION_FEATURES: Thiếu cột đầu vào: {', '.join(missing)}.")
         frame=frame[cols]
-    return state['model'].predict(state['preprocessor'].transform(frame)).tolist()
+    return state['preprocessor'].transform(categorical_booleans(frame))
+
+
+def predict_clusters(directory,rows):
+    from joblib import load
+    state=load(Path(directory)/'pipeline.joblib')
+    if state['method']!='kmeans':raise ValueError('NO_PREDICT: DBSCAN/Agglomerative chỉ gán cụm cho dữ liệu đã fit; dùng clusters.csv.')
+    return state['model'].predict(_transform_samples(state, rows)).tolist()
 
 
 def transform_projection(directory,rows):
     import numpy as np
-    import pandas as pd
     from joblib import load
     state=load(Path(directory)/'pipeline.joblib')
     proj=state.get('projection')
     if proj not in {'pca','umap'}:
         raise ValueError('NO_TRANSFORM: t-SNE không hỗ trợ chiếu mẫu mới; dùng PCA hoặc UMAP nếu cần biến đổi dữ liệu mới.')
-    cols=state.get('input_columns')
-    frame=pd.DataFrame(rows)
-    if cols:
-        missing=[c for c in cols if c not in frame.columns]
-        if missing:raise ValueError(f"EXPLORATION_FEATURES: Thiếu cột đầu vào: {', '.join(missing)}.")
-        frame=frame[cols]
-    coords=state['reducer'].transform(state['preprocessor'].transform(frame))
+    coords=state['reducer'].transform(_transform_samples(state, rows))
     if coords.shape[1]==1:
         coords=np.column_stack([coords,np.zeros(len(coords))])
     return [dict(x=float(p[0]),y=float(p[1])) for p in coords]

@@ -4,14 +4,18 @@ from .util import atomic_json,file_hash
 
 
 def export_exploration(run,destination):
-    from .engine import exploration
+    from .engine import exploration, tabular_inference
     source=Path(run);dest=Path(destination);dest.mkdir(parents=True,exist_ok=True)
     for name in ['config.json','result.json','pipeline.joblib','clusters.csv']:shutil.copy2(source/name,dest/name)
     result = json.loads((source / 'result.json').read_text(encoding='utf-8'))
     columns = result['input_columns']
-    numeric = {c for c in columns if 'numeric__' + c in result['features']}
-    atomic_json(dest / 'sample.json', exploration.example_rows(columns, numeric))
+    # Older runs recorded only the transformed feature names.
+    dtypes = result.get('feature_dtypes') or {
+        c: 'numeric' for c in columns if 'numeric__' + c in result['features']
+    }
+    atomic_json(dest / 'sample.json', exploration.example_rows(columns, dtypes))
     shutil.copy2(exploration.__file__,dest/'runtime.py')
+    shutil.copy2(tabular_inference.__file__, dest / 'tabular_inference.py')
     (dest/'inference.py').write_text('''import argparse,json,sys
 from pathlib import Path
 from runtime import predict_clusters,transform_projection
