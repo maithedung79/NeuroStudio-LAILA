@@ -86,6 +86,16 @@ def sanitize_diagnostics(value,workspace_root:Path|None=None,home_dir:Path|None=
     return clean(value)
 
 
+_ERROR_CODE_RE = re.compile(r"^([A-Z][A-Z0-9_]{1,48})(?:\s*:|$)")
+
+
+def _safe_error_code(message: str | None) -> str | None:
+    if not message:
+        return None
+    match = _ERROR_CODE_RE.match(str(message).strip())
+    return match.group(1) if match else "ERROR"
+
+
 def create_app(
     root=None, engine_python=None, start_worker=True, *, accounts=False, trusted_origin=None,
     worker_image=None, worker_socket=None, production=False,
@@ -132,6 +142,53 @@ def create_app(
         quota.ComputeLimits.configured()
         workspace.include_router(account_data.router)
         workspace.include_router(personal_data.router)
+
+        @workspace.get('/api/v1/account/diagnostics')
+        def account_diagnostics(store: CurrentWorkspace):
+            # Strict allowlist: never include owner_id, email, username, paths, tokens, or raw CSV/error payloads.
+            status = system_status(store)
+            storage = personal_data.storage_status(store)
+            recent_jobs = [
+                {
+                    "id": j["id"][:8],
+                    "kind": j["kind"],
+                    "state": j["state"],
+                    "created": j["created"],
+                    "updated": j["updated"],
+                    "compute_seconds": j.get("compute_seconds", 0.0),
+                    "error_code": _safe_error_code(j.get("error")),
+                }
+                for j in store.jobs()[:25]
+            ]
+            payload = sanitize_diagnostics(
+                {
+                    "schema": "neurostudio-account-diagnostics-v1",
+                    "generated_at": round(time.time(), 3),
+                    "version": __version__,
+                    "worker_mode": status["worker_mode"],
+                    "worker_service": bool(status.get("worker_service")),
+                    "engine_ready": bool(status.get("engine_ready")),
+                    "storage": {
+                        k: storage[k]
+                        for k in (
+                            "bytes",
+                            "limit_bytes",
+                            "files",
+                            "limit_files",
+                            "reserved_bytes",
+                            "reserved_files",
+                            "categories",
+                            "pending",
+                        )
+                    },
+                    "queue": store.queue_usage(),
+                    "compute": storage.get("compute"),
+                    "recent_jobs": recent_jobs,
+                    "redacted": True,
+                },
+                store.root,
+            )
+            return JSONResponse(payload, headers={"Cache-Control": "no-store"})
     maintenance = APIRouter(dependencies=[Depends(local_only)])
 
     @app.exception_handler(AuthError)

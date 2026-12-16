@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, GitBranch, Globe2, LoaderCircle, LockKeyhole, RefreshCw, WifiOff } from 'lucide-react';
+import { useRef, useState, type ReactNode } from 'react';
+import { ArrowLeft, ArrowRight, GitBranch, Globe2, LoaderCircle, LockKeyhole, RefreshCw, WifiOff, X } from 'lucide-react';
 import { AuthPanel } from '../ui/AuthPanel';
 import type { AuthClient, AuthSession } from '../client/types';
 import { AppearanceSwitch } from '../../AppearanceSwitch';
+import { PrivacyPolicy } from '../../PrivacyPolicy';
 import type { Announcement, Preferences } from './SessionGate';
 import { StudioArt } from './StudioArt';
 import './welcome.css';
@@ -60,6 +61,8 @@ export function Welcome({
   const [index, setIndex] = useState(0);
   const [registration, setRegistration] = useState(false);
   const [fallback, setFallback] = useState(false);
+  const privacyDialog = useRef<HTMLDialogElement>(null);
+  const privacyTrigger = useRef<HTMLButtonElement>(null);
   const [heading, text] = lessons[language][index];
   const en = language === 'en';
   const notices = {
@@ -169,6 +172,49 @@ export function Welcome({
               <div className="workspace-privacy"><LockKeyhole size={14}/>
                 {en ? 'Each account has its own private workspace.' : 'Mỗi tài khoản có không gian làm việc riêng.'}
               </div>
+              <button
+                ref={privacyTrigger}
+                type="button"
+                className="text-btn welcome-privacy-link"
+                onClick={() => privacyDialog.current?.showModal()}
+              >
+                {en ? 'Privacy & data policy' : 'Quyền riêng tư & Chính sách dữ liệu'}
+              </button>
+              <dialog
+                ref={privacyDialog}
+                className="welcome-privacy-dialog"
+                aria-labelledby="welcome-privacy-title"
+                onClick={e => {
+                  if (e.target === privacyDialog.current) privacyDialog.current.close();
+                }}
+                onClose={() => privacyTrigger.current?.focus()}
+              >
+                <div className="welcome-privacy-head">
+                  <h2 id="welcome-privacy-title">
+                    {en ? 'Privacy & data policy' : 'Quyền riêng tư & Chính sách dữ liệu'}
+                  </h2>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label={en ? 'Close privacy policy' : 'Đóng chính sách dữ liệu'}
+                    onClick={() => privacyDialog.current?.close()}
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+                <div className="welcome-privacy-scroll">
+                  <PrivacyPolicy language={language} compact />
+                </div>
+                <div className="welcome-privacy-foot">
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() => privacyDialog.current?.close()}
+                  >
+                    {en ? 'Close' : 'Đóng'}
+                  </button>
+                </div>
+              </dialog>
               <details className="welcome-guide">
                 <summary>
                   {en

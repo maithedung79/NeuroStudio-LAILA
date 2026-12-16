@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Archive, Check, Download, KeyRound, LogOut, Upload, UserRound } from 'lucide-react';
+import { Archive, Check, Download, KeyRound, LogOut, ShieldCheck, Upload, UserRound } from 'lucide-react';
 import type { AuthUser } from './client/types';
 import { WorkspaceError } from './bootstrap/session';
 import type { WorkspaceSession } from './bootstrap/session';
 import { getLanguage } from '../i18n';
+import { downloadAccountDiagnostics } from '../PrivacyPolicy';
 import { PasswordField } from './PasswordField';
 import { SessionControls } from './SessionControls';
 import { StoragePanel } from './StoragePanel';
@@ -14,6 +15,7 @@ type Props = WorkspaceSession & {
   user: AuthUser;
   save: () => Promise<unknown>;
   reload: () => Promise<void>;
+  onOpenPrivacy?: () => void;
 };
 
 export function initials(user: AuthUser) {
@@ -23,7 +25,7 @@ export function initials(user: AuthUser) {
   return (first + last).toLocaleUpperCase();
 }
 
-export function AccountSettings({ user, api, save, logout, updateProfile, passwordChanged, sessionEnded, reload }: Props) {
+export function AccountSettings({ user, api, save, logout, updateProfile, passwordChanged, sessionEnded, reload, onOpenPrivacy }: Props) {
   const en = getLanguage() === 'en';
   const [pending, setPending] = useState(false);
   const [status, setStatus] = useState<{ section: string; message: string; error?: boolean } | null>(null);
@@ -153,6 +155,14 @@ export function AccountSettings({ user, api, save, logout, updateProfile, passwo
         : 'Hãy chọn lại bộ dữ liệu còn thiếu trong mục Dữ liệu.'
       : '';
     setStatus({ section: 'data', message: notice + ' · ' + created + '. ' + warning });
+  }
+
+  async function downloadDiagnostics() {
+    await downloadAccountDiagnostics(api);
+    setStatus({
+      section: 'diagnostics',
+      message: en ? 'Anonymous diagnostics JSON downloaded.' : 'Đã tải tệp JSON chẩn đoán ẩn danh.',
+    });
   }
 
   return (
@@ -316,6 +326,39 @@ export function AccountSettings({ user, api, save, logout, updateProfile, passwo
           </form>
         </section>
         <StoragePanel key={importVersion} api={api} reload={reload} disabled={pending}/>
+        <section className="card privacy-diagnostics">
+          <h2>
+            <ShieldCheck size={19} />
+            {en ? 'Privacy & anonymous diagnostics' : 'Quyền riêng tư & chẩn đoán ẩn danh'}
+          </h2>
+          <p>
+            {en
+              ? 'Review how account data is stored and erased, or download a redacted JSON summary for support (no server paths, emails, tokens, raw data, or other accounts).'
+              : 'Xem chính sách lưu/xóa dữ liệu tài khoản hoặc tải JSON chẩn đoán ẩn danh gửi bộ phận kỹ thuật (ẩn đường dẫn, email, khóa phiên, dữ liệu gốc và tài khoản khác).'}
+          </p>
+          <div className="row">
+            <button
+              type="button"
+              className="secondary"
+              disabled={pending}
+              onClick={() => run('diagnostics', downloadDiagnostics)}
+            >
+              <Download size={16} />
+              {en ? 'Download anonymous diagnostics JSON' : 'Tải JSON chẩn đoán ẩn danh'}
+            </button>
+            {onOpenPrivacy && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={pending}
+                onClick={onOpenPrivacy}
+              >
+                {en ? 'Privacy & data policy' : 'Quyền riêng tư & Chính sách dữ liệu'}
+              </button>
+            )}
+          </div>
+          {feedback('diagnostics')}
+        </section>
         </div>
       </div>
     </div>

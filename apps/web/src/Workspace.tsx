@@ -25,7 +25,7 @@ import {ExplorationStudio} from './ExplorationStudio';
 import {LearningStudio} from './LearningStudio';
 import {TaskStudio} from './TaskStudio';
 import {ProjectSwitcher} from './ProjectSwitcher';
-import {AboutUs,UserGuide} from './ProductPages';
+import {AboutUs,PrivacyPage,UserGuide} from './ProductPages';
 import {TaskManager} from './TaskManager';
 import {SplitImport} from './SplitImport';
 import {MaintenancePanel} from './MaintenancePanel';
@@ -598,7 +598,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
     {downloadDraft}
     <button className="text-btn" disabled={busy} onClick={()=>{if(window.confirm(txt('Bỏ bản nháp và mở bản mới nhất?','Discard draft and open the latest version?')))recoverDraft(false)}}>{txt('Tải lại bản mới','Reload latest')}</button>
    </div>}
-   {user&&page==='account'&&<AccountSettings {...props} user={user} save={save} reload={refreshLibrary}/>}
+   {user&&page==='account'&&<AccountSettings {...props} user={user} save={save} reload={refreshLibrary} onOpenPrivacy={()=>navigate('privacy')}/>}
    {user&&page==='setup'&&<Environment system={system}/>}
    {error&&!deleteTarget&&!conflict&&!(draftScopeKey&&dirty&&saveFailed)&&<div className="banner error" role="alert"><AlertCircle size={18}/><span>{error}</span><button onClick={()=>setError('')} aria-label={t("Đóng lỗi")}><X size={16}/></button></div>}
    {pausedImports.map(id=><div key={id} role="alert" className="banner warning">
@@ -659,7 +659,7 @@ export default function Workspace(props: WorkspaceSession & Preferences){
     <DemoGallery tabularOnly={tabularOnly} onCreate={create} busy={busy}/>
     <section className="card custom-import"><div><h2>{t("Dùng dữ liệu của bạn")}</h2><p>{tabularOnly?txt('Tải tệp CSV lên không gian làm việc của bạn.','Upload a CSV file to your workspace.'):user?txt('Tải CSV hoặc bộ ảnh lên máy chủ vào không gian làm việc của tài khoản.','Upload a CSV or image dataset to your workspace on the server.'):t('Tạo dự án từ CSV hoặc bộ ảnh. Dữ liệu được nhập vào workspace và chỉ xử lý trên máy này.')}</p></div><div className="row"><button className="primary" disabled={busy||importing||workerOffline} onClick={()=>{if(importRef.current){importRef.current.accept='.csv';importRef.current.click()}}}><Upload size={16}/>{t("Nhập CSV")}</button>{!tabularOnly&&<><button className="secondary" disabled={busy||importing} onClick={()=>{if(importRef.current){importRef.current.accept='.zip';importRef.current.click()}}}>{t("Nhập ZIP ảnh")}</button><button className="secondary" disabled={busy||importing} onClick={()=>folderRef.current?.click()}><FolderOpen size={16}/>{t("Chọn thư mục ảnh")}</button></>}</div></section></div>:null}
    {page==='home'&&<div className="content"><SplitImport offline={workerOffline} disabled={busy||importing} tabularOnly={tabularOnly} onSubmit={uploadSplits}/></div>}
-   {page==='about'&&<AboutUs/>}{page==='guide'&&<UserGuide onNavigate={navigate}/>} {page==='monitor'&&<TaskManager queue={system?.queue} queuePosition={system?.queue_position} compute={system?.compute} api={api} jobs={jobs} onError={alertError} onOpenRun={job=>job.project_id&&select(job.project_id,2,job.id)} onRetryRun={retryRunJob}/>}
+   {page==='about'&&<AboutUs/>}{page==='privacy'&&<PrivacyPage onNavigate={navigate} isAccount={!!user}/>}{page==='guide'&&<UserGuide onNavigate={navigate} api={api}/>} {page==='monitor'&&<TaskManager queue={system?.queue} queuePosition={system?.queue_position} compute={system?.compute} api={api} jobs={jobs} onError={alertError} onOpenRun={job=>job.project_id&&select(job.project_id,2,job.id)} onRetryRun={retryRunJob}/>}
    {tabularOnly&&page==='tasks'&&<section className="content">
     <h1>{txt('Máy chủ chỉ hỗ trợ dữ liệu bảng','This server runs tabular projects only')}</h1>
     <p className="subtitle">{txt('Chọn mẫu Iris, Diabetes hoặc nhập CSV để huấn luyện bằng CPU.','Choose Iris, Diabetes or a CSV file to train on CPU.')}</p>
