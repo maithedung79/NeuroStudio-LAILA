@@ -564,6 +564,39 @@ def test_87_probabilities_follow_manifest_when_train_misses_a_class(tmp_path):
     assert json.loads(result) == expected
 
 
+def test_87_svm_decision_matches_holdout_batch_and_export(tmp_path):
+    run = tmp_path / "svm"
+    desc = dict(id="iris", kind="iris", hash="sklearn-iris-v1")
+    spec = compile_project(template("iris_svm"), run / "compiled-project")
+    train(spec, desc, run)
+    frame, _, labels = tabular_data(spec, desc)
+    model = joblib.load(run / "pipeline.joblib")
+    # Iris row 134 is in the default holdout. SVC's vote and calibrated
+    # probability ranking disagree here, even with all three classes present.
+    sample = frame.iloc[[134]]
+    prediction = int(model.predict(sample)[0])
+    scores = model.predict_proba(sample)[0]
+    assert prediction != scores.argmax()
+    row = sample.to_dict("records")[0]
+    single = inference(run, row)
+    assert single[0]["label"] == labels[prediction]
+    assert single[0]["scores"] == pytest.approx(scores)
+    assert inference(run, [row], row_errors=True) == single
+    holdout = evaluate_holdout(spec, desc, run, save=False)
+    record = next(p for p in holdout["predictions"] if p["index"] == 134)
+    assert record["predicted"] == single[0]["label"]
+    assert record["confidence"] == pytest.approx(scores[prediction])
+
+    cli = tmp_path / "cli"
+    with ZipFile(export_run(run, tmp_path / "export")) as archive:
+        archive.extractall(cli)
+    (cli / "row.json").write_text(json.dumps(row), encoding="utf-8")
+    result = subprocess.check_output(
+        [sys.executable, "-E", "inference.py", "--input", "row.json"], cwd=cli, timeout=60
+    )
+    assert json.loads(result) == single
+
+
 def test_87_bad_category_keeps_other_predictions_in_order(strict_run):
     rows = [{"độ_dài": 2.5, "độ_rộng": 3, "nhóm": value} for value in ("A", "Z", "B")]
     with pytest.raises(ValueError, match="unknown categories"):

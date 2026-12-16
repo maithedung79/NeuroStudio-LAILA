@@ -240,7 +240,7 @@ def classification_result(y, pred, labels, scores=None, sample_ids=None):
         confusion_matrix=confusion_matrix(y,pred,labels=list(range(len(labels)))).tolist(), labels=labels,
         report=report,
         predictions=[dict(index=int(ids[i]),actual=labels[int(a)],predicted=labels[int(b)],correct=bool(a==b),
-                     confidence=float(max(scores[i])) if scores is not None else None) for i,(a,b) in enumerate(zip(y,pred))])
+                     confidence=float(scores[i][int(b)]) if scores is not None else None) for i,(a,b) in enumerate(zip(y,pred))])
     if scores is not None:
         curves = []
         for k, label in enumerate(labels):

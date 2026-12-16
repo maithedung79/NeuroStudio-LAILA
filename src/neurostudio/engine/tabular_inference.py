@@ -162,11 +162,15 @@ def class_probabilities(model, frame, labels):
 
 def predict(model, frame, labels, regression):
     frame = categorical_booleans(frame)
+    decisions = model.predict(frame)
     if regression:
-        return [{"value": float(value)} for value in model.predict(frame)]
+        return [{"value": float(value)} for value in decisions]
+    # Use the same decision rule as validation and holdout. In particular,
+    # SVC's calibrated probabilities need not rank its winning class first.
+    scores = class_probabilities(model, frame, labels)
     return [
-        {"label": labels[int(row.argmax())], "scores": [float(x) for x in row]}
-        for row in class_probabilities(model, frame, labels)
+        {"label": labels[int(label)], "scores": [float(x) for x in row]}
+        for label, row in zip(decisions, scores, strict=True)
     ]
 
 
