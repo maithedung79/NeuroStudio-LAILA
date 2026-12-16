@@ -57,9 +57,12 @@ def profile(descriptor, target="target"):
         return dict(kind="image",rows=len(paths),classes=len(counts),class_counts=counts,resolutions=resolutions,preview=previews,warnings=[])
     if len(frame)==0:raise ValueError("EMPTY_DATASET: File không có dòng dữ liệu.")
     if len(frame)>250000 or len(frame.columns)>500:raise ValueError("DATASET_LIMIT: Alpha tối đa 250.000 dòng và 500 cột CSV.")
-    counts=frame[target].fillna("(missing)").astype(str).value_counts().to_dict() if target in frame else {}
+    valid_counts = frame[target].dropna().astype(str).value_counts().to_dict() if target in frame else {}
     target_missing=int(frame[target].isna().sum()) if target in frame else 0
-    valid_counts={k:v for k,v in counts.items() if k!="(missing)"}
+    counts = valid_counts.copy()
+    # Keep the legacy display bucket only when it cannot mask a real label.
+    if target_missing:
+        counts.setdefault("(missing)", target_missing)
     numeric=frame.select_dtypes(include="number");summaries={};histograms={}
     for c in numeric.columns:
         vals=numeric[c].dropna().to_numpy();vals=vals[np.isfinite(vals)]

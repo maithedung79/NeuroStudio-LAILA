@@ -59,6 +59,21 @@ def test_52_vietnamese_csv_profile_middle_target_and_bom(tmp_path: Path) -> None
     assert any("dòng trùng" in w for w in prof["warnings"])
 
 
+@pytest.mark.parametrize("missing", [0, 1])
+def test_52_literal_missing_label_is_a_class(tmp_path: Path, missing: int) -> None:
+    path = tmp_path / "labels.csv"
+    rows = [f"{i},{'A' if i % 2 else '(missing)'}" for i in range(80)]
+    if missing:
+        rows.append("80,")
+    path.write_text("x,target\n" + "\n".join(rows), encoding="utf-8")
+    result = profile({"kind": "csv", "path": str(path)})
+    assert result["classes"] == 2
+    assert result["class_counts"] == {"A": 40, "(missing)": 40}
+    assert result["target_missing"] == missing
+    assert not any("CLASS_COUNT" in warning for warning in result["warnings"])
+    assert any("TARGET_MISSING" in warning for warning in result["warnings"]) == bool(missing)
+
+
 def test_52_explicit_splits_classification_regression_and_rejections(tmp_path: Path) -> None:
     # Build clean 3-file classification splits with middle target column.
     def make_split_csv(name: str, start: int, count: int, *, regression: bool = False) -> Path:
