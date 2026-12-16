@@ -285,6 +285,50 @@ def test_exploration_export_runs_standalone_outside_repo(tmp_path: Path) -> None
     assert len(coords) == 2 and all("x" in p and "y" in p for p in coords)
 
 
+@pytest.mark.parametrize("kind", ["iris", "csv"])
+def test_82_export_legacy_clustering_without_input_metadata(tmp_path, kind):
+    import joblib
+
+    source = tmp_path / "legacy"
+    descriptor = {"kind": kind}
+    if kind == "csv":
+        csv = tmp_path / "private.csv"
+        csv.write_text("city,n,member\n" + "".join(
+            f"private-{i % 3},{i},{bool(i % 2) if i else ''}\n" for i in range(30)
+        ), encoding="utf-8")
+        descriptor["path"] = str(csv)
+    result = run_exploration(
+        dict(seed=42, sample_limit=150, method="kmeans", projection="pca", clusters=3),
+        descriptor, source,
+    )
+    samples = json.loads((source / "sample.json").read_bytes())
+    predictions = predict_clusters(source, samples)
+    coords = transform_projection(source, samples)
+    # Recreate the original on-disk layout. Only transformed names were saved.
+    state = joblib.load(source / "pipeline.joblib")
+    for key in ("input_columns", "projection"):
+        del state[key]
+    joblib.dump(state, source / "pipeline.joblib")
+    for key in ("input_columns", "feature_dtypes", "cluster_counts", "supports_new_samples"):
+        del result[key]
+    (source / "result.json").write_text(json.dumps(result), encoding="utf-8")
+    (source / "sample.json").unlink()
+    before = {file.name: file.read_bytes() for file in source.iterdir()}
+
+    standalone = tmp_path / "standalone"
+    with ZipFile(export_exploration(source, tmp_path / "export")) as archive:
+        assert json.loads(archive.read("sample.json")) == samples
+        assert b"private-" not in archive.read("sample.json")
+        assert json.loads(archive.read("result.json"))["input_columns"] == list(samples[0])
+        archive.extractall(standalone)
+    assert {file.name: file.read_bytes() for file in source.iterdir()} == before
+    for flags, expected in [([], predictions), (["--project"], {"projection": coords})]:
+        output = subprocess.check_output(
+            [sys.executable, "-E", "inference.py", *flags], cwd=standalone, timeout=60,
+        )
+        assert json.loads(output) == expected
+
+
 def test_curriculum_bilingual_integrity_and_offline_flags() -> None:
     curriculum_path = (
         Path(__file__).resolve().parents[1] / "src" / "neurostudio" / "curriculum.json"
