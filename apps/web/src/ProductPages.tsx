@@ -2,12 +2,27 @@ import packageInfo from '../package.json';
 import {AccountMode} from './auth/AccountMode';
 import {accountGuide} from './auth/accountGuide';
 import type {StudioApi} from './auth/bootstrap/session';
+import type {BuildInfo} from './types';
 import React,{useContext,useState} from 'react';
-import {ExternalLink,BookOpen,Download,Info,ShieldCheck} from 'lucide-react';
+import {Check,Copy,ExternalLink,BookOpen,Download,Info,ShieldCheck} from 'lucide-react';
 import {PrivacyPolicy, downloadAccountDiagnostics} from './PrivacyPolicy';
 import {getLanguage,t} from './i18n';
 const website='http://laila.thvphuong.id.vn/';
-export function AboutUs(){const en=getLanguage()==='en';return <div className="content"><div className="page-heading"><div><div className="eyebrow">NEURO STUDIO</div><h1>{en?'About LAILA':'Về LAILA'}</h1><p className="release-version">Neuro Studio {packageInfo.version}</p><p className="subtitle">{en?'A visual workspace for learning and applying machine learning.':t('Không gian trực quan để học và ứng dụng machine learning.')}</p></div><Info size={30}/></div><div className="grid-two"><section className="card"><img className="laila-logo" src="/laila-logo.webp" alt="LAILA logo"/><h2>{en?'Product development team':t('Đội ngũ phát triển sản phẩm')}</h2><strong>LAILA Technical Team</strong><p>{en?'Team credits will be updated as the project develops.':t('Thông tin thành viên sẽ được cập nhật trong các phiên bản tiếp theo.')}</p></section><section className="card"><h2>{en?'About LAILA':'Về LAILA'}</h2><p>{en?'LAILA is the Le Quy Don AI Club: Learning and Applying. The club brings students together to explore artificial intelligence through shared learning, hands-on projects and community activities.':t('LAILA là câu lạc bộ AI Lê Quý Đôn, với tinh thần học hỏi và ứng dụng. Câu lạc bộ kết nối học sinh qua hoạt động học tập, thực hành dự án và chia sẻ kiến thức AI.')}</p><p><a className="text-btn" href={website} target="_blank" rel="noreferrer">Website LAILA <ExternalLink size={14}/></a></p><p><a className="text-btn" href="https://www.facebook.com/profile.php?id=61580590178314" target="_blank" rel="noreferrer">Facebook <ExternalLink size={14}/></a></p></section></div></div>}
+export function AboutUs({build}:{build?:BuildInfo}){
+ const en=getLanguage()==='en';
+ const [copied,setCopied]=useState(false);
+ const buildId=build?.build_id||packageInfo.version;
+ async function copyBuildId(){
+  try{
+   await navigator.clipboard?.writeText(buildId);
+   setCopied(true);
+   window.setTimeout(()=>setCopied(false),2500);
+  }catch{
+   setCopied(false);
+  }
+ }
+ return <div className="content"><div className="page-heading"><div><div className="eyebrow">NEURO STUDIO</div><h1>{en?'About LAILA':'Về LAILA'}</h1><p className="release-version">Neuro Studio {build?.version||packageInfo.version}</p><div className="row" style={{marginTop:4,marginBottom:8,gap:8,alignItems:'center'}}><span className="fine">Build ID: <code data-testid="build-id">{buildId}</code></span><button type="button" className="secondary" onClick={()=>void copyBuildId()}>{copied?<><Check size={14}/>{en?'Copied':'Đã sao chép'}</>:<><Copy size={14}/>{en?'Copy Build ID':'Sao chép Build ID'}</>}</button>{build?.git_sha&&<span className="fine">commit <code>{build.git_sha}</code></span>}</div><p className="subtitle">{en?'A visual workspace for learning and applying machine learning.':t('Không gian trực quan để học và ứng dụng machine learning.')}</p></div><Info size={30}/></div><div className="grid-two"><section className="card"><img className="laila-logo" src="/laila-logo.webp" alt="LAILA logo"/><h2>{en?'Product development team':t('Đội ngũ phát triển sản phẩm')}</h2><strong>LAILA Technical Team</strong><p>{en?'Team credits will be updated as the project develops.':t('Thông tin thành viên sẽ được cập nhật trong các phiên bản tiếp theo.')}</p></section><section className="card"><h2>{en?'About LAILA':'Về LAILA'}</h2><p>{en?'LAILA is the Le Quy Don AI Club: Learning and Applying. The club brings students together to explore artificial intelligence through shared learning, hands-on projects and community activities.':t('LAILA là câu lạc bộ AI Lê Quý Đôn, với tinh thần học hỏi và ứng dụng. Câu lạc bộ kết nối học sinh qua hoạt động học tập, thực hành dự án và chia sẻ kiến thức AI.')}</p><p><a className="text-btn" href={website} target="_blank" rel="noreferrer">Website LAILA <ExternalLink size={14}/></a></p><p><a className="text-btn" href="https://www.facebook.com/profile.php?id=61580590178314" target="_blank" rel="noreferrer">Facebook <ExternalLink size={14}/></a></p></section></div></div>;
+}
 export function PrivacyPage({onNavigate,isAccount}:{onNavigate:(page:string)=>void;isAccount:boolean}){
  const en=getLanguage()==='en';
  return <div className="content">

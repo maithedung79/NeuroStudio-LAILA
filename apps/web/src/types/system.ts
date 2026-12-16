@@ -13,8 +13,16 @@ export interface SetupStatus {
   log?: string[];
 }
 
+export interface BuildInfo {
+  version: string;
+  build_id: string;
+  content_sha256: string;
+  git_sha?: string | null;
+}
+
 export interface SystemStatus {
   version: string;
+  build?: BuildInfo;
   progress?: { percent: number } | null;
   torch_version?: string | null;
   engine_profile?: string | null;

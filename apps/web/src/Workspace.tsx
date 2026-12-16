@@ -1271,7 +1271,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
               uploadSplits={uploadSplits}
             />
           )}
-          {page === 'about' && <AboutUs />}
+          {page === 'about' && <AboutUs build={system?.build} />}
           {page === 'privacy' && <PrivacyPage onNavigate={navigate} isAccount={!!user} />}
           {page === 'guide' && <UserGuide onNavigate={navigate} api={studioApi} />}
           {page === 'monitor' && (

@@ -58,3 +58,5 @@ Neuros_Studio_LAILA_Source_and_Preview.pdf
 
 !/start-local.sh
 !/Start LAILA Local.cmd
+!/hatch_build.py
+src/neurostudio/_build_meta.json

@@ -26,6 +26,7 @@ from .auth.permissions import (
     CurrentWorkspace, check_training_options, current_workspace, local_only, require_resource_owner
 )
 from . import __version__
+from .build_info import get_build_info
 from .core.schema import Project, effective_input_mode
 from .core.templates import template
 from .core.registry import REGISTRY
@@ -165,6 +166,7 @@ def create_app(
                     "schema": "neurostudio-account-diagnostics-v1",
                     "generated_at": round(time.time(), 3),
                     "version": __version__,
+                    "build": get_build_info(),
                     "worker_mode": status["worker_mode"],
                     "worker_service": bool(status.get("worker_service")),
                     "engine_ready": bool(status.get("engine_ready")),
@@ -311,7 +313,7 @@ def create_app(
                     except ValueError:pass
         if supervisor.isolated:
             return dict(
-                version=__version__, progress=progress, torch_version=None,
+                version=__version__, build=get_build_info(), progress=progress, torch_version=None,
                 engine_profile="tabular", engine_ready=supervisor.worker_available(),
                 engine_torch=False, engine_nlp=False, data_directory=None, engine_python=None,
                 worker_mode="docker-cpu", worker_service=bool(supervisor.worker_socket),
@@ -345,7 +347,7 @@ def create_app(
         engine_nlp = installed('transformers')
         engine_peft = installed('peft')
         profile = read_json(store.root/'engine.json',{}).get('profile')
-        return dict(version=__version__,progress=progress,torch_version=torch_version,engine_profile=profile,engine_ready=engine_ready,engine_torch=engine_torch,engine_nlp=engine_nlp,engine_peft=engine_peft,data_directory=None if accounts else str(store.root),engine_python=None if accounts else supervisor.engine_python,
+        return dict(version=__version__,build=get_build_info(),progress=progress,torch_version=torch_version,engine_profile=profile,engine_ready=engine_ready,engine_torch=engine_torch,engine_nlp=engine_nlp,engine_peft=engine_peft,data_directory=None if accounts else str(store.root),engine_python=None if accounts else supervisor.engine_python,
                     worker_mode="process",worker_service=False,queue=store.queue_usage(),
                     queue_position=supervisor.queue_position(store.owner_id),compute=store.compute_usage(),
                     active_job=active,disk_free_gb=round(shutil.disk_usage(store.root).free/1024**3,2),setup={'state':'IDLE'} if accounts else read_json(store.root/'setup.json',{'state':'IDLE'}))
@@ -998,7 +1000,7 @@ def create_app(
     @maintenance.get('/api/v1/system/diagnostics')
     def diagnostics():
         # Excludes datasets, serialized artifacts, task paths, local home paths and session credentials.
-        payload=dict(version=__version__,jobs=[dict(id=j['id'],kind=j['kind'],state=j['state'],created=j['created']) for j in store.jobs()],setup=read_json(store.root/'setup.json',{}),redacted=True)
+        payload=dict(version=__version__,build=get_build_info(),jobs=[dict(id=j['id'],kind=j['kind'],state=j['state'],created=j['created']) for j in store.jobs()],setup=read_json(store.root/'setup.json',{}),redacted=True)
         return sanitize_diagnostics(payload,store.root)
     app.include_router(workspace)
     maintenance.include_router(restore_file_routes(store, enqueue))
