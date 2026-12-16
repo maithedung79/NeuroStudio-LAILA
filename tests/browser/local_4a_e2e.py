@@ -89,6 +89,60 @@ def test_exploration_studio(page, python: str, root: Path, tmp_dir: Path) -> Non
         print("PASS #58 Exploration Studio: features, cluster counts, UMAP fallback, reload & standalone export")
 
 
+def switch_explorations(page, python: str, root: Path) -> None:
+    with studio(python, root / "exploration-switch", free_port(), local=True) as url:
+        api = LocalApi(page, url)
+        first = api.job("exploration", data={"dataset_id": "iris", "clusters": 2})
+        second = api.job("exploration", data={"dataset_id": "diabetes", "clusters": 4})
+        page.goto(url)
+        page.get_by_role("button", name="Khám phá dữ liệu", exact=True).click()
+        saved = page.locator(".task-run")
+        iris = saved.filter(has_text=first["id"][:8])
+        diabetes = saved.filter(has_text=second["id"][:8])
+        counts = page.locator("[aria-label='Số điểm theo cụm'] .pill")
+        export = page.get_by_role("button", name="Xuất Python độc lập")
+        download = page.get_by_role("link", name="Tải ZIP")
+        iris.click()
+        expect(counts).to_have_count(2)
+        path = "**/exploration/" + first["id"] + "/export"
+        held = []
+        page.route(path, lambda route: held.append(route), times=1)
+        with page.expect_request(path):
+            export.click()
+        response = held[0].fetch()
+        job = api.wait_for_job(response.json())
+        assert job["parent_id"] == first["id"]
+        diabetes.click()
+        expect(counts).to_have_count(4)
+        with page.expect_event("requestfinished", predicate=lambda r: r == held[0].request):
+            held[0].fulfill(response=response)
+        for _ in range(2):
+            page.wait_for_event("response", predicate=lambda r: r.url.endswith("/api/v1/runs"))
+        expect(download).to_have_count(0)
+        expect(export).to_be_enabled()
+
+        # Hide previous results and actions while loading a new selection.
+        details = "**/runs/" + first["id"]
+        held.clear()
+        page.route(details, lambda route: held.append(route), times=1)
+        with page.expect_request(details):
+            iris.click()
+        expect(counts).to_have_count(0)
+        expect(export).to_have_count(0)
+        expect(download).to_have_count(0)
+        diabetes.click()
+        expect(counts).to_have_count(4)
+        with page.expect_event("requestfinished", predicate=lambda r: r == held[0].request):
+            held[0].continue_()
+        expect(counts).to_have_count(4)
+        expect(download).to_have_count(0)
+        iris.click()
+        expect(counts).to_have_count(2)
+        expect(download).to_have_attribute("href", "/api/v1/runs/" + first["id"] + "/download")
+        page.goto("about:blank")
+    print("PASS #58 delayed export and results stay with the selected exploration")
+
+
 def test_learning_studio(page, python: str, tmp_dir: Path) -> None:
     main_dir = tmp_dir / "Học chính"
     with studio(python, main_dir, free_port(), local=True) as url:
@@ -196,6 +250,7 @@ def main() -> None:
         page.on("response", lambda res: errors.append(res.status) if res.status >= 500 else None)
 
         test_exploration_studio(page, python, tmp_dir / "Kho 4A Exploration", tmp_dir)
+        switch_explorations(page, python, tmp_dir)
         test_learning_studio(page, python, tmp_dir)
 
         assert not errors, errors

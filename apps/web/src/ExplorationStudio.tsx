@@ -11,6 +11,7 @@ import {
 } from 'recharts';
 import { getLanguage, t } from './i18n';
 import { statusNames, terminal } from './jobLabels';
+import { useStudioRun } from './useStudioRun';
 
 const colors = ['#365edc', '#7956cf', '#187347', '#b45309', '#be185d', '#0f766e'];
 const shapes: Array<'circle' | 'diamond' | 'triangle' | 'square' | 'star' | 'wye'> = [
@@ -64,22 +65,27 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
     sample_limit: 1000,
     seed: 42,
   });
-  const [selected, setSelected] = useState('');
-  const [run, setRun] = useState<any>(null);
+  const { run, select, current, id: selected } = useStudioRun(api, onError);
+  const { run: requestedExport, select: selectExport } = useStudioRun(api, onError);
   const [busy, setBusy] = useState(false);
-  const [exportId, setExportId] = useState('');
   const [columns, setColumns] = useState<string[]>(builtinColumns.iris);
   const [featuresText, setFeaturesText] = useState('');
 
   const update = (k: string, v: any) => setConfig((c: any) => ({ ...c, [k]: v }));
+  function selectRun(id: string, initial: any = null) {
+    select(id, initial);
+    selectExport('');
+    setBusy(false);
+  }
+
   const act = async (fn: () => Promise<void>) => {
     setBusy(true);
     try {
       await fn();
     } catch (e) {
-      onError(e);
+      if (current()) onError(e);
     } finally {
-      setBusy(false);
+      if (current()) setBusy(false);
     }
   };
 
@@ -116,35 +122,11 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
     };
   }, [config.dataset_id, jobs]);
 
-  // Poll selected exploration run until terminal state, then stop polling cleanly.
-  useEffect(() => {
-    if (!selected) return;
-    let live = true;
-    let timer: ReturnType<typeof setInterval> | null = null;
-    const poll = () =>
-      api('/runs/' + selected)
-        .then((r) => {
-          if (!live) return;
-          setRun(r);
-          if (terminal.includes(r.state) && timer) {
-            clearInterval(timer);
-            timer = null;
-          }
-        })
-        .catch(onError);
-    poll();
-    timer = setInterval(poll, 1500);
-    return () => {
-      live = false;
-      if (timer) clearInterval(timer);
-    };
-  }, [selected]);
-
   const active = run && !terminal.includes(run.state);
   const result = run?.result;
-  const exportJob =
-    jobs.find((j) => j.id === exportId) ||
-    jobs.find((j) => j.kind === 'exploration_export' && j.parent_id === selected);
+  const exportJob = requestedExport?.parent_id === selected
+    ? requestedExport
+    : jobs.find((j) => j.kind === 'exploration_export' && j.parent_id === selected);
   const clusters: number[] = Array.from(
     new Set<number>((result?.points || []).map((p: any) => p.cluster)),
   ).sort((a, b) => a - b);
@@ -227,9 +209,7 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
                 features: config.features.length ? config.features : manual,
               };
               const j = await api('/exploration', payload);
-              setSelected(j.id);
-              setRun(j);
-              setExportId('');
+              if (current()) selectRun(j.id, j);
             });
           }}
         >
@@ -442,14 +422,17 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
                     disabled={busy || (!!exportJob && !terminal.includes(exportJob.state))}
                     onClick={() =>
                       act(async () => {
-                        setExportId((await api('/exploration/' + selected + '/export', {})).id);
+                        const job = await api('/exploration/' + run.id + '/export', {});
+                        if (!current()) return;
+                        if (job.parent_id !== run.id) throw Error('RUN_ID_MISMATCH');
+                        selectExport(job.id, job);
                       })
                     }
                   >
                     {t('Xuất Python độc lập')}
                   </button>
                   {exportJob?.state === 'COMPLETED' && (
-                    <a className="primary" href={'/api/v1/runs/' + selected + '/download'}>
+                    <a className="primary" href={'/api/v1/runs/' + run.id + '/download'}>
                       {t('Tải ZIP')}
                     </a>
                   )}
@@ -470,10 +453,7 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
                   <button
                     key={j.id}
                     className="task-run"
-                    onClick={() => {
-                      setSelected(j.id);
-                      setExportId('');
-                    }}
+                    onClick={() => selectRun(j.id)}
                   >
                     <span>
                       <code>{j.id.slice(0, 8)}</code>
