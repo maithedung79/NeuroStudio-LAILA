@@ -232,6 +232,40 @@ def duplicate_after_failed_save(page):
     print("PASS export waits for save and duplicates the latest project")
 
 
+def edit_during_duplicate(page, python, root):
+    """A clone acknowledged after returning to Data must not clear the new draft."""
+    with studio(python, root / "duplicate", free_port(), local=True) as url:
+        api = LocalApi(page, url)
+        original = api.write("projects", data=api.get("templates").json()["iris"])
+        page.goto(url)
+        page.locator(".open-project").click()
+        nav(page, "Xuất dự án")
+        held = []
+        path = "**/projects/" + original["id"] + "/clone"
+        page.route(path, lambda route: held.append(route), times=1)
+        with page.expect_request(path):
+            page.get_by_role("button", name="Nhân bản dự án", exact=True).click()
+        response = held[0].fetch()
+        assert response.ok
+        for _ in range(4):
+            page.locator(".bottom-nav").get_by_role("button", name="Quay lại").click()
+        train = page.get_by_label("train %", exact=True)
+        train.fill("51")  # Invalid split stays local until the user finishes editing.
+        expect(page.locator(".saved")).to_have_text("Chưa lưu")
+        held[0].fulfill(response=response)
+        expect(page.get_by_role("combobox", name="Chọn dự án")).to_be_enabled()
+        expect(train).to_have_value("51")
+        saved = {p["id"]: p for p in projects(page)}
+        assert saved == {original["id"]: original, response.json()["id"]: response.json()}
+        page.reload()
+        recovery = page.get_by_role("dialog", name="Khôi phục bản nháp")
+        draft = download_draft(page, recovery)
+        assert draft["name"] == original["project"]["name"]
+        assert draft["data"]["train"] == 0.51
+        page.goto("about:blank")
+    print("PASS #77 editing during ordinary duplication keeps the original draft")
+
+
 def edit_during_recovery(page, python, root):
     for deleted in (False, True):
         with studio(python, root / ("trash" if deleted else "changed"), free_port(), local=True) as url:
@@ -413,6 +447,7 @@ def main():
             if args.offline_zip:
                 offline_bundle(page, url, args.offline_zip)
             page.goto("about:blank")
+        edit_during_duplicate(page, python, Path(temp).resolve())
         edit_during_recovery(page, python, Path(temp).resolve())
         csv_import_checks(page, python, Path(temp).resolve())
         csv_roundtrip(page, python, Path(temp).resolve())
