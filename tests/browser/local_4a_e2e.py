@@ -143,6 +143,66 @@ def switch_explorations(page, python: str, root: Path) -> None:
     print("PASS #58 delayed export and results stay with the selected exploration")
 
 
+def exploration_features(page, python: str, root: Path) -> None:
+    with studio(python, root / "exploration-features", free_port(), local=True) as url:
+        api = LocalApi(page, url)
+        data = "x,y,z,target\n" + "".join(f"{i},{i * 2},{i % 4},{i % 2}\n" for i in range(50))
+        imported = api.job(
+            "datasets/import",
+            multipart={"file": {"name": "subset.csv", "mimeType": "text/csv", "buffer": data.encode()}},
+        )
+        dataset_id = imported["result"]["dataset"]["id"]
+        page.goto(url)
+        page.get_by_role("button", name="Khám phá dữ liệu", exact=True).click()
+        form = page.locator(".task-config")
+        datasets = form.get_by_role("combobox", name="Dataset")
+        checks = form.get_by_role("group", name="Đặc trưng khám phá")
+        path = "**/runs/" + imported["id"]
+        held = []
+        page.route(path, lambda route: held.append(route))
+        with page.expect_request(path):
+            datasets.select_option(dataset_id)
+        for _ in range(2):
+            page.wait_for_event("response", predicate=lambda r: r.url.endswith("/api/v1/runs"))
+        assert len(held) == 1, "The same column lookup restarted on every job-list refresh"
+        expect(form).to_contain_text("Đang đọc danh sách cột")
+        expect(checks.get_by_role("checkbox")).to_have_count(0)
+        held[0].continue_()
+        page.unroute(path)
+        expect(checks.get_by_role("checkbox")).to_have_count(3)
+        checks.get_by_label("z", exact=True).uncheck()
+        form.get_by_label("Cột nhãn cần loại bỏ").fill("x")
+        expect(checks.get_by_label("x", exact=True)).to_have_count(0)
+        start = form.get_by_role("button", name="Bắt đầu khám phá")
+        with page.expect_response("**/api/v1/exploration") as request:
+            start.click()
+        result = api.wait_for_job(request.value.json())
+        assert result["result"]["input_columns"] == ["y"]
+        form.get_by_label("Cột nhãn cần loại bỏ").fill("y")
+        expect(start).to_be_disabled()
+        checks.get_by_label("z", exact=True).check()
+        expect(start).to_be_enabled()
+
+        # A delayed manual profile of the CSV must not replace Iris features.
+        profile = "**/datasets/" + dataset_id + "/profile"
+        held.clear()
+        page.route(profile, lambda route: held.append(route), times=1)
+        with page.expect_request(profile):
+            form.get_by_role("button", name="Đọc danh sách cột").click()
+        datasets.select_option("iris")
+        expect(checks.get_by_role("checkbox")).to_have_count(4)
+        response = held[0].fetch()
+        complete = api.wait_for_job(response.json())
+        assert complete["spec"]["library"]
+        with page.expect_event("requestfinished", predicate=lambda r: r == held[0].request):
+            held[0].fulfill(response=response)
+        page.wait_for_event("response", predicate=lambda r: r.url.endswith("/api/v1/runs"))
+        expect(checks.get_by_label("sepal width (cm)")).to_be_checked()
+        expect(checks.get_by_label("z", exact=True)).to_have_count(0)
+        page.goto("about:blank")
+    print("PASS #58 feature selection follows the current CSV, target and profile")
+
+
 def test_learning_studio(page, python: str, tmp_dir: Path) -> None:
     main_dir = tmp_dir / "Học chính"
     with studio(python, main_dir, free_port(), local=True) as url:
@@ -251,6 +311,7 @@ def main() -> None:
 
         test_exploration_studio(page, python, tmp_dir / "Kho 4A Exploration", tmp_dir)
         switch_explorations(page, python, tmp_dir)
+        exploration_features(page, python, tmp_dir)
         test_learning_studio(page, python, tmp_dir)
 
         assert not errors, errors
