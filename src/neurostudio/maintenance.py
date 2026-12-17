@@ -12,7 +12,7 @@ from .ops_check import OpsThresholds, inspect_workspace, prune_backups
 from .workspace_lock import WorkspaceBusy, workspace_lock
 
 
-def snapshot(root: Path, output: Path):
+def snapshot(root: Path, output: Path, *, write_sha256=False):
     root, output = root.resolve(), output.absolute()
     if not (root / "studio.db").is_file():
         raise ValueError(
@@ -22,7 +22,7 @@ def snapshot(root: Path, output: Path):
         raise ValueError("BACKUP_OUTSIDE_WORKSPACE_REQUIRED")
     try:
         with workspace_lock(root):
-            return backup_workspace(root, output)
+            return backup_workspace(root, output, write_sha256=write_sha256)
     except WorkspaceBusy as exc:
         raise WorkspaceBusy(
             "WORKSPACE_BUSY: Kho dữ liệu đang được mở bởi một phiên LAILA khác. Dừng launcher trước khi sao lưu."
@@ -30,11 +30,7 @@ def snapshot(root: Path, output: Path):
 
 
 def _run_backup(args):
-    result = snapshot(args.data_dir, args.output)
-    if args.write_sha256:
-        with Path(str(args.output) + ".sha256").open("x", encoding="utf-8") as checksum:
-            checksum.write(f"{result['sha256']}  {args.output.name}\n")
-    return result
+    return snapshot(args.data_dir, args.output, write_sha256=args.write_sha256)
 
 
 def _run_check(args):

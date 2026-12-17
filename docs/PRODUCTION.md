@@ -215,3 +215,9 @@ Khi chọn ZIP mới nhất, lệnh `check` bỏ qua mốc giờ không thể đ
 - Kiểm tra giao diện trên thiết bị thật, trình duyệt mục tiêu và đường mạng dự kiến. Hoàn tất rà soát vận hành và quyền riêng tư trước khi tiếp nhận dữ liệu thực.
 
 Khi xoay vòng, chỉ ZIP đã kiểm tra với `created_at` có múi giờ và không vượt quá giờ kiểm tra 5 phút mới được tính vào `min_keep`. ZIP thiếu ngày, sai ngày hoặc vượt ngưỡng được giữ nguyên cùng tệp SHA-256. Kiểm tra vận hành áp dụng cùng ngưỡng, chỉ ước tính từ mtime của ZIP cũ thiếu ngày khi không có ngày manifest dùng được.
+
+### Lỗi khi dọn ZIP và checksum
+
+`prune-backups` khóa thư mục khi dọn. Tác vụ tạo snapshot dùng cùng khóa khi công bố tệp. Chỉ cho phép các tiến trình bảo trì đã cấu hình ghi vào thư mục, vì khóa không ngăn được chương trình khác tự thay tệp. Trên Windows giữ nguyên tệp khóa `.laila-backup.lock`. Khi bận hoặc gặp `BACKUP_CHANGED`, dừng các tác vụ ghi khác và chạy lại với `--dry-run`.
+
+Nếu xóa ZIP bị từ chối, giữ nguyên cả ZIP và SHA-256, sửa quyền rồi thử lại. Nếu CLI thoát 2 với `BACKUP_CHECKSUM_LEFT`, ZIP đã được xóa. Dừng lịch sao lưu, xác minh trong thư mục không có ZIP mới cùng tên và đối chiếu cả hai dạng `ten.zip.sha256`, `ten.sha256`. Chỉ dọn thủ công đúng tệp còn sót sau khi xác minh. Nếu ZIP đã xuất hiện lại, kiểm tra hash và giữ nguyên cho đến khi xác định đúng cặp tệp. Chạy lại dry-run trước khi bật lịch.

@@ -222,3 +222,100 @@ def test_scheduled_backup_does_not_clobber_existing_checksums(tmp_path):
     archive.unlink()
     assert subprocess.run(cmd).returncode != 0
     assert sidecar.read_text() == "existing"
+
+
+@pytest.fixture
+def retention_pair(tmp_path):
+    ws = tmp_path / "store"
+    create_app(ws, accounts=False, start_worker=False)
+    backups = tmp_path / "backups"
+    backups.mkdir()
+    now = datetime.now(timezone.utc)
+    latest, old = [
+        _make_dated_backup(ws, backups / f"{days}.zip", created_dt=now - timedelta(days=days))
+        for days in (1, 90)
+    ]
+    return latest, old, old.with_suffix(".zip.sha256")
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_prune_failure_keeps_checksum_for_retry(retention_pair, monkeypatch, legacy):
+    latest, old, side = retention_pair
+    if legacy:
+        side = side.rename(old.with_suffix(".sha256"))
+    expected = {p: p.read_bytes() for p in (old, side, latest)}
+    unlink = Path.unlink
+
+    def deny(path, *args, **kwargs):
+        if path == old:
+            raise PermissionError("busy")
+        return unlink(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", deny)
+        dry = prune_backups(old.parent, min_keep=1, dry_run=True)
+        with pytest.raises(PermissionError):
+            prune_backups(old.parent, min_keep=1)
+    assert all(p.read_bytes() == data for p, data in expected.items())
+    actual = prune_backups(old.parent, min_keep=1)
+    assert actual["pruned"][0]["sidecars"] == dry["pruned"][0]["sidecars"] == [side.name]
+    assert latest.exists() and not old.exists() and not side.exists()
+
+
+def test_prune_reports_orphan_on_cli(retention_pair, monkeypatch, capsys):
+    from neurostudio import maintenance
+
+    latest, old, side = retention_pair
+    unlink = Path.unlink
+
+    def deny(path, *args, **kwargs):
+        if path == side:
+            raise PermissionError("busy")
+        return unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", deny)
+    monkeypatch.setattr(sys, "argv", ["maintenance", "prune-backups", "--backup-dir", str(old.parent), "--min-keep", "1"])
+    with pytest.raises(SystemExit) as error:
+        maintenance.main()
+    assert error.value.code == 2
+    assert f"BACKUP_CHECKSUM_LEFT: {side.name}" in capsys.readouterr().err
+    assert latest.is_file() and not old.exists() and side.is_file()
+
+
+@pytest.mark.parametrize("change", ["archive", "sidecar", "protected"])
+def test_prune_rechecks_after_scan(retention_pair, monkeypatch, change):
+    from neurostudio import ops_check
+
+    latest, old, side = retention_pair
+    original = ops_check._backup_identity
+    seen = 0
+
+    def replace_after_scan(path):
+        nonlocal seen
+        state = original(path)
+        if path == old:
+            seen += 1
+            if seen == 2:
+                if change == "protected":
+                    latest.unlink()
+                else:
+                    target = old if change == "archive" else side
+                    other = target.with_suffix(".replacement")
+                    other.write_bytes(b"new")
+                    other.replace(target)
+        return state
+
+    monkeypatch.setattr(ops_check, "_backup_identity", replace_after_scan)
+    with pytest.raises(ValueError, match="BACKUP_CHANGED"):
+        prune_backups(old.parent, min_keep=1)
+    assert old.is_file() and side.is_file()
+
+
+def test_prune_rejects_parallel_maintenance(retention_pair):
+    from neurostudio.backup import backup_lock
+    from neurostudio.workspace_lock import WorkspaceBusy
+
+    latest, old, side = retention_pair
+    with backup_lock(old.parent), pytest.raises(WorkspaceBusy):
+        prune_backups(old.parent, min_keep=1)
+    assert all(p.exists() for p in (latest, old, side))
