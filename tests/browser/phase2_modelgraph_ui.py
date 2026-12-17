@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
@@ -20,12 +21,16 @@ def run_phase2_modelgraph_ui(page, url: str, tmp: Path) -> None:
     page.goto(url)
     expect(page.get_by_role("heading", name="Dự án học máy của bạn")).to_be_visible(timeout=30000)
 
-    # Expand demo gallery to verify all 9 templates (including iris_mlp and iris_seq)
-    page.get_by_role("button", name="Xem cả 9 mẫu").click()
+    # Expand demo gallery to verify PyTorch tabular/sequence/regression/skip templates
+    page.get_by_role("button", name=re.compile(r"Xem cả \d+ mẫu")).click()
     mlp_card = page.locator(".demo-card").filter(has_text="Iris · PyTorch MLP")
     seq_card = page.locator(".demo-card").filter(has_text="Iris · Conv1D + GRU")
+    reg_card = page.locator(".demo-card").filter(has_text="Diabetes · PyTorch Hồi quy")
+    res_card = page.locator(".demo-card").filter(has_text="Iris · Residual Skip (Add)")
     expect(mlp_card).to_be_visible()
     expect(seq_card).to_be_visible()
+    expect(reg_card).to_be_visible()
+    expect(res_card).to_be_visible()
 
     # 1. Create Iris · PyTorch MLP
     mlp_card.click()
@@ -79,7 +84,7 @@ def run_phase2_modelgraph_ui(page, url: str, tmp: Path) -> None:
 
     # 6. Create Iris · Conv1D + GRU and train end-to-end
     nav(page, "Dự án của tôi")
-    page.get_by_role("button", name="Xem cả 9 mẫu").click()
+    page.get_by_role("button", name=re.compile(r"Xem cả \d+ mẫu")).click()
     page.locator(".demo-card").filter(has_text="Iris · Conv1D + GRU").click()
     expect(page.locator(".project-bar")).to_be_visible(timeout=20000)
     nav(page, "Mô hình")
@@ -90,6 +95,30 @@ def run_phase2_modelgraph_ui(page, url: str, tmp: Path) -> None:
     expect(page.get_by_role("button", name="Bắt đầu huấn luyện")).to_be_enabled(timeout=15000)
     page.get_by_role("button", name="Bắt đầu huấn luyện").click()
     expect(page.locator(".run-status .pill")).to_have_text("Hoàn tất", timeout=120000)
+
+    # 7. Create Diabetes · PyTorch Hồi quy, break & one-click auto-fix shape, and train (#112)
+    nav(page, "Dự án của tôi")
+    page.get_by_role("button", name=re.compile(r"Xem cả \d+ mẫu")).click()
+    page.locator(".demo-card").filter(has_text="Diabetes · PyTorch Hồi quy").click()
+    expect(page.locator(".project-bar")).to_be_visible(timeout=20000)
+    nav(page, "Mô hình")
+    expect(page.locator(".model-summary")).to_contain_text("Graph hợp lệ", timeout=15000)
+    expect(page.locator(".content.studio")).to_contain_text('["B",10]')
+    expect(page.locator(".content.studio")).to_contain_text('["B",1]')
+    # Select first Linear layer, intentionally corrupt in_features, and repair via Auto-fix shapes.
+    page.locator(".react-flow__node").filter(has_text="Linear").first.click()
+    in_feat = page.locator(".inspector").get_by_label("in_features")
+    in_feat.fill("99")
+    autofix_btn = page.get_by_role("button", name=re.compile(r"Tự động khớp shape"))
+    expect(autofix_btn).to_be_visible(timeout=15000)
+    autofix_btn.click()
+    expect(page.locator(".model-summary")).to_contain_text("Graph hợp lệ", timeout=15000)
+    nav(page, "Huấn luyện")
+    expect(page.get_by_role("button", name="Bắt đầu huấn luyện")).to_be_enabled(timeout=15000)
+    page.get_by_role("button", name="Bắt đầu huấn luyện").click()
+    expect(page.locator(".run-status .pill")).to_have_text("Hoàn tất", timeout=120000)
+    nav(page, "Đánh giá")
+    expect(page.locator(".content.studio")).to_contain_text("RMSE", timeout=15000)
 
     assert not errors, f"Uncaught page errors: {errors}"
 

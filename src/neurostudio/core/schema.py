@@ -98,7 +98,22 @@ class Training(MetricSettings):
     cpu_threads: int = Field(default=2, ge=1, le=64)
     timeout_seconds: int = Field(default=3600, ge=10, le=604800)
     grad_clip: float = Field(default=1, gt=0, le=100)
-    loss: Literal['CrossEntropyLoss','auto','cross_entropy','nll','focal','bce_logits','multi_margin','kl_div','custom']='CrossEntropyLoss'
+    loss: Literal[
+        'CrossEntropyLoss',
+        'auto',
+        'cross_entropy',
+        'nll',
+        'focal',
+        'bce_logits',
+        'multi_margin',
+        'kl_div',
+        'mse',
+        'mae',
+        'l1',
+        'huber',
+        'smooth_l1',
+        'custom',
+    ] = 'auto'
 
     @model_validator(mode="after")
     def optimizer_options(self):

@@ -4,7 +4,17 @@ from functools import lru_cache
 CLASSIFICATION=['accuracy','macro_f1','weighted_f1','micro_f1','macro_precision','macro_recall','balanced_accuracy','mcc','cohen_kappa','log_loss','roc_auc']
 METRICS={'classification':CLASSIFICATION,'image_classification':CLASSIFICATION,'text_classification':CLASSIFICATION,'audio_classification':CLASSIFICATION,'regression':['rmse','mae','r2','mse','mape'],'image_reconstruction':['mse','mae','psnr'],'segmentation':['dice','iou','loss'],'detection':['ap50','recall50'],'text_generation':['perplexity','token_accuracy','loss','bleu','rouge_l'],'time_series':['rmse','mae','mse','r2']}
 DEFAULTS={'classification':'accuracy','image_classification':'accuracy','text_classification':'accuracy','audio_classification':'accuracy','regression':'rmse','image_reconstruction':'mse','segmentation':'dice','detection':'ap50','text_generation':'perplexity','time_series':'rmse'}
-LOSSES={'classification':['auto','cross_entropy','nll','focal','bce_logits','multi_margin','kl_div','custom'],'image_classification':['auto','cross_entropy','nll','focal','bce_logits','multi_margin','kl_div','custom'],'text_classification':['auto','cross_entropy','nll','focal','bce_logits','multi_margin','kl_div','custom'],'audio_classification':['auto','cross_entropy','nll','focal','bce_logits','multi_margin','kl_div','custom'],'text_generation':['auto','cross_entropy','nll','focal','custom'],'segmentation':['auto','bce','dice','bce_dice','jaccard','cross_entropy','focal','custom'],'image_reconstruction':['auto','mse','mae','huber','smooth_l1','custom'],'time_series':['auto','mse','mae','huber','smooth_l1','custom']}
+LOSSES={
+    'classification':['auto','cross_entropy','nll','focal','bce_logits','multi_margin','kl_div','custom'],
+    'regression':['auto','mse','mae','l1','huber','smooth_l1','custom'],
+    'image_classification':['auto','cross_entropy','nll','focal','bce_logits','multi_margin','kl_div','custom'],
+    'text_classification':['auto','cross_entropy','nll','focal','bce_logits','multi_margin','kl_div','custom'],
+    'audio_classification':['auto','cross_entropy','nll','focal','bce_logits','multi_margin','kl_div','custom'],
+    'text_generation':['auto','cross_entropy','nll','focal','custom'],
+    'segmentation':['auto','bce','dice','bce_dice','jaccard','cross_entropy','focal','custom'],
+    'image_reconstruction':['auto','mse','mae','huber','smooth_l1','custom'],
+    'time_series':['auto','mse','mae','l1','huber','smooth_l1','custom'],
+}
 MINIMIZE={'loss','mse','mae','rmse','mape','log_loss','perplexity'}
 
 
@@ -79,9 +89,16 @@ def loss_value(prediction,target,config,task):
     if name=='CrossEntropyLoss':name='cross_entropy'
     if name=='custom':
         loss=custom_function(config.get('loss_code',''),'custom_loss')(prediction,target)
-    elif task in ['image_reconstruction','time_series']:
+    elif task in ['regression','image_reconstruction','time_series']:
         name='mse' if name=='auto' else name
-        fn={'mse':f.mse_loss,'mae':f.l1_loss,'huber':f.huber_loss,'smooth_l1':f.smooth_l1_loss}[name];loss=fn(prediction,target)
+        fn={'mse':f.mse_loss,'mae':f.l1_loss,'l1':f.l1_loss,'huber':f.huber_loss,'smooth_l1':f.smooth_l1_loss}.get(name)
+        if fn is None:
+            raise ValueError('LOSS_UNSUPPORTED: Choose a loss supported by this task.')
+        if task=='regression':
+            if prediction.ndim!=2 or prediction.shape[1]!=1 or target.ndim!=1 or prediction.shape[0]!=target.shape[0]:
+                raise ValueError(f'REGRESSION_SHAPE: Expected prediction [B, 1] and target [B], got {list(prediction.shape)} and {list(target.shape)}.')
+            target=target.to(dtype=prediction.dtype).unsqueeze(1)
+        loss=fn(prediction,target)
     else:
         if task=='text_generation':
             prediction=prediction.flatten(0,1);target=target.flatten();mask=target.ne(-100) if config.get('model') in ['gpt2','distilgpt2','hf_causal'] else target.ne(0);prediction=prediction[mask];target=target[mask]

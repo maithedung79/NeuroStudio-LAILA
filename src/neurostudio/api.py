@@ -375,7 +375,7 @@ def create_app(
     @maintenance.post('/api/v1/system/doctor')
     def doctor(store: CurrentWorkspace):return enqueue(store, 'doctor',{})
     @workspace.get('/api/v1/templates')
-    def templates():return {name:template(name).model_dump() for name in ['iris','iris_rf','iris_svm','iris_pca','regression','diabetes_forest','cifar10','iris_mlp','iris_seq']}
+    def templates():return {name:template(name).model_dump() for name in ['iris','iris_rf','iris_svm','iris_pca','regression','diabetes_forest','cifar10','iris_mlp','iris_seq','iris_res_mlp','iris_concat_mlp','diabetes_mlp','diabetes_seq_reg']}
     @workspace.get('/api/v1/catalog/blocks')
     def blocks():return list(REGISTRY.values())
     @workspace.post('/api/v1/graphs/validate')

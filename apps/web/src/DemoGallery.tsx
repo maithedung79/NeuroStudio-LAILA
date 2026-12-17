@@ -12,15 +12,25 @@ const demos = [
   ['diabetes_forest', 'Diabetes · Random forest', 'So sánh mô hình hồi quy', 'teal'],
   ['iris_mlp', 'Iris · PyTorch MLP', 'Mạng nơ-ron đa tầng cho dữ liệu bảng · cần PyTorch', 'violet'],
   ['iris_seq', 'Iris · Conv1D + GRU', 'Mạng 1D cho chuỗi đặc trưng · cần PyTorch', 'teal'],
+  ['iris_res_mlp', 'Iris · Residual Skip (Add)', 'Nhánh nối tắt Add giúp giữ luồng gradient · cần PyTorch', 'violet'],
+  ['iris_concat_mlp', 'Iris · Dual Branch Concat', 'Hai nhánh song song ghép qua Concatenate · cần PyTorch', 'blue'],
+  ['diabetes_mlp', 'Diabetes · PyTorch Hồi quy', 'Dự đoán giá trị liên tục bằng ModelGraph PyTorch · cần PyTorch', 'teal'],
+  ['diabetes_seq_reg', 'Diabetes · Conv1D Hồi quy', 'Mạng Conv1D hồi quy chuỗi đặc trưng · cần PyTorch', 'teal'],
 ];
-const TORCH_TEMPLATES = new Set(['cifar10', 'iris_mlp', 'iris_seq']);
+const TORCH_TEMPLATES = new Set(['cifar10', 'iris_mlp', 'iris_seq', 'iris_res_mlp', 'iris_concat_mlp', 'diabetes_mlp', 'diabetes_seq_reg']);
 
 function TemplateArt({ model }: { model: string }) {
   const tree = model.endsWith('_rf') || model.endsWith('forest');
   const regression = model === 'regression';
   const pca = model === 'iris_pca';
   const svm = model === 'iris_svm';
-  const neural = model === 'iris_mlp' || model === 'iris_seq';
+  const neural =
+    model === 'iris_mlp' ||
+    model === 'iris_seq' ||
+    model === 'iris_res_mlp' ||
+    model === 'iris_concat_mlp' ||
+    model === 'diabetes_mlp' ||
+    model === 'diabetes_seq_reg';
   const indexes = Array.from({ length: 32 }, (_, i) => i);
   return (
     <svg viewBox="0 0 240 84" className="template-sketch" aria-hidden="true">

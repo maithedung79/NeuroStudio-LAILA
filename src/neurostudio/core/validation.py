@@ -13,7 +13,37 @@ def validate(project: Project):
     errors, warnings, inferred, counts, orders = [], [], {}, {}, {}
     def err(code, message, node=None, kind=None):
         errors.append(dict(code=code, message=message, node_id=node, graph=kind))
-    if project.task=='regression' and project.backend!='sklearn':err('TASK_BACKEND','Hồi quy hiện dùng scikit-learn; chọn project dữ liệu bảng.')
+    if project.task == "regression" and project.backend != "sklearn":
+        mode = effective_input_mode(project)
+        if mode == "image":
+            err(
+                "TASK_BACKEND",
+                "Hồi quy PyTorch hiện hỗ trợ dữ liệu bảng và chuỗi 1D; chọn dự án ảnh cho phân loại.",
+            )
+    if project.backend == "torch":
+        loss_name = project.training.loss
+        reg_losses = {"auto", "mse", "mae", "l1", "huber", "smooth_l1", "custom"}
+        cls_losses = {
+            "CrossEntropyLoss",
+            "auto",
+            "cross_entropy",
+            "nll",
+            "focal",
+            "bce_logits",
+            "multi_margin",
+            "kl_div",
+            "custom",
+        }
+        if project.task == "regression" and loss_name not in reg_losses:
+            err(
+                "LOSS_TASK_MISMATCH",
+                "Hồi quy PyTorch cần loss auto, mse, l1/mae, huber, smooth_l1 hoặc custom.",
+            )
+        elif project.task == "classification" and loss_name not in cls_losses:
+            err(
+                "LOSS_TASK_MISMATCH",
+                "Phân loại PyTorch cần loss cross_entropy, focal, nll, bce_logits, multi_margin, kl_div hoặc custom.",
+            )
     kinds = [g.kind for g in project.graphs]
     if sorted(kinds) != ["data", "experiment", "model"]:
         err("GRAPH_KINDS", "Cần đúng một DataGraph, ModelGraph và ExperimentGraph.")
@@ -177,7 +207,10 @@ def validate(project: Project):
                     if t in ['Softmax','LogSoftmax','Softmin'] and any(nodes[child].type=='Output' for child in outgoing[key]):
                         err('LOSS_HEAD','Use logits at Output; remove probability/log-probability normalization before the classification loss.',key,'model')
                 elif t == "Output":
-                    if s != ["B", project.classes]: raise GraphError(f"Classification cần [B,{project.classes}], nhận {s}.")
+                    expected = ["B", 1] if project.task == "regression" else ["B", project.classes]
+                    label = "Hồi quy PyTorch" if project.task == "regression" else "Classification"
+                    if s != expected:
+                        raise GraphError(f"{label} cần {expected}, nhận {s}.")
                 if any(isinstance(x,int) and x < 1 for x in s): raise GraphError("Layer tạo kích thước tensor không dương.")
                 shapes[key] = s; inferred[key] = dict(shape=s, dtype="float32"); counts[key] = params
             except (KeyError, IndexError, TypeError, ValueError, ZeroDivisionError) as e:
