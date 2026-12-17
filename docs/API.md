@@ -352,3 +352,11 @@ Hai probe nằm **ngoài** tiền tố `/api/v1`, dùng Host đã cấu hình, k
 `POST /api/v1/system/restore-file` trả thêm `operation_id` ngẫu nhiên, tách khỏi token tải tệp. Client lưu mã và hạn dùng theo kho trước khi xác nhận. Gửi `POST /api/v1/system/restore-file/{token}/confirm?operation_id=...` dùng cùng mã để nhận cùng tác vụ khi gửi lặp. Mã khác token hoặc kho bị từ chối.
 
 `GET /api/v1/system/restore-file/operations/{operation_id}` chỉ đọc, trả `id`, `state`, tên thư mục `folder` và cờ `restored`. Liên kết nằm trong giao dịch tạo job, tồn tại qua khởi động lại. Mã tra cứu không cho phép xác nhận hay hủy. Khi không đọc được trạng thái, trình duyệt giữ mã và cho thử tra cứu lại. Không tải lại ZIP hoặc tự xác nhận. Giao diện cũ vẫn có thể gửi confirm không có query và đọc lịch sử tác vụ.
+
+### Kế hoạch AutoML local
+
+`POST /api/v1/local/automl/plan` nhận `source_run`, `families`, `metric`, `folds`, `candidates` và `budget_seconds`. Nguồn phải là lượt train scikit-learn hoàn tất, có manifest và hash dữ liệu cùng hash split. Chỉ hỗ trợ CSV, Iris và Diabetes. Xem trước không tạo job.
+
+Phân loại hỗ trợ LogisticRegression, DecisionTree, RandomForest và metric accuracy_mean hoặc macro_f1_mean. Hồi quy hỗ trợ Ridge, DecisionTreeRegressor, RandomForestRegressor và metric r2_mean hoặc neg_rmse_mean. Cả bốn chọn giá trị lớn hơn. Số fold từ 2–5, ngân sách 10–600 giây, 2–12 ứng viên với ít nhất một ứng viên mỗi họ.
+
+Kết quả schema 1 chứa danh sách ứng viên qua registry, thứ tự cố định theo seed, số lần fit tối đa và plan_hash. Thay ngân sách, cấu hình nguồn hoặc bản dựng làm mất hiệu lực hash. Worker sẽ kiểm tra nội dung CSV, split đã lưu và các nhóm trùng trước khi fit. Các mã từ chối gồm AUTOML_SOURCE, AUTOML_MANIFEST, AUTOML_TASK, AUTOML_FAMILIES và lỗi schema đầu vào.
