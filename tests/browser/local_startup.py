@@ -18,7 +18,15 @@ def startup_checks(browser, python, folder):
         api = LocalApi(page, url)
         template = api.get("templates").json()["iris"]
         api.write("projects", data={**template, "name": "First"})
-        api.write("projects", data={**template, "name": "Second"})
+        second = api.write("projects", data={**template, "name": "Second"})
+        api.write("local/state", method="PUT", data={"last_project_id": second["id"]})
+        # Hold the initial fallback while the user explicitly opens First.
+        history = []
+        old_run = "a" * 32
+        path = (
+            "**/api/v1/runs/history?kind=train&project_id=" + second["id"] + "&limit=1"
+        )
+        page.route(path, lambda r: history.append(r))
         held = []
         requests = Counter()
         page.on(
@@ -30,15 +38,26 @@ def startup_checks(browser, python, folder):
         )
         page.goto(url, wait_until="domcontentloaded")
         route = intercepted(page, held)
+        old_history = intercepted(page, history)
         target = page.locator(".open-project").filter(has_text="First")
         expect(target).to_be_enabled(timeout=8000)
         target.click()
         expect(page.locator(".project-trigger")).to_contain_text("First")
+        old_history.fulfill(
+            json={
+                "items": [{"id": old_run}],
+                "total": 1,
+                "has_more": False,
+                "next_cursor": None,
+            }
+        )
+        page.unroute(path)
         route.continue_()
         page.unroute("**/api/v1/curriculum")
         nav(page, "Học cùng LAILA")
         page.get_by_role("button", name="Thử lại tiến độ học").click()
         expect(page.locator(".lesson-card").first).to_be_visible()
+        assert requests["GET", "/api/v1/runs/" + old_run] == 0
         assert requests["GET", "/api/v1/learning"] == 2
         assert requests["GET", "/api/v1/curriculum"] == 1
         assert requests["GET", "/api/v1/projects"] == 1
