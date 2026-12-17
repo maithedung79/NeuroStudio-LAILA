@@ -262,6 +262,9 @@ function BoundWorkspace({
     return async <T = unknown>(path: string, body?: unknown, method?: string, signal?: AbortSignal): Promise<T> => {
       try {
         const data = await request<T>(path, body, method, signal);
+        if (data && typeof data === 'object' && 'id' in data && 'kind' in data && 'state' in data && (method || (body === undefined ? 'GET' : 'POST')) !== 'GET') {
+          window.dispatchEvent(new Event('neurostudio-job-submitted'));
+        }
         return (data instanceof Blob ? data : localizePayload(data)) as T;
       } catch (error) {
         if (error instanceof WorkspaceError) error.message = t(error.message);

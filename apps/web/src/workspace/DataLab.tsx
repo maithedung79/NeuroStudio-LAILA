@@ -247,7 +247,7 @@ export function DataLab({
           )}
           <p className="fine">{t('CSV tối đa 100 MB. ZIP ảnh: mỗi lớp là một thư mục. Dữ liệu nhập được sao chép vào workspace.')}</p>
         </section>
-        <section className="card split-card">
+        <section id="csv-split" tabIndex={-1} className="card split-card">
           <div className="section-head">
             <h3>{t('Chia tập dữ liệu')}</h3>
             <span className="pill mint">
@@ -415,13 +415,13 @@ export function DataLab({
           {profile.kind === 'tabular' && (
             <section className="card">
               <div className="section-head">
-                <h3>{t('Chọn nhãn và đặc trưng')}</h3>
+                <h3 id="csv-features" tabIndex={-1}>{t('Chọn nhãn và đặc trưng')}</h3>
                 <span className="fine">Task: {draft.task}</span>
               </div>
               <label>
                 {t('Cột nhãn (target)')}
                 <select
-                  aria-label={t('Cột nhãn (target)')}
+                  id="csv-target" aria-label={t('Cột nhãn (target)')}
                   value={draft.data.target}
                   onChange={(e) => {
                     const nextTarget = e.target.value;

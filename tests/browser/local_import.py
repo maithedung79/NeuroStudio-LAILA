@@ -124,6 +124,11 @@ def test_empty_and_broken_csv_leave_no_iris_project(page, python: str, work: Pat
             lambda r: r.url.endswith("/api/v1/runs") and r.request.method == "POST"
         ) as run_res:
             start_btn.click()
+            dialog = page.get_by_role("dialog", name="Kiểm tra CSV trước khi huấn luyện")
+            expect(dialog).to_be_visible()
+            confirm = dialog.get_by_role("button", name="Xác nhận và huấn luyện")
+            expect(confirm).to_be_enabled(timeout=30000)
+            confirm.click()
         run_id = run_res.value.json()["id"]
         finished = _wait_job_terminal(page, run_id, timeout=60)
         assert finished["state"] == "COMPLETED", finished

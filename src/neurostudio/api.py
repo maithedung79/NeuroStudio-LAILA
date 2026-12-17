@@ -668,6 +668,14 @@ def create_app(
         path=safe_child(desc['path'],name)
         if not path.is_file():raise HTTPException(404)
         return FileResponse(path)
+    @maintenance.post('/api/v1/local/csv-preflight')
+    def csv_preflight(store: CurrentWorkspace, project: Project):
+        desc = project_dataset(store, project)
+        if desc['kind'] != 'csv':
+            raise ValueError('PREFLIGHT_CSV_REQUIRED')
+        return enqueue(store, 'profile', dict(dataset=desc, target=project.data.target,
+                       project=resolve(project), library=True, preflight=True))
+
     @workspace.post('/api/v1/runs')
     def submit_run(store: CurrentWorkspace, submission: RunInput):
         body=submission.model_dump()
