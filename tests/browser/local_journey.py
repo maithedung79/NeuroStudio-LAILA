@@ -116,6 +116,7 @@ def switch_with_draft(page, url):
     expect(peer.locator(".training-main details pre").first).to_contain_text(
         '"state":"COMPLETED"', timeout=15000
     )
+    trained_run = peer.locator(".run-status h2").inner_text()
     nav(peer, "Dự án của tôi")
     peer.locator(".open-project").filter(has_text=original["project"]["name"]).click()
     rename(peer, "Phiên bản tab hai")
@@ -186,6 +187,12 @@ def switch_with_draft(page, url):
     saved = repaired
     switch()
     expect(trigger).to_have_text(other["project"]["name"])
+    # The project name changes before the remembered Training lab restores
+    # the peer's run. Verify its history before reloading the document.
+    expect(page.locator(".run-status h2")).to_have_text(trained_run, timeout=15000)
+    expect(page.locator(".training-main details pre").first).to_contain_text(
+        '"state":"COMPLETED"', timeout=15000
+    )
     page.reload()
     expect(page.locator(".open-project")).to_have_count(len(saved))
     assert {p["id"]: p for p in projects(page)} == saved
