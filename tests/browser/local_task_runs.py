@@ -1,4 +1,4 @@
-"""Check Task Studio against two real CPU forecasts. Requires the PyTorch engine."""
+"""Check Task Studio against CSV and bundled CPU forecasts. Requires the PyTorch engine."""
 
 import argparse
 from io import BytesIO
@@ -63,6 +63,11 @@ def bundled_series(page, python, root):
         results.locator(".task-run").filter(has_text="ZIP forecast").click()
         input_box = results.locator("textarea")
         expect(input_box).to_have_accessible_name("Cửa sổ đầu vào (mảng JSON gồm 4 số)")
+        expect(results.get_by_role("button", name="Dự báo giá trị sau 3 bước")).to_be_visible()
+        page.locator("button.language-toggle").click()
+        expect(input_box).to_have_accessible_name("Input window (JSON array of 4 numbers)")
+        expect(results.get_by_role("button", name="Forecast value 3 steps ahead")).to_be_visible()
+        page.locator("button.language-toggle").click()
         input_box.fill("[1,2,3,4]")
         with page.expect_response("**/tasks/" + trained["id"] + "/predict") as sent:
             results.get_by_role("button", name="Dự báo giá trị sau 3 bước").click()

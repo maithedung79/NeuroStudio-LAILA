@@ -42,6 +42,7 @@ class Supervisor:
         self.image = docker_worker.worker_image(worker_image) if worker_image is not None else None
         self.store=store;self.root=store.root;self.engine_python=engine_python or os.environ.get('NEUROSTUDIO_ENGINE_PYTHON',sys.executable)
         self.operation_lock=threading.RLock()
+        self._turn_lock = threading.Lock()
         self._turns = {}
         self._last_owner = object()
         self.halt=threading.Event();self.process=None;self.active=None;self.thread=None
@@ -62,7 +63,7 @@ class Supervisor:
         for job in self.store.pending_jobs():
             workspace=self.store.for_owner(job['owner_id'])
             if job['state']=='QUEUED' and not (self.directory(job['id'])/'ready').exists():
-                workspace.state(job['id'],'FAILED','Job staging bị gián đoạn. Hãy tạo lần chạy mới.');continue
+                workspace.state(job['id'],'FAILED','Job staging bị gián đoạn. Hãy tạo lần chạy mới.',compute_seconds=0.0);continue
             if job['state'] not in TERMINAL|{'QUEUED'}:
                 if self.worker_socket or job['id'] in recovered:
                     workspace.state(job['id'], 'INTERRUPTED', 'Docker worker bị gián đoạn.')
@@ -123,22 +124,37 @@ class Supervisor:
         flag='stop' if stop else 'cancel';(self.directory(id)/flag).touch()
         workspace.worker_progress(id,'STOP_REQUESTED' if stop else 'CANCEL_REQUESTED')
         return workspace.job(id)
-    def claim_next(self):
+    def _turn_order(self, heads):
         # Retain waiting owners' order. New arrivals join before the previous
         # winner, so a burst from one account never monopolizes the worker.
-        heads = self.store.queue_heads()
-        if heads and self.require_service and not self.worker_available():
-            return None
-        self._turns = dict.fromkeys(owner for owner in self._turns if owner in heads)
-        self._turns.update(dict.fromkeys(heads))
+        turns = dict.fromkeys(owner for owner in self._turns if owner in heads)
+        turns.update(dict.fromkeys(heads))
         if self._last_owner in heads:
-            del self._turns[self._last_owner]
-            self._turns[self._last_owner] = None
-        for owner in self._turns:
-            identifier = heads[owner]
-            if (self.directory(identifier)/'ready').exists() and self.store.claim(identifier):
-                self._last_owner = owner
-                return self.store.for_owner(owner).job(identifier)
+            del turns[self._last_owner]
+            turns[self._last_owner] = None
+        return turns
+
+    def queue_position(self, owner_id: str | None) -> int | None:
+        if owner_id is None:
+            return None
+        heads = self.store.queue_heads()
+        if owner_id not in heads:
+            return None
+        with self._turn_lock:
+            order = list(self._turn_order(heads))
+        return order.index(owner_id) + 1 if owner_id in order else None
+
+    def claim_next(self):
+        heads = self.store.queue_heads()
+        if not heads or (self.require_service and not self.worker_available()):
+            return None
+        with self._turn_lock:
+            self._turns = self._turn_order(heads)
+            for owner in self._turns:
+                identifier = heads[owner]
+                if (self.directory(identifier)/'ready').exists() and self.store.claim(identifier):
+                    self._last_owner = owner
+                    return self.store.for_owner(owner).job(identifier)
         return None
 
     def loop(self):
@@ -157,8 +173,10 @@ class Supervisor:
             for key in ['OMP_NUM_THREADS','MKL_NUM_THREADS','OPENBLAS_NUM_THREADS']:env[key]='2'
             env['PYTHONUNBUFFERED']='1';env['CUBLAS_WORKSPACE_CONFIG']=':4096:8'
             marker = self.root / ('docker-' + job['id'])
+            exec_began = time.monotonic()
             try:
                 self.check_export_space(job['kind'], job['parent_id'])
+                exec_began = time.monotonic()
                 if self.worker_socket:
                     try:
                         state, message = broker_client.execute(self.worker_socket, workspace, job, self.halt)
@@ -176,7 +194,7 @@ class Supervisor:
                     if state == "COMPLETED" and job["kind"] == "evaluate":
                         self.record_test(job)
                     atomic_json(out / 'status.json', {'state': state, 'message': message})
-                    workspace.state(job['id'], state, message)
+                    workspace.state(job['id'], state, message, compute_seconds=max(0.0, time.monotonic() - exec_began))
                     continue
                 if read_json(out/'task.json', {}).get('broker_required'):
                     raise ValueError('Tác vụ cần dịch vụ CPU. Sử dụng --worker-socket.')
@@ -192,12 +210,17 @@ class Supervisor:
                     import psutil
                     if not self.image:
                         atomic_json(out/'process.json',dict(pid=self.process.pid,created=psutil.Process(self.process.pid).create_time()))
-                    cancel_started=None;began=time.monotonic()
+                    cancel_started=None;began=time.monotonic();last_beat=began
                     timeout=job['spec'].get('timeout_seconds',job['spec'].get('project',{}).get('training',{}).get('timeout_seconds',3600))
                     while self.process.poll() is None:
                         state=read_json(out/'status.json',{}).get('state','PREPARING')
                         current=workspace.job(job['id'])['state']
-                        if current not in {'CANCEL_REQUESTED','STOP_REQUESTED'} and state not in TERMINAL:workspace.worker_progress(job['id'],state)
+                        if current not in {'CANCEL_REQUESTED','STOP_REQUESTED'} and state not in TERMINAL:
+                            workspace.worker_progress(job['id'],state)
+                            last_beat=time.monotonic()
+                        elif time.monotonic()-last_beat>=1.0:
+                            workspace.heartbeat(job['id'])
+                            last_beat=time.monotonic()
                         if self.halt.is_set() or (out/'cancel').exists() or time.monotonic()-began>timeout:
                             if cancel_started is None:cancel_started=time.monotonic()
                             if time.monotonic()-cancel_started>3:kill_tree(self.process);break
@@ -209,7 +232,7 @@ class Supervisor:
                     task=read_json(out/'task.json',{})
                     if retry and job['kind']=='train' and status.get('state')=='PREPARING' and not task.get('force_cpu_reason') and not (out/'cancel').exists() and not self.halt.is_set():
                         task['force_cpu_reason']=retry['reason'];atomic_json(out/'task.json',task)
-                        workspace.state(job['id'],'QUEUED');continue
+                        workspace.state(job['id'],'QUEUED',compute_seconds=max(0.0,time.monotonic()-exec_began));continue
                     state=status.get('state','FAILED');message=status.get('message')
                     if (out/'cancel').exists():state='CANCELLED'
                     elif self.halt.is_set():state='INTERRUPTED'
@@ -230,13 +253,13 @@ class Supervisor:
                         manifest=read_json(out/'manifest.json')
                         if manifest:
                             manifest.update(completed=False,terminal_state=state);atomic_json(out/'manifest.json',manifest)
-                    workspace.state(job['id'],state,message)
+                    workspace.state(job['id'],state,message,compute_seconds=max(0.0,time.monotonic()-exec_began))
                 if self.image:
                     marker.unlink(missing_ok=True)
             except quota.StorageFull as error:
                 if self.image:
                     marker.unlink(missing_ok=True)
-                quota.discard_unpublished(workspace, job, error)
+                quota.discard_unpublished(workspace, job, error, compute_seconds=max(0.0, time.monotonic() - exec_began))
             except Exception as e:
                 if self.image and marker.exists():
                     try:
@@ -245,7 +268,7 @@ class Supervisor:
                     except (OSError, subprocess.SubprocessError):
                         # Keep the durable marker for launch-time recovery.
                         self.halt.set()
-                workspace.state(job['id'],'FAILED',str(e))
+                workspace.state(job['id'],'FAILED',str(e),compute_seconds=max(0.0,time.monotonic()-exec_began))
             finally:
                 discard_upload(workspace.root,job)
                 self.process=None;self.active=None

@@ -4,9 +4,11 @@ import argparse
 import json
 from pathlib import Path
 import sqlite3
+import sys
 from zipfile import BadZipFile
 
 from .backup import backup_workspace, restore_workspace
+from .ops_check import OpsThresholds, inspect_workspace
 from .workspace_lock import WorkspaceBusy, workspace_lock
 
 
@@ -25,6 +27,27 @@ def snapshot(root: Path, output: Path):
         raise WorkspaceBusy(
             "WORKSPACE_BUSY: Kho dữ liệu đang được mở bởi một phiên LAILA khác. Dừng launcher trước khi sao lưu."
         ) from exc
+
+
+def _run_check(args):
+    thresholds = OpsThresholds.from_env(
+        window_hours=args.window_hours,
+        max_queue_depth=args.max_queue_depth,
+        max_wait_p95_seconds=args.max_wait_p95_seconds,
+        max_failure_rate=args.max_failure_rate,
+        min_failure_samples=args.min_failure_samples,
+        max_pending_removals=args.max_pending_removals,
+        min_free_mib=args.min_free_mib,
+        min_free_inodes_percent=args.min_free_inodes_percent,
+        max_backup_age_hours=args.max_backup_age_hours,
+        max_backup_clock_skew_seconds=args.max_backup_clock_skew_seconds,
+    )
+    return inspect_workspace(
+        args.data_dir,
+        backup_dir=args.backup_dir,
+        worker_socket=args.worker_socket,
+        thresholds=thresholds,
+    )
 
 
 def main():
@@ -47,6 +70,24 @@ def main():
             args.archive, args.destination, args.sha256.lower()
         )
     )
+    check = commands.add_parser(
+        "check",
+        help="Read-only operational metrics, backup checksum/age and threshold check",
+    )
+    check.add_argument("--data-dir", type=Path, required=True)
+    check.add_argument("--backup-dir", type=Path)
+    check.add_argument("--worker-socket", type=Path)
+    check.add_argument("--window-hours", type=float)
+    check.add_argument("--max-queue-depth", type=int)
+    check.add_argument("--max-wait-p95-seconds", type=float)
+    check.add_argument("--max-failure-rate", type=float)
+    check.add_argument("--min-failure-samples", type=int)
+    check.add_argument("--max-pending-removals", type=int)
+    check.add_argument("--min-free-mib", type=float)
+    check.add_argument("--min-free-inodes-percent", type=float)
+    check.add_argument("--max-backup-age-hours", type=float)
+    check.add_argument("--max-backup-clock-skew-seconds", type=float)
+    check.set_defaults(operation=_run_check, is_check=True)
     args = parser.parse_args()
     try:
         result = args.operation(args)
@@ -63,6 +104,8 @@ def main():
     ) as error:
         parser.error(str(error))
     print(json.dumps(result, ensure_ascii=False))
+    if getattr(args, "is_check", False) and not result.get("ok", False):
+        sys.exit(2)
 
 
 if __name__ == "__main__":

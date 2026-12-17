@@ -9,7 +9,7 @@ from pathlib import Path
 import socket
 import tempfile
 import threading
-from zipfile import is_zipfile
+from zipfile import ZipFile, is_zipfile
 
 from . import docker_worker, quota, transport as wire
 from .util import atomic_json, canonical, file_hash, read_json
@@ -51,18 +51,31 @@ def prepare(workspace, job):
     root = workspace.root.resolve()
     if parent:
         source = workspace.job(parent)
-        if (
-            source["kind"] != "train"
-            or source["state"] != "COMPLETED"
-            or source["spec"]["project"]["backend"] != "sklearn"
-            or source["project_id"] != job["project_id"]
-        ):
+        if source["state"] != "COMPLETED" or source["project_id"] != job["project_id"]:
             raise ValueError("WORKER_PARENT")
         folder = docker_worker.child(root, "runs", parent)
-        if kind != "study":
+        if kind == "exploration_export":
+            if source["kind"] != "exploration":
+                raise ValueError("WORKER_PARENT")
             files.update(
-                {n: folder / n for n in wire.PARENT_FILES if (folder / n).is_file()}
+                {n: folder / n for n in wire.EXPLORATION_FILES if (folder / n).is_file()}
             )
+        else:
+            if (
+                source["kind"] != "train"
+                or source["spec"]["project"]["backend"] != "sklearn"
+            ):
+                raise ValueError("WORKER_PARENT")
+            if kind != "study":
+                files.update(
+                    {
+                        n: folder / n
+                        for n in (
+                            wire.TRAIN_FILES | {"study.json", "test-evaluation.json"}
+                        )
+                        if (folder / n).is_file()
+                    }
+                )
     data = task.get("dataset", {})
     split = task.get("split_import")
     if split:
@@ -97,7 +110,9 @@ def validate_result(workspace, job, stage, files):
             "sample.json",
             "evaluation.json",
         }
-    if kind == "export":
+    if kind == "exploration":
+        expected = {"config.json", "result.json", "pipeline.joblib", "clusters.csv"}
+    if kind in {"export", "exploration_export"}:
         expected.add("export.zip")
     if kind == "clean" or "split_import" in spec:
         expected.add("data.csv")
@@ -119,10 +134,59 @@ def validate_result(workspace, job, stage, files):
             or read_json(stage / "config.json") != spec["project"]
         ):
             raise ValueError("WORKER_MANIFEST")
+    elif kind == "exploration":
+        cfg = read_json(stage / "config.json")
+        if (
+            cfg != spec["config"]
+            or not isinstance(result, dict)
+            or result.get("method") != cfg.get("method")
+            or result.get("projection") != cfg.get("projection")
+            or not isinstance(result.get("points"), list)
+            or not isinstance(result.get("metrics"), dict)
+        ):
+            raise ValueError("WORKER_EXPLORATION_OUTPUT")
+        with (stage / "clusters.csv").open("r", encoding="utf-8") as csv_file:
+            header = csv_file.readline().strip()
+        if header != "x,y,cluster,row":
+            raise ValueError("WORKER_EXPLORATION_CSV")
+        if "dataset-source.json" in files:
+            src_desc = spec.get("dataset") or {}
+            safe_desc = {
+                k: src_desc[k]
+                for k in ("id", "kind", "name", "hash", "task")
+                if k in src_desc
+            }
+            atomic_json(stage / "dataset-source.json", safe_desc)
     elif kind == "export":
         archive = stage / "export.zip"
         if not is_zipfile(archive):
             raise ValueError("WORKER_ARCHIVE")
+        atomic_json(
+            stage / "result.json",
+            {
+                "bytes": archive.stat().st_size,
+                "url": f"/api/v1/runs/{job['parent_id']}/download",
+            },
+        )
+    elif kind == "exploration_export":
+        archive = stage / "export.zip"
+        if not is_zipfile(archive):
+            raise ValueError("WORKER_ARCHIVE")
+        with ZipFile(archive) as zf:
+            names = set(zf.namelist())
+            if any(
+                n.startswith("/") or "\\" in n or ".." in n.split("/") for n in names
+            ):
+                raise ValueError("WORKER_ARCHIVE")
+            required_export = {
+                "clusters.csv",
+                "result.json",
+                "pipeline.joblib",
+                "inference.py",
+                "manifest.json",
+            }
+            if not required_export <= names:
+                raise ValueError("WORKER_ARCHIVE")
         atomic_json(
             stage / "result.json",
             {
@@ -229,6 +293,7 @@ def execute(path, workspace, job, halt):
         cancelled = threading.Event()
 
         def watch():
+            last_beat = 0.0
             while not finished.wait(0.2):
                 if (
                     halt.is_set()
@@ -240,6 +305,13 @@ def execute(path, workspace, job, halt):
                     except OSError:
                         pass
                     return
+                last_beat += 0.2
+                if last_beat >= 1.0:
+                    last_beat = 0.0
+                    try:
+                        workspace.heartbeat(job["id"])
+                    except Exception:
+                        pass
 
         watcher = threading.Thread(target=watch, daemon=True)
         watcher.start()

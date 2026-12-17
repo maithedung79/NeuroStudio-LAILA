@@ -45,14 +45,25 @@ def execute(root: Path, reader, writer, kind: str, run_id: str):
             raise ValueError("PARENT_ID")
         previous = root / "runs" / parent
         previous.mkdir()
-        for name in files & wire.PARENT_FILES:
+        parent_files = (
+            wire.EXPLORATION_FILES
+            if kind == "exploration_export"
+            else wire.TRAIN_FILES | {"study.json", "test-evaluation.json"}
+        )
+        for name in files & parent_files:
             (inputs / name).replace(previous / name)
         task["run_directory"] = str(previous)
         if kind == "export":
             compile_tabular(
                 read_json(previous / "config.json"), previous / "compiled-project"
             )
-    elif kind in {"export", "inference", "evaluate", "study"}:
+    elif kind in {
+        "export",
+        "exploration_export",
+        "inference",
+        "evaluate",
+        "study",
+    }:
         raise ValueError("MISSING_PARENT")
     if kind == "train":
         compile_tabular(task["project"], out / "compiled-project")
@@ -70,6 +81,8 @@ def execute(root: Path, reader, writer, kind: str, run_id: str):
         task["dataset"]["path"] = str(inputs / "source.csv")
     if kind == "clean":
         task["output_dataset"]["path"] = str(out / "data.csv")
+    if kind in {"export", "exploration_export"}:
+        task["output_directory"] = str(out / "export")
     atomic_json(out / "task.json", task)
     worker(
         out,

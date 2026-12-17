@@ -926,6 +926,14 @@ def test_65_saved_forecast_exposes_only_input_dimensions(tmp_path: Path) -> None
     assert read_run_manifest(None, job, tmp_path) == {
         **manifest, "series_input": {"window": 4, "horizon": 3}
     }
+    assert read_run_manifest(None, {**job, "state": "RUNNING"}, tmp_path) == manifest
+    assert read_run_manifest(None, {**job, "kind": "task_predict"}, tmp_path) == manifest
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps({"series_scaler": {"window": 4}}), encoding="utf-8")
+    assert read_run_manifest(None, job, tmp_path)["series_input"] == {"window": 4, "horizon": 1}
+    for scaler in (None, [], {"window": True}, {"window": 4, "horizon": -1}, {"window": "4"}):
+        config_path.write_text(json.dumps({"series_scaler": scaler}), encoding="utf-8")
+        assert read_run_manifest(None, job, tmp_path) == manifest
     (tmp_path / "config.json").write_bytes(b"{")
     assert read_run_manifest(None, job, tmp_path) == manifest
 

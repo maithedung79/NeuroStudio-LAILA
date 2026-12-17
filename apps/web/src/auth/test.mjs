@@ -13,10 +13,17 @@ try {
   writeFileSync(join(output, 'package.json'), JSON.stringify({type: 'module'}));
   node('node_modules/typescript/bin/tsc',
     '--target', 'ES2022', '--module', 'NodeNext', '--moduleResolution', 'NodeNext',
+    '--rootDir', 'src',
     '--lib', 'ES2022,DOM', '--strict', '--skipLibCheck', '--outDir', output,
-    'src/auth/client/http.test.ts', 'src/auth/bootstrap/session.test.ts');
+    'src/auth/client/http.test.ts', 'src/auth/bootstrap/session.test.ts',
+    'src/projects/draftStorage.test.ts', 'src/tasks/validation.test.ts',
+    'src/batchChunks.test.ts');
   node('--experimental-strip-types', '--test', 'src/auth/ui/auth.test.mjs',
-    join(output, 'client/http.test.js'), join(output, 'bootstrap/session.test.js'));
+    join(output, 'auth/client/http.test.js'),
+    join(output, 'auth/bootstrap/session.test.js'),
+    join(output, 'projects/draftStorage.test.js'),
+    join(output, 'tasks/validation.test.js'),
+    join(output, 'batchChunks.test.js'));
 } finally {
   rmSync(output, {force: true, recursive: true});
 }

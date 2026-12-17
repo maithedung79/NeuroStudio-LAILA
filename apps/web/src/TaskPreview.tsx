@@ -1,5 +1,13 @@
-import { getLanguage, t } from './i18n';
 import React from 'react';
+import { getLanguage, t } from './i18n';
+import type {
+  ClassificationPreviewRow,
+  DetectionPreviewRow,
+  ImageReconstructionPreviewRow,
+  SegmentationPreviewRow,
+  TaskRunDetail,
+  TimeSeriesPreviewRow,
+} from './types';
 
 const MASK_COLORS = ['transparent', '#a78bfa', '#34d399', '#f59e0b', '#f472b6', '#60a5fa'];
 
@@ -31,14 +39,15 @@ function Mask({ values }: { values: number[][] }) {
   );
 }
 
-export function TaskPreview({ run }: { run: any }) {
+export function TaskPreview({ run }: { run: TaskRunDetail | null }) {
   const rows = run?.predictions || [];
   const task = run?.spec?.config?.task;
   const en = getLanguage() === 'en';
   const txt = (vi: string, english: string) => (en ? english : vi);
-  if (!rows.length) return null;
+  if (!run || !rows.length) return null;
 
   if (task === 'time_series') {
+    const seriesRows = rows as TimeSeriesPreviewRow[];
     return (
       <section className="card">
         <h2>{txt('Dự báo trên validation', 'Validation forecast')}</h2>
@@ -51,7 +60,7 @@ export function TaskPreview({ run }: { run: any }) {
               </tr>
             </thead>
             <tbody>
-              {rows.slice(0, 30).map((r: any, i: number) => (
+              {seriesRows.slice(0, 30).map((r, i) => (
                 <tr key={i}>
                   <td>{r.truth.toFixed(4)}</td>
                   <td>{r.predicted.toFixed(4)}</td>
@@ -65,6 +74,7 @@ export function TaskPreview({ run }: { run: any }) {
   }
 
   if (task === 'image_reconstruction') {
+    const reconstructionRows = rows as ImageReconstructionPreviewRow[];
     return (
       <section className="card">
         <h2>{t('Ảnh gốc và ảnh tái tạo')}</h2>
@@ -75,14 +85,17 @@ export function TaskPreview({ run }: { run: any }) {
           )}
         </p>
         <div className="task-preview-grid">
-          {rows.map((r: any, i: number) => (
+          {reconstructionRows.map((r, i) => (
             <div className="task-mask-pair" key={i}>
               <figure style={{ margin: 0 }}>
                 <img src={r.image} alt={`${txt('Ảnh gốc', 'Original')} ${i + 1}`} />
                 <figcaption className="fine">{txt('Ảnh gốc', 'Original')}</figcaption>
               </figure>
               <figure style={{ margin: 0 }}>
-                <img src={r.reconstruction} alt={`${txt('Ảnh tái tạo', 'Reconstruction')} ${i + 1}`} />
+                <img
+                  src={r.reconstruction}
+                  alt={`${txt('Ảnh tái tạo', 'Reconstruction')} ${i + 1}`}
+                />
                 <figcaption className="fine">{txt('Ảnh tái tạo', 'Reconstruction')}</figcaption>
               </figure>
             </div>
@@ -93,6 +106,7 @@ export function TaskPreview({ run }: { run: any }) {
   }
 
   if (task === 'segmentation') {
+    const segRows = rows as SegmentationPreviewRow[];
     const labels: string[] = run.manifest?.labels || [];
     const multiclass = run.spec?.config?.segmentation_mode === 'multiclass';
     return (
@@ -128,14 +142,11 @@ export function TaskPreview({ run }: { run: any }) {
           </div>
         )}
         <div className="task-preview-grid">
-          {rows.slice(0, 4).map((r: any, i: number) => (
+          {segRows.slice(0, 4).map((r, i) => (
             <div className="task-mask-pair" key={i}>
-              {[r.truth, r.mask].map((mask: any, k: number) => (
+              {[r.truth, r.mask].map((mask, k) => (
                 <div className="task-image-preview" key={k}>
-                  <img
-                    src={r.image}
-                    alt={k ? t('Mask dự đoán') : t('Mask nhãn thật')}
-                  />
+                  <img src={r.image} alt={k ? t('Mask dự đoán') : t('Mask nhãn thật')} />
                   <Mask values={mask} />
                 </div>
               ))}
@@ -147,6 +158,7 @@ export function TaskPreview({ run }: { run: any }) {
   }
 
   if (task === 'detection') {
+    const detRows = rows as DetectionPreviewRow[];
     const labels: string[] = run.manifest?.labels || [];
     const size = run.spec?.config?.image_size || 128;
     return (
@@ -156,11 +168,11 @@ export function TaskPreview({ run }: { run: any }) {
           {t('Xanh lá: nhãn thật. Tím: dự đoán confidence ≥ 0.5. Ảnh được resize theo cấu hình.')}
         </p>
         <div className="task-preview-grid">
-          {rows.slice(0, 4).map((r: any, i: number) => (
+          {detRows.slice(0, 4).map((r, i) => (
             <div className="task-image-preview" key={i}>
               <img src={r.image} alt={`Validation sample ${i + 1}`} />
               <svg viewBox={`0 0 ${size} ${size}`}>
-                {r.truth.boxes.map((b: number[], j: number) => {
+                {r.truth.boxes.map((b, j) => {
                   const lbl = r.truth.labels?.[j];
                   const lname = (lbl !== undefined && labels[lbl]) || `class ${lbl ?? 1}`;
                   return (
@@ -178,7 +190,7 @@ export function TaskPreview({ run }: { run: any }) {
                     </g>
                   );
                 })}
-                {r.prediction.boxes.map((b: number[], j: number) => {
+                {r.prediction.boxes.map((b, j) => {
                   const score = r.prediction.scores[j];
                   if (score < 0.5) return null;
                   const lbl = r.prediction.labels?.[j];
@@ -215,6 +227,7 @@ export function TaskPreview({ run }: { run: any }) {
     );
   }
 
+  const classRows = rows as ClassificationPreviewRow[];
   return (
     <section className="card">
       <h2>{t('Dự đoán trên validation')}</h2>
@@ -229,7 +242,7 @@ export function TaskPreview({ run }: { run: any }) {
             </tr>
           </thead>
           <tbody>
-            {rows.slice(0, 20).map((r: any, i: number) => (
+            {classRows.slice(0, 20).map((r, i) => (
               <tr key={i}>
                 <td>{i + 1}</td>
                 <td>{run.manifest?.labels?.[r.truth] || r.truth}</td>

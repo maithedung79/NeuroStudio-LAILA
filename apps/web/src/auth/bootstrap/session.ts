@@ -14,6 +14,7 @@ export type StudioApi = (path: string, body?: unknown, method?: string) => Promi
 
 export type WorkspaceSession = {
   user: AuthUser | null;
+  accountDraftKey?: string;
   api: StudioApi;
   logout: () => Promise<void>;
   passwordChanged: () => void;
@@ -99,11 +100,13 @@ export async function emailRequest(
 export class WorkspaceError extends Error {
   readonly code: string;
   readonly status: number;
+  readonly payload?: Record<string, any>;
 
-  constructor(code: string, status: number, message: string) {
+  constructor(code: string, status: number, message: string, payload?: Record<string, any>) {
     super(message);
     this.code = code;
     this.status = status;
+    this.payload = payload;
   }
 }
 
@@ -112,7 +115,7 @@ export function workspaceApi(
   session: BrowserSession,
   fetchImpl: typeof fetch,
   signal: AbortSignal,
-  invalidate: () => void,
+  invalidate: (ended: boolean) => void,
 ): StudioApi {
   const account = session.current?.user.id;
   if (session.accounts && !account) throw new Error('AUTH_REQUIRED');
@@ -137,9 +140,12 @@ export function workspaceApi(
     const data = await response.json().catch(() => null);
     if (!response.ok || data == null) {
       // Do not replay a write after a restart, an expired session or an account switch.
-      if (!signal.aborted && (response.status === 401 || data?.code === 'CSRF_REJECTED')) invalidate();
+      if (!signal.aborted && (response.status === 401 || data?.code === 'CSRF_REJECTED')) {
+        // Refreshing the local CSRF handshake does not end an account session.
+        invalidate(!!account && response.status === 401 && data?.code !== 'SESSION_REQUIRED');
+      }
       const detail = typeof data?.detail === 'string' ? data.detail : data?.detail?.[0]?.msg;
-      throw new WorkspaceError(data?.code ?? 'HTTP_ERROR', response.status, detail || 'HTTP ' + response.status);
+      throw new WorkspaceError(data?.code ?? 'HTTP_ERROR', response.status, detail || 'HTTP ' + response.status, data ?? undefined);
     }
     return data;
   };

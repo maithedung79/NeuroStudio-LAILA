@@ -46,8 +46,9 @@ def compile_project(project, destination):
         with open(dest/"runtime.py","a",encoding="utf-8") as f:
             f.write('\n# This generated Model is used for both UI execution and standalone export.\ndef build_model(spec):\n    from model import Model\n    return Model()\n')
     else:
-        source=inspect.getsource(portable.sklearn_model).replace('def sklearn_model(spec, frame):','def build_pipeline(spec, frame):',1)
-        (dest/"model.py").write_text('"""Generated preprocessing and estimator pipeline, fit on training data only."""\nfrom runtime import make_estimator\n\n'+source,encoding="utf-8")
+        prep_source=inspect.getsource(portable.tabular_preprocessor)
+        model_source=inspect.getsource(portable.sklearn_model).replace('def sklearn_model(spec, frame):','def build_pipeline(spec, frame):',1)
+        (dest/"model.py").write_text('"""Generated preprocessing and estimator pipeline, fit on training data only."""\nfrom runtime import make_estimator\n\n'+prep_source+'\n\n'+model_source,encoding="utf-8")
         with open(dest/"runtime.py","a",encoding="utf-8") as f:
             f.write('\n# UI execution and export share this generated pipeline.\ndef sklearn_model(spec, frame):\n    from model import build_pipeline\n    return build_pipeline(spec, frame)\n')
     (dest/"dataset.py").write_text('from runtime import tabular_data, image_data, split_indices\n',encoding="utf-8")
@@ -97,7 +98,9 @@ def export_run(run_dir,destination):
     if not original_manifest.get('completed'):raise ValueError('RUN_NOT_COMPLETE: Chỉ xuất run đã hoàn tất.')
     shutil.copytree(run_dir/"compiled-project",dest,dirs_exist_ok=True)
     artifacts=dest/"artifacts";artifacts.mkdir(exist_ok=True)
-    names=["config.json","manifest.json","splits.json","pipeline.joblib","model.safetensors","sample.npy","evaluation.json","test-evaluation.json","study.json"]
+    names=["config.json","manifest.json","splits.json","pipeline.joblib","preprocessor.joblib","model.safetensors","evaluation.json","test-evaluation.json","study.json"]
+    if original_manifest.get("input_mode", "image") == "image":
+        names.append("sample.npy")
     for name in names:
         if (run_dir/name).is_file():shutil.copy2(run_dir/name,artifacts/name)
     if not (artifacts/"manifest.json").exists():raise ValueError("RUN_NOT_COMPLETE")
@@ -121,6 +124,9 @@ def export_run(run_dir,destination):
                     manifest["feature_dtypes_version"] = tabular_inference.FEATURE_DTYPES_VERSION
                     atomic_json(artifacts / "manifest.json", manifest)
         atomic_json(artifacts / "sample.json", tabular_inference.example_rows(manifest["features"], dtypes))
+    elif manifest.get("input_mode", "image") != "image" and manifest.get("features"):
+        from .engine import tabular_inference
+        atomic_json(artifacts / "sample.json", tabular_inference.example_rows(manifest["features"], manifest.get("feature_dtypes") or {}))
     required={"numpy","pandas","scikit-learn","scipy","joblib","threadpoolctl"}
     if manifest["backend"]=="torch":required.update({"torch","torchvision","safetensors","pillow"})
     requirements=[f"{name}=={version}" for name,version in versions.items() if name in required]
@@ -130,7 +136,8 @@ def export_run(run_dir,destination):
     (dest/"requirements.txt").write_text('\n'.join(requirements)+'\n', encoding='utf-8')
     # Raw user data is intentionally not exported. Built-in Iris/Diabetes can be reconstructed.
     spec=json.loads((dest/"config.json").read_text(encoding='utf-8'))
-    descriptor={"kind":"iris","hash":manifest["dataset_hash"]} if spec["data"]["dataset_id"]=="iris" else {"kind":"diabetes","hash":manifest["dataset_hash"]} if spec["data"]["dataset_id"]=="diabetes" else {"kind":"cifar10" if spec["data"]["dataset_id"]=="cifar10" else "csv" if spec["backend"]=="sklearn" else "images","path":"REPLACE_WITH_LOCAL_DATASET_PATH","hash":manifest["dataset_hash"]}
+    is_tabular_like=spec["backend"]=="sklearn" or manifest.get("input_mode","image")!="image"
+    descriptor={"kind":"iris","hash":manifest["dataset_hash"]} if spec["data"]["dataset_id"]=="iris" else {"kind":"diabetes","hash":manifest["dataset_hash"]} if spec["data"]["dataset_id"]=="diabetes" else {"kind":"cifar10" if spec["data"]["dataset_id"]=="cifar10" else "csv" if is_tabular_like else "images","path":"REPLACE_WITH_LOCAL_DATASET_PATH","hash":manifest["dataset_hash"]}
     if manifest.get('explicit_splits'):descriptor['splits']=json.loads((run_dir/'splits.json').read_text(encoding='utf-8'))
     atomic_json(dest/"dataset-source.json",descriptor)
     (dest/"README.md").write_text('''# Standalone Neuro Studio export

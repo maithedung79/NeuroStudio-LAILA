@@ -29,27 +29,10 @@ def _profile(store, dataset):
 
 def read_run_manifest(store, job, directory):
     manifest = read_json(directory / "manifest.json")
-    if not manifest or job["state"] != "COMPLETED":
+    if not isinstance(manifest, dict) or job["state"] != "COMPLETED":
         return manifest
     if job["kind"] == "task_train" and manifest.get("task") == "time_series":
-        # The trained window is derived from the rows. A ZIP's optional
-        # source metadata and the current editor can both describe other sizes.
-        try:
-            config = read_json(directory / "config.json")
-        except (OSError, ValueError):
-            return manifest
-        if not isinstance(config, dict):
-            return manifest
-        scaler = config.get("series_scaler", {})
-        if isinstance(scaler, dict) and "window" in scaler:
-            return {
-                **manifest,
-                "series_input": {
-                    "window": scaler["window"],
-                    "horizon": scaler.get("horizon", 1),
-                },
-            }
-        return manifest
+        return _series_input(manifest, directory)
     if (
         job["kind"] != "train"
         or manifest.get("backend") != "sklearn"
@@ -96,3 +79,19 @@ def read_run_manifest(store, job, directory):
                 else "categorical"
             )
     return {**manifest, "feature_dtypes": dtypes} if dtypes else manifest
+
+
+def _series_input(manifest, directory):
+    # The fitted window comes from the rows, not the optional ZIP hints.
+    # A missing or damaged auxiliary file must not hide historical results.
+    try:
+        config = read_json(directory / "config.json")
+    except (OSError, ValueError):
+        return manifest
+    scaler = config.get("series_scaler") if isinstance(config, dict) else None
+    if not isinstance(scaler, dict):
+        return manifest
+    window, horizon = scaler.get("window"), scaler.get("horizon", 1)
+    if any(type(value) is not int or value < 1 for value in (window, horizon)):
+        return manifest
+    return {**manifest, "series_input": {"window": window, "horizon": horizon}}

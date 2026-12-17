@@ -94,6 +94,7 @@ function Navigation({ user, labs, page, lab, navigate, setLab, count, disabled }
         user ? (en ? 'Environment' : 'Môi trường') : en ? 'System & setup' : 'Máy & cài đặt',
       )}
       {link('guide', BookOpen, en ? 'User guide' : 'Hướng dẫn')}
+      {link('privacy', ShieldCheck, en ? 'Privacy & data' : 'Quyền riêng tư')}
       {link('about', CircleHelp, en ? 'About LAILA' : 'Về LAILA')}
       <div className="sidebar-bottom">
         {user ? (
@@ -145,6 +146,7 @@ export function WorkspaceHeader({
     tasks: 'Task Studio',
     learn: en ? 'Learn with LAILA' : 'Học cùng LAILA',
     guide: en ? 'User guide' : 'Hướng dẫn',
+    privacy: en ? 'Privacy & data policy' : 'Quyền riêng tư & dữ liệu',
     account: en ? 'My account' : 'Tài khoản của tôi',
     about: en ? 'About LAILA' : 'Về LAILA',
     monitor: en ? 'Task manager' : 'Quản lý tác vụ',

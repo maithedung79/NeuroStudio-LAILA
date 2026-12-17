@@ -2,6 +2,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -25,13 +26,13 @@ from .auth.permissions import (
     CurrentWorkspace, check_training_options, current_workspace, local_only, require_resource_owner
 )
 from . import __version__
-from .core.schema import Project
+from .core.schema import Project, effective_input_mode
 from .core.templates import template
 from .core.registry import REGISTRY
 from .core.validation import validate, resolve, GraphError
 from .storage import Store,Conflict,QueueFull
 from .supervisor import Supervisor,TERMINAL
-from .util import atomic_json,read_json,data_home,file_hash,safe_child
+from .util import atomic_json,canonical,read_json,data_home,file_hash,safe_child
 from .compiler import compile_project,export_run
 from .run_manifest import read_run_manifest
 
@@ -86,6 +87,16 @@ def sanitize_diagnostics(value,workspace_root:Path|None=None,home_dir:Path|None=
     return clean(value)
 
 
+_ERROR_CODE_RE = re.compile(r"^([A-Z][A-Z0-9_]{1,48})(?:\s*:|$)")
+
+
+def _safe_error_code(message: str | None) -> str | None:
+    if not message:
+        return None
+    match = _ERROR_CODE_RE.match(str(message).strip())
+    return match.group(1) if match else "ERROR"
+
+
 def create_app(
     root=None, engine_python=None, start_worker=True, *, accounts=False, trusted_origin=None,
     worker_image=None, worker_socket=None, production=False,
@@ -126,10 +137,59 @@ def create_app(
     configure_accounts(app, accounts, trusted_origin, mailer=mailer)
     workspace = APIRouter(dependencies=[Depends(current_workspace)])
     workspace.include_router(project_routes.router)
+    workspace.include_router(experiments.router)
     if accounts:
         quota.Limits.configured()
+        quota.ComputeLimits.configured()
         workspace.include_router(account_data.router)
         workspace.include_router(personal_data.router)
+
+        @workspace.get('/api/v1/account/diagnostics')
+        def account_diagnostics(store: CurrentWorkspace):
+            # Strict allowlist: never include owner_id, email, username, paths, tokens, or raw CSV/error payloads.
+            status = system_status(store)
+            storage = personal_data.storage_status(store)
+            recent_jobs = [
+                {
+                    "id": j["id"][:8],
+                    "kind": j["kind"],
+                    "state": j["state"],
+                    "created": j["created"],
+                    "updated": j["updated"],
+                    "compute_seconds": j.get("compute_seconds", 0.0),
+                    "error_code": _safe_error_code(j.get("error")),
+                }
+                for j in store.jobs()[:25]
+            ]
+            payload = sanitize_diagnostics(
+                {
+                    "schema": "neurostudio-account-diagnostics-v1",
+                    "generated_at": round(time.time(), 3),
+                    "version": __version__,
+                    "worker_mode": status["worker_mode"],
+                    "worker_service": bool(status.get("worker_service")),
+                    "engine_ready": bool(status.get("engine_ready")),
+                    "storage": {
+                        k: storage[k]
+                        for k in (
+                            "bytes",
+                            "limit_bytes",
+                            "files",
+                            "limit_files",
+                            "reserved_bytes",
+                            "reserved_files",
+                            "categories",
+                            "pending",
+                        )
+                    },
+                    "queue": store.queue_usage(),
+                    "compute": storage.get("compute"),
+                    "recent_jobs": recent_jobs,
+                    "redacted": True,
+                },
+                store.root,
+            )
+            return JSONResponse(payload, headers={"Cache-Control": "no-store"})
     maintenance = APIRouter(dependencies=[Depends(local_only)])
 
     @app.exception_handler(AuthError)
@@ -204,6 +264,20 @@ def create_app(
             'code': 'JOB_LIMIT_REACHED',
             'detail': 'Tài khoản đã hết chỗ chạy tác vụ. Hãy chờ hoặc hủy một tác vụ trong Task Manager rồi thử lại.',
         }, status_code=429)
+    @app.exception_handler(quota.CpuQuotaExceeded)
+    async def compute_quota_exceeded(request, error):
+        retry_after = max(1, math.ceil((error.reset_at or time.time()) - time.time()))
+        return JSONResponse(
+            {
+                'code': 'CPU_QUOTA_EXCEEDED',
+                'detail': str(error),
+                'used_seconds': error.used_seconds,
+                'limit_seconds': error.limit_seconds,
+                'reset_at': error.reset_at,
+            },
+            status_code=429,
+            headers={'Retry-After': str(retry_after)},
+        )
     @app.exception_handler(Conflict)
     async def conflict(request,e):return JSONResponse({'detail':str(e),'code':'REVISION_CONFLICT'},status_code=409)
     @app.exception_handler(KeyError)
@@ -242,7 +316,10 @@ def create_app(
                 engine_profile="tabular", engine_ready=supervisor.worker_available(),
                 engine_torch=False, engine_nlp=False, data_directory=None, engine_python=None,
                 worker_mode="docker-cpu", worker_service=bool(supervisor.worker_socket),
-                queue=store.queue_usage(), active_job=active,
+                queue=store.queue_usage(),
+                queue_position=supervisor.queue_position(store.owner_id),
+                compute=store.compute_usage(),
+                active_job=active,
                 disk_free_gb=round(shutil.disk_usage(store.root).free/1024**3, 2), setup={"state": "IDLE"},
             )
         import importlib.util
@@ -270,7 +347,9 @@ def create_app(
         engine_peft = installed('peft')
         profile = read_json(store.root/'engine.json',{}).get('profile')
         return dict(version=__version__,progress=progress,torch_version=torch_version,engine_profile=profile,engine_ready=engine_ready,engine_torch=engine_torch,engine_nlp=engine_nlp,engine_peft=engine_peft,data_directory=None if accounts else str(store.root),engine_python=None if accounts else supervisor.engine_python,
-                    worker_mode="process",worker_service=False,queue=store.queue_usage(),active_job=active,disk_free_gb=round(shutil.disk_usage(store.root).free/1024**3,2),setup={'state':'IDLE'} if accounts else read_json(store.root/'setup.json',{'state':'IDLE'}))
+                    worker_mode="process",worker_service=False,queue=store.queue_usage(),
+                    queue_position=supervisor.queue_position(store.owner_id),compute=store.compute_usage(),
+                    active_job=active,disk_free_gb=round(shutil.disk_usage(store.root).free/1024**3,2),setup={'state':'IDLE'} if accounts else read_json(store.root/'setup.json',{'state':'IDLE'}))
     @maintenance.post('/api/v1/system/offline-bundle')
     def offline_bundle(store: CurrentWorkspace, body:dict):
         profile=body.get('profile','tabular')
@@ -295,7 +374,7 @@ def create_app(
     @maintenance.post('/api/v1/system/doctor')
     def doctor(store: CurrentWorkspace):return enqueue(store, 'doctor',{})
     @workspace.get('/api/v1/templates')
-    def templates():return {name:template(name).model_dump() for name in ['iris','iris_rf','iris_svm','iris_pca','regression','diabetes_forest','cifar10']}
+    def templates():return {name:template(name).model_dump() for name in ['iris','iris_rf','iris_svm','iris_pca','regression','diabetes_forest','cifar10','iris_mlp','iris_seq']}
     @workspace.get('/api/v1/catalog/blocks')
     def blocks():return list(REGISTRY.values())
     @workspace.post('/api/v1/graphs/validate')
@@ -314,9 +393,11 @@ def create_app(
         check_training_options(store, project.training.model_dump())
         desc=store.dataset(project.data.dataset_id)
         if desc.get('task') and desc['task']!=project.task:raise ValueError('DATASET_TASK: Dataset mẫu không phù hợp với loại bài toán; chọn Diabetes cho hồi quy hoặc Iris cho phân loại.')
-        if (desc['kind'] in {'iris','csv','diabetes'}) != (project.backend=='sklearn'):
-            expected='ảnh (CIFAR-10, ZIP hoặc thư mục ảnh)' if project.backend=='torch' else 'bảng (Iris hoặc CSV)'
-            raise ValueError(f"MODALITY: Dự án {project.backend} cần dữ liệu {expected}. Dataset đang chọn: {desc.get('name',desc['kind'])}. Mở Dữ liệu để chọn lại; kiến trúc mô hình được giữ nguyên.")
+        mode=effective_input_mode(project)
+        expected_tabular=project.backend=='sklearn' or mode!='image'
+        if (desc['kind'] in {'iris','csv','diabetes'}) != expected_tabular:
+            expected='ảnh (CIFAR-10, ZIP hoặc thư mục ảnh)' if not expected_tabular else 'bảng (Iris hoặc CSV)'
+            raise ValueError(f"MODALITY: Dự án {project.backend} ({mode}) cần dữ liệu {expected}. Dataset đang chọn: {desc.get('name',desc['kind'])}. Mở Dữ liệu để chọn lại; kiến trúc mô hình được giữ nguyên.")
         return desc
     async def check_upload(store, uploads, archive=False):
         if not store.owner_id:
@@ -746,20 +827,35 @@ def create_app(
         body = await request.json()
         if not isinstance(body, dict) or ('sample' in body and body['sample'] is None):
             raise ValueError('INFERENCE_INPUT: Mẫu JSON không được là null.')
+        if 'row_errors' in body and type(body['row_errors']) is not bool:
+            raise ValueError('INFERENCE_INPUT: row_errors phải là giá trị boolean.')
         sample = body.get('sample')
-        tabular = j['spec']['project']['backend'] == 'sklearn'
+        proj_spec = j['spec']['project']
+        tabular = proj_spec['backend'] == 'sklearn' or effective_input_mode(proj_spec) != 'image'
+        if sample is not None and len(canonical(sample).encode('utf-8')) > 4 * 1024 * 1024:
+            raise ValueError('INFERENCE_BATCH_LIMIT: Kích thước lô dự đoán vượt quá 4 MiB.')
         spec = dict(run_directory=str(supervisor.directory(id)), sample=sample)
-        # Only the local CSV importer opts into per-row errors. Ordinary JSON
-        # requests keep their all-or-nothing validation and omitted-sample demo.
+        # Batch CSV inference opts into per-row errors in 128-row chunks (local and accounts).
+        # Ordinary JSON requests keep all-or-nothing validation and omitted-sample demo.
         if body.get('row_errors') is True:
-            if (accounts or not tabular or not isinstance(sample, list)
+            if (not tabular or not isinstance(sample, list)
                     or not 1 <= len(sample) <= 128 or not all(isinstance(row, dict) for row in sample)):
-                raise ValueError('INFERENCE_INPUT: Cần từ 1 đến 128 mẫu bảng trong chế độ cá nhân.')
+                raise ValueError('INFERENCE_INPUT: Cần từ 1 đến 128 mẫu bảng.')
             spec['row_errors'] = True
-        elif sample is not None and tabular:
+        elif sample is not None and (
+            proj_spec['backend'] == 'sklearn'
+            or isinstance(sample, dict)
+            or (isinstance(sample, list) and sample and isinstance(sample[0], dict))
+        ):
+            if not tabular:
+                raise ValueError('INFERENCE_INPUT: Mẫu dạng cột chỉ dùng cho dữ liệu bảng hoặc chuỗi 1D.')
+            if isinstance(sample, list) and len(sample) > 512:
+                raise ValueError('INFERENCE_BATCH_LIMIT: Tối đa 512 mẫu mỗi yêu cầu dự đoán.')
             from .engine.tabular_inference import validate_rows
             manifest = read_run_manifest(store, j, supervisor.directory(id))
             validate_rows(sample, manifest['features'], manifest.get('feature_dtypes', {}))
+        elif sample is not None and sample == []:
+            raise ValueError('INFERENCE_INPUT: Cần ít nhất một mẫu.')
         return enqueue(store, 'inference', spec, j['project_id'], id)
     @workspace.post('/api/v1/runs/{id}/feature-maps')
     async def feature_maps(store: CurrentWorkspace, id:str,request:Request):
@@ -874,7 +970,7 @@ def create_app(
         return sanitize_diagnostics(payload,store.root)
     app.include_router(workspace)
     maintenance.include_router(restore_file_routes(store, enqueue))
-    maintenance.include_router(experiments.router)
+    maintenance.include_router(experiments.legacy_local_router)
     app.include_router(maintenance)
     static=Path(__file__).with_name('static')
     if static.exists():app.mount('/',StaticFiles(directory=static,html=True),name='web')

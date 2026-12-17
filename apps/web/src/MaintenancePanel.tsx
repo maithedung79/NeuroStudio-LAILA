@@ -10,7 +10,7 @@ const profiles: Record<string, string> = {
 
 type Props = {
   api: (path: string, body?: any) => Promise<any>;
-  jobs: {id: string; kind: string; state: string; profile?: string; error?: string; sha256?: string; bytes?: number; platform?: string; architecture?: string}[];
+  jobs: {id: string; kind: string; state: string; profile?: string; error?: string | null; sha256?: string; bytes?: number; platform?: string; architecture?: string}[];
   onError: (error: any) => void;
 };
 

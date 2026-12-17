@@ -1,4 +1,7 @@
-import {useEffect,useRef,useState} from 'react';
+import {useContext,useEffect,useRef,useState} from 'react';
+import {AccountMode} from './auth/AccountMode';
+import {MAX_BATCH_ROWS, MAX_BATCH_UTF8_BYTES, sendAdaptiveBatches} from './batchChunks';
+import {computeQuotaMessage} from './computeFormat';
 import {getLanguage} from './i18n';
 import {csvCell,maxBytes,maxRows,predictionHeaders,readCsv} from './csv';
 import type {StudioApi} from './auth/bootstrap/session';
@@ -11,6 +14,7 @@ const tr=(vi:string,en:string)=>getLanguage()==='en'?en:vi;
 const pause=()=>new Promise(resolve=>setTimeout(resolve,450));
 
 export function BatchPredict({api,run,offline}:{api:StudioApi;run:any;offline:boolean}){
+  const accountMode=useContext(AccountMode);
   const {features,feature_dtypes:types={},labels=[]}:{features:string[];feature_dtypes:Record<string,string>;labels:string[]}=run.manifest;
   const target=run.spec.project.data.target;
   const regression=run.spec.project.task==='regression';
@@ -81,23 +85,32 @@ export function BatchPredict({api,run,offline}:{api:StudioApi;run:any;offline:bo
           return {};
         });
         if(valid.length){
-          const job=await api('/runs/'+run.id+'/inference',{sample:valid,row_errors:true});
-          if(work.current!==token){void api('/runs/'+job.id+'/cancel',{}).catch(()=>{});return}
-          active.current=job.id;
-          let status=job;
-          while(!terminal.includes(status.state)){
-            await pause();
-            if(work.current!==token)return;
-            status=await api('/runs/'+job.id);
-            if(work.current!==token)return;
-          }
-          active.current=null;
-          if(status.state!=='COMPLETED'||status.id!==job.id||status.parent_id!==run.id||!Array.isArray(status.result)||status.result.length!==valid.length)
-            throw Error(status.error||tr('Kết quả lô không khớp.','Batch result mismatch.'));
+          const batchResults=await sendAdaptiveBatches<Record<string,unknown>,any>(
+            valid,
+            async(subBatch)=>{
+              if(work.current!==token)return [];
+              const job=await api('/runs/'+run.id+'/inference',{sample:subBatch,row_errors:true});
+              if(work.current!==token){void api('/runs/'+job.id+'/cancel',{}).catch(()=>{});return []}
+              active.current=job.id;
+              let status=job;
+              while(!terminal.includes(status.state)){
+                await pause();
+                if(work.current!==token)return [];
+                status=await api('/runs/'+job.id);
+                if(work.current!==token)return [];
+              }
+              active.current=null;
+              if(status.state!=='COMPLETED'||status.id!==job.id||status.parent_id!==run.id||!Array.isArray(status.result)||status.result.length!==subBatch.length)
+                throw Error(status.error||tr('Kết quả lô không khớp.','Batch result mismatch.'));
+              return status.result;
+            },
+            {maxRows:MAX_BATCH_ROWS,maxBytes:MAX_BATCH_UTF8_BYTES},
+          );
+          if(work.current!==token)return;
           let index=0;
           for(const item of chunk){
             if(item.error)continue;
-            const prediction=status.result[index++];
+            const prediction=batchResults[index++];
             if(prediction.error==='INFERENCE_UNKNOWN_CATEGORY'){
               item.error=tr('Giá trị chưa có trong dữ liệu huấn luyện','Unknown category')+' · '+prediction.column;
             }else if(prediction.error==='INFERENCE_NUMERIC_RANGE'){
@@ -109,7 +122,19 @@ export function BatchPredict({api,run,offline}:{api:StudioApi;run:any;offline:bo
       }
       setState('done');
     }catch(e:any){
-      if(work.current===token){fail(e.message);setState('failed')}
+      if(work.current===token){
+        active.current=null;
+        const msg=e?.code==='JOB_LIMIT_REACHED'
+          ?tr('Hàng đợi tài khoản đã đầy (tối đa 3 tác vụ). Bạn vẫn có thể tải phần kết quả đã xử lý hoặc thử lại sau khi tác vụ kết thúc.','Your account queue is full (up to 3 active jobs). You can download partial results or retry once a job finishes.')
+          :e?.code==='CPU_QUOTA_EXCEEDED'
+          ?computeQuotaMessage(getLanguage()==='en',e?.payload?.reset_at)
+          :e?.code==='WORKER_UNAVAILABLE'
+          ?tr('Dịch vụ CPU đang tạm dừng. Bạn vẫn có thể tải phần kết quả đã xử lý hoặc thử lại sau.','CPU service is offline. You can download partial results or retry later.')
+          :e?.code==='STORAGE_LIMIT'
+          ?tr('Đã hết dung lượng hoặc số tệp cho phép. Mở Tài khoản để dọn dữ liệu rồi thử lại.','Storage limit reached. Open My account to free space, then retry.')
+          :e.message;
+        fail(msg);setState('failed');
+      }
     }
   }
   function download(){
@@ -130,7 +155,9 @@ export function BatchPredict({api,run,offline}:{api:StudioApi;run:any;offline:bo
   return <details className="card batch-predict">
     <summary><strong>{tr('Dự đoán từ CSV','Predict from CSV')}</strong></summary>
     <p>{run.spec.project.name} · v{run.spec.project_revision} · <code>{run.id}</code></p>
-    <p className="fine">{tr('CSV UTF-8, dấu phẩy, tối đa 2 MiB, 2.000 dòng và 500 cột. Chỉ cột đã ghép được gửi tới tác vụ cục bộ và lưu trong lịch sử, không nhập vào thư viện.','UTF-8 comma-separated CSV, up to 2 MiB, 2,000 rows and 500 columns. Only mapped fields go to local jobs and remain in job history, outside the dataset library.')}</p>
+    <p className="fine">{accountMode
+      ?tr('CSV UTF-8, dấu phẩy, tối đa 2 MiB, 2.000 dòng và 500 cột. Chỉ cột đã ghép được gửi theo từng lô (tối đa 128 dòng và trong giới hạn dung lượng JSON) vào hàng đợi tài khoản (tối đa 3 tác vụ đồng thời), không nhập vào thư viện dữ liệu.','UTF-8 comma-separated CSV, up to 2 MiB, 2,000 rows and 500 columns. Only mapped fields are sent in batches (up to 128 rows within the JSON payload limit) to your account queue (up to 3 active jobs), outside the dataset library.')
+      :tr('CSV UTF-8, dấu phẩy, tối đa 2 MiB, 2.000 dòng và 500 cột. Chỉ cột đã ghép được gửi theo từng lô (tối đa 128 dòng và trong giới hạn dung lượng JSON) tới tác vụ cục bộ và lưu trong lịch sử, không nhập vào thư viện.','UTF-8 comma-separated CSV, up to 2 MiB, 2,000 rows and 500 columns. Only mapped fields go in batches (up to 128 rows within the JSON payload limit) to local jobs and remain in job history, outside the dataset library.')}</p>
     <input type="file" aria-label={tr('Tệp dự đoán','Prediction file')} accept=".csv" disabled={busy} onChange={e=>load(e.target.files?.[0])}/>
     {error&&<p role="alert">{error}</p>}
     {table&&<>

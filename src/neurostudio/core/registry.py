@@ -12,7 +12,7 @@ def block(name, kind, description, params=None, inputs=1):
                           params=params or {}, inputs=inputs, implementation_id=f"python.{name}.v1")
 
 
-block("Input", "model", "Tensor đầu vào: B là batch; ảnh dùng [B,C,H,W].", {"shape": field(["B", 3, 32, 32])}, 0)
+block("Input", "model", "Tensor đầu vào: B là batch; ảnh [B,C,H,W], bảng [B,F], chuỗi 1D [B,C,L] hoặc [B,L,F].", {"shape": field(["B", 3, 32, 32])}, 0)
 block("Output", "model", "Đầu ra logits cho phân loại; không thêm Softmax trước CrossEntropyLoss.")
 block("Linear", "model", "Áp dụng phép biến đổi tuyến tính trên chiều cuối.", {"in_features": field(32, 1, 1000000), "out_features": field(10, 1, 100000), "bias": field(True)})
 block("Conv2D", "model", "Học bộ lọc không gian trên ảnh.", {"in_channels": field(3, 1, 4096), "out_channels": field(16, 1, 4096), "kernel_size": field(3, 1, 15), "stride": field(1, 1, 8), "padding": field(1, 0, 15), "dilation": field(1, 1, 8), "bias": field(True)})

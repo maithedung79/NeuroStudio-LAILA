@@ -203,7 +203,9 @@ body:has(dialog[open]) { overflow: hidden; }
   .app .model-summary > span:nth-child(3) { flex: 1 1 50%; }
 }
 
-.task-manager .queue-summary small { display: block; margin-top: 4px; line-height: 1.5; }
+.task-manager .queue-summary small, .task-manager .compute-summary small { display: block; margin-top: 4px; line-height: 1.5; }
+.task-manager .queue-turn { color: var(--accent); font-weight: 600; }
+.compute-quota-block { margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
 .task-manager td { overflow-wrap: anywhere; }
 .task-manager td button { white-space: nowrap; }
 @media (max-width: 680px) {
@@ -228,5 +230,6 @@ body:has(dialog[open]) { overflow: hidden; }
 .experiment-diff td { white-space:normal; overflow-wrap:anywhere; max-width:24rem }
 .experiments textarea { min-height:5rem; resize:vertical }
 .dataset-library summary { cursor:pointer; padding-block:.6rem }
-.dataset-library button { white-space:normal; overflow-wrap:anywhere; max-width:100% }
+.dataset-library button, .dataset-reconnect button { white-space:normal; overflow-wrap:anywhere; max-width:100% }
+.dataset-reconnect .reconnect-preview { margin-top:1rem; padding-top:1rem; border-top:1px solid var(--border); display:grid; gap:.75rem }
 .restore-file code,.batch-predict code { overflow-wrap:anywhere;white-space:normal }

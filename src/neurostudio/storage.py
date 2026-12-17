@@ -40,17 +40,35 @@ def _project(row):
     )
 
 
+_JOB_SELECT = (
+    "SELECT j.*, jc.started_at AS started_at, jc.finished_at AS finished_at, "
+    "coalesce(jc.compute_seconds, 0.0) AS compute_seconds "
+    "FROM jobs j LEFT JOIN job_compute jc ON jc.job_id = j.id"
+)
+
+
 def _job(row):
     data = dict(row)
     data["spec"] = json.loads(data["spec"])
     if data["owner_id"] and data["idempotency"]:
         data["idempotency"] = data["idempotency"].removeprefix(data["owner_id"] + ":")
+    data.setdefault("started_at", None)
+    data.setdefault("finished_at", None)
+    data["compute_seconds"] = round(float(data.get("compute_seconds") or 0.0), 3)
     return data
 
 
 def _owned_row(db, table, resource_id, owner_id):
     # table is supplied by the storage methods below, never from the request.
     row = db.execute(f"SELECT * FROM {table} WHERE id=?", (resource_id,)).fetchone()
+    if not row:
+        raise KeyError(resource_id)
+    check_owner(row["owner_id"], owner_id)
+    return row
+
+
+def _owned_job_row(db, resource_id, owner_id):
+    row = db.execute(f"{_JOB_SELECT} WHERE j.id=?", (resource_id,)).fetchone()
     if not row:
         raise KeyError(resource_id)
     check_owner(row["owner_id"], owner_id)
@@ -196,14 +214,14 @@ class Workspace:
 
     def job(self, id):
         with self.connect() as db:
-            return _job(_owned_row(db, "jobs", id, self.owner_id))
+            return _job(_owned_job_row(db, id, self.owner_id))
 
     def jobs(self):
         with self.connect() as db:
             return [
                 _job(row)
                 for row in db.execute(
-                    "SELECT * FROM jobs WHERE owner_id IS ? ORDER BY created DESC, id LIMIT 200",
+                    f"{_JOB_SELECT} WHERE j.owner_id IS ? ORDER BY j.created DESC, j.id LIMIT 200",
                     (self.owner_id,),
                 )
             ]
@@ -232,6 +250,12 @@ class Workspace:
         with self.connect() as db:
             return {"active": self._active_count(db), "limit": ACCOUNT_JOB_LIMIT}
 
+    def compute_usage(self, *, now=None):
+        if self.owner_id is None:
+            return None
+        with self.connect(snapshot=True) as db:
+            return quota.compute_usage(db, self, now=now)
+
     def enqueue(self, kind, spec, project_id=None, parent=None, key=None):
         id, now = uuid.uuid4().hex, time.time()
         if key is not None and (not isinstance(key, str) or not 1 <= len(key) <= 256):
@@ -247,7 +271,7 @@ class Workspace:
                     raise Conflict("Lượt chạy không thuộc dự án này.")
             if key:
                 found = db.execute(
-                    "SELECT * FROM jobs WHERE idempotency=?", (key,)
+                    f"{_JOB_SELECT} WHERE j.idempotency=?", (key,)
                 ).fetchone()
                 if found:
                     check_owner(found["owner_id"], self.owner_id)
@@ -268,11 +292,10 @@ class Workspace:
             ):
                 raise Conflict("Dự án đã thay đổi ở tab khác. Tải lại trước khi chạy.")
             # In the same BEGIN IMMEDIATE as the insert, after idempotent replays.
-            if (
-                self.owner_id is not None
-                and self._active_count(db) >= ACCOUNT_JOB_LIMIT
-            ):
-                raise QueueFull
+            if self.owner_id is not None:
+                if self._active_count(db) >= ACCOUNT_JOB_LIMIT:
+                    raise QueueFull
+                quota.check_compute(db, self, now=now)
             db.execute(
                 "INSERT INTO jobs(id,kind,state,spec,project_id,parent_id,created,updated,idempotency,owner_id) "
                 "VALUES(?,?,'QUEUED',?,?,?,?,?,?,?)",
@@ -288,31 +311,76 @@ class Workspace:
                     self.owner_id,
                 ),
             )
+            db.execute(
+                "INSERT INTO job_compute(job_id,owner_id,kind,queued_at,compute_seconds) VALUES(?,?,?,?,0.0)",
+                (id, self.owner_id, kind, now),
+            )
             quota.check(db, self)
-            return _job(_owned_row(db, "jobs", id, self.owner_id))
+            return _job(_owned_job_row(db, id, self.owner_id))
 
     def cancel_queued(self, id):
-        with self.connect() as db:
+        now = time.time()
+        with self.connect(write=True) as db:
             changed = db.execute(
                 "UPDATE jobs SET state='CANCELLED',updated=? WHERE id=? AND state='QUEUED' AND owner_id IS ?",
-                (time.time(), id, self.owner_id),
+                (now, id, self.owner_id),
             )
+            if changed.rowcount == 1:
+                quota.record_compute_state(
+                    db,
+                    job_id=id,
+                    owner_id=self.owner_id,
+                    state="CANCELLED",
+                    now=now,
+                    compute_seconds=0.0,
+                )
             return changed.rowcount == 1
 
-    def state(self, id, state, error=None):
-        with self.connect() as db:
-            db.execute(
+    def state(self, id, state, error=None, *, compute_seconds=None, finished_at=None):
+        now = time.time()
+        with self.connect(write=True) as db:
+            prev = db.execute(
+                "SELECT updated FROM jobs WHERE id=? AND owner_id IS ?",
+                (id, self.owner_id),
+            ).fetchone()
+            prev_updated = float(prev["updated"]) if prev and prev["updated"] is not None else None
+            changed = db.execute(
                 "UPDATE jobs SET state=?,updated=?,error=? WHERE id=? AND owner_id IS ?",
-                (state, time.time(), error, id, self.owner_id),
+                (state, now, error, id, self.owner_id),
             )
+            if changed.rowcount == 1:
+                quota.record_compute_state(
+                    db,
+                    job_id=id,
+                    owner_id=self.owner_id,
+                    state=state,
+                    now=now,
+                    compute_seconds=compute_seconds,
+                    finished_at=finished_at,
+                    last_activity=prev_updated,
+                )
 
     def worker_progress(self, id, state):
-        with self.connect() as db:
-            db.execute(
+        now = time.time()
+        with self.connect(write=True) as db:
+            changed = db.execute(
                 "UPDATE jobs SET state=?,updated=? WHERE id=? AND owner_id IS ? "
                 "AND state IN ('PREPARING','RUNNING','EVALUATING')",
-                (state, time.time(), id, self.owner_id),
+                (state, now, id, self.owner_id),
             )
+            if changed.rowcount == 1:
+                quota.record_compute_heartbeat(db, job_id=id, now=now)
+
+    def heartbeat(self, id):
+        now = time.time()
+        with self.connect(write=True) as db:
+            changed = db.execute(
+                "UPDATE jobs SET updated=? WHERE id=? AND owner_id IS ? "
+                "AND state IN ('PREPARING','RUNNING','EVALUATING','CANCEL_REQUESTED','STOP_REQUESTED')",
+                (now, id, self.owner_id),
+            )
+            if changed.rowcount == 1:
+                quota.record_compute_heartbeat(db, job_id=id, now=now)
 
     def _dataset_key(self, id):
         # User uploads have UUIDs. The downloadable template uses a fixed public name.
@@ -413,6 +481,30 @@ class Store(Workspace):
             """)
         migrate_ownership(self.root / "studio.db")
         with self.connect() as db:
+            db.executescript(f"""
+                CREATE TABLE IF NOT EXISTS job_compute(
+                    job_id TEXT PRIMARY KEY,
+                    owner_id TEXT REFERENCES users(id),
+                    kind TEXT NOT NULL,
+                    queued_at REAL NOT NULL,
+                    started_at REAL,
+                    last_heartbeat_at REAL,
+                    finished_at REAL,
+                    compute_seconds REAL NOT NULL DEFAULT 0.0,
+                    terminal_state TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_job_compute_owner_window
+                    ON job_compute(owner_id, finished_at);
+                INSERT OR IGNORE INTO job_compute(job_id,owner_id,kind,queued_at,finished_at,compute_seconds,terminal_state)
+                SELECT id, owner_id, kind, created,
+                       CASE WHEN state IN {_TERMINAL_SQL} THEN updated ELSE NULL END,
+                       0.0,
+                       CASE WHEN state IN {_TERMINAL_SQL} THEN state ELSE NULL END
+                FROM jobs;
+            """)
+            cols = {row[1] for row in db.execute("PRAGMA table_info(job_compute)").fetchall()}
+            if "last_heartbeat_at" not in cols:
+                db.execute("ALTER TABLE job_compute ADD COLUMN last_heartbeat_at REAL")
             db.execute(
                 "CREATE INDEX IF NOT EXISTS idx_jobs_active ON jobs(owner_id, created) "
                 f"WHERE state NOT IN {_TERMINAL_SQL}"
@@ -429,12 +521,12 @@ class Store(Workspace):
         return Workspace(self.root, owner_id)
 
     def pending_jobs(self, state=None):
-        where = "state=?" if state else f"state NOT IN {_TERMINAL_SQL}"
+        where = "j.state=?" if state else f"j.state NOT IN {_TERMINAL_SQL}"
         with self.connect() as db:
             return [
                 _job(row)
                 for row in db.execute(
-                    f"SELECT * FROM jobs WHERE {where} ORDER BY created,id",
+                    f"{_JOB_SELECT} WHERE {where} ORDER BY j.created,j.id",
                     (state,) if state else (),
                 )
             ]
@@ -450,9 +542,14 @@ class Store(Workspace):
         return heads
 
     def claim(self, id):
-        with self.connect() as db:
+        now = time.time()
+        with self.connect(write=True) as db:
             changed = db.execute(
                 "UPDATE jobs SET state='PREPARING',updated=? WHERE id=? AND state='QUEUED'",
-                (time.time(), id),
+                (now, id),
             )
+            if changed.rowcount == 1:
+                quota.record_compute_state(
+                    db, job_id=id, owner_id=None, state="PREPARING", now=now
+                )
             return changed.rowcount == 1

@@ -7,6 +7,9 @@ import shutil
 import subprocess
 import sys
 
+from pydantic import ValidationError
+
+from .exploration_schema import Exploration
 from .util import atomic_json, read_json
 from .transport import CPU_TASKS
 
@@ -50,6 +53,27 @@ def validate_task(kind, spec):
         for path in spec.get("split_import", {}).get("files", {}).values()
     ):
         raise ValueError("DOCKER_CPU_ONLY: Chỉ nhận tệp CSV.")
+    if kind == "exploration":
+        dataset = spec.get("dataset", {})
+        if dataset.get("kind") not in {"iris", "diabetes", "csv"}:
+            raise ValueError("DOCKER_CPU_ONLY: Chọn Iris, Diabetes hoặc CSV.")
+        try:
+            config = Exploration.model_validate(spec.get("config") or {})
+        except ValidationError as exc:
+            raise ValueError(f"EXPLORATION_INVALID: {exc.errors()[0]['msg']}") from exc
+        if config.projection == "umap":
+            raise ValueError(
+                "DOCKER_CPU_ONLY: Worker Docker CPU cơ bản chỉ hỗ trợ PCA và t-SNE (không gồm UMAP)."
+            )
+    if kind == "inference" and spec.get("row_errors") is not None:
+        sample = spec.get("sample")
+        if (
+            spec.get("row_errors") is not True
+            or not isinstance(sample, list)
+            or not 1 <= len(sample) <= 128
+            or not all(isinstance(row, dict) for row in sample)
+        ):
+            raise ValueError("INFERENCE_INPUT: Cần từ 1 đến 128 mẫu bảng.")
 
 
 def child(root, section, identifier):
@@ -125,6 +149,10 @@ def command(image, workspace, job):
     mount(out, writable=True)
     if job["parent_id"]:
         parent = workspace.job(job["parent_id"])
+        if kind == "exploration_export" and (
+            parent["kind"] != "exploration" or parent["state"] != "COMPLETED"
+        ):
+            raise ValueError("WORKER_PARENT")
         mount(child(root, "runs", parent["id"]))
     dataset = spec.get("dataset", {})
     if kind == "import":
@@ -143,13 +171,13 @@ def command(image, workspace, job):
 def publish(workspace, job):
     """Only the supervisor may update a parent run or the shared exports directory."""
     kind = job["kind"]
-    if kind not in {"evaluate", "study", "export"}:
+    if kind not in {"evaluate", "study", "export", "exploration_export"}:
         return
     parent = workspace.job(job["parent_id"])
     root = workspace.root.resolve()
     out = child(root, "runs", job["id"])
     target = child(root, "runs", parent["id"])
-    if kind == "export":
+    if kind in {"export", "exploration_export"}:
         archive = out / "export.zip"
         if archive.is_symlink() or not archive.is_file():
             raise ValueError("Missing worker archive")

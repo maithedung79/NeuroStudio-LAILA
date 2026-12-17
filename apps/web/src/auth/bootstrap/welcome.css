@@ -289,3 +289,119 @@ main.welcome {
 
 .welcome .forgot-link, .welcome .email-flow .text-btn { font-size: 14px; min-height: 44px; }
 .welcome .email-flow button.secondary { min-height: 44px; font-size: 14px; }
+.welcome-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+}
+.welcome-steps li {
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #edf2ff;
+  background: #ffffff1a;
+  border: 1px solid #ffffff2e;
+}
+.welcome-guide {
+  margin-top: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-muted);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.welcome-guide summary {
+  cursor: pointer;
+  padding: 12px 14px;
+  font-weight: 600;
+  color: var(--text);
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+.welcome-guide summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 10px;
+}
+.welcome-guide-body {
+  padding: 0 14px 12px;
+  color: var(--text-secondary);
+}
+.welcome-guide-body p {
+  margin: 0 0 8px;
+}
+.welcome-guide-body p:last-child {
+  margin-bottom: 0;
+}
+@media (max-height: 780px) and (min-width: 861px) {
+  .welcome-steps { margin-top: 12px; gap: 6px; }
+  .welcome-steps li { padding: 4px 8px; font-size: 11px; }
+}
+.welcome-privacy-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  margin-top: 6px;
+  min-height: 40px;
+  font-size: 13px;
+  color: var(--accent);
+}
+.welcome-privacy-dialog {
+  width: min(680px, calc(100vw - 24px));
+  max-height: min(86vh, 760px);
+  margin: auto;
+  padding: 0;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 20px 80px #050f3430;
+}
+.welcome-privacy-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.welcome-privacy-dialog::backdrop { background: #020c2585; }
+.welcome-privacy-head, .welcome-privacy-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.welcome-privacy-foot {
+  justify-content: flex-end;
+  border-bottom: 0;
+  border-top: 1px solid var(--border);
+}
+.welcome-privacy-head h2 { margin: 0; font-size: 18px; }
+.welcome-privacy-head .icon-btn { min-width: 40px; min-height: 40px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--text); }
+.welcome-privacy-scroll {
+  overflow: auto;
+  padding: 16px 20px;
+  display: grid;
+  gap: 12px;
+}
+.welcome-privacy-dialog .privacy-section {
+  padding: 14px 16px;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-muted);
+}
+.welcome-privacy-dialog .privacy-section h3 { margin: 0 0 6px; font-size: 14px; color: var(--text); }
+.welcome-privacy-dialog .privacy-section p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--text-secondary); }
+@media (max-width: 480px) {
+  .welcome-privacy-head, .welcome-privacy-foot { padding: 12px 14px; }
+  .welcome-privacy-scroll { padding: 12px 14px; }
+  .welcome-privacy-foot button { min-height: 44px; width: 100%; }
+}

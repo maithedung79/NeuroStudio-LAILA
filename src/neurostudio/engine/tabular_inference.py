@@ -1,4 +1,4 @@
-"""Scikit-learn inference shared by the worker and standalone Python exports."""
+"""Tabular inference shared by the worker and standalone Python exports."""
 
 import json
 import math
@@ -6,6 +6,10 @@ from pathlib import Path
 
 # Version 1 used pandas' numeric predicate, which also accepts boolean columns.
 FEATURE_DTYPES_VERSION = 2
+
+
+class NumericRangeError(ValueError):
+    """The input or output cannot be represented by the model's numeric type."""
 
 
 def example_rows(features, dtypes):
@@ -175,21 +179,21 @@ def predict(model, frame, labels, regression):
     ]
 
 
-def _predict_chunk(model, frame, labels, regression):
+def _predict_chunk(frame, predict_frame, regression):
     """Keep the vectorized path unless the estimator rejects a numeric range."""
     try:
-        predictions = predict(model, frame, labels, regression)
+        predictions = predict_frame(frame)
     except ValueError as exc:
         # A finite CSV number can overflow after scaling or a tree's float32
-        # conversion. Only split sklearn's input range error, never arbitrary
-        # model failures. The API bounds the initial chunk at 128 rows.
-        if "contains infinity or a value too large for dtype" not in str(exc):
+        # conversion. Split only known range errors, never arbitrary model
+        # failures. The API bounds the initial chunk at 128 rows.
+        if not isinstance(exc, NumericRangeError) and "contains infinity or a value too large for dtype" not in str(exc):
             raise
         if len(frame) == 1:
             return [{"error": "INFERENCE_NUMERIC_RANGE"}]
         middle = len(frame) // 2
-        return _predict_chunk(model, frame.iloc[:middle], labels, regression) + _predict_chunk(
-            model, frame.iloc[middle:], labels, regression
+        return _predict_chunk(frame.iloc[:middle], predict_frame, regression) + _predict_chunk(
+            frame.iloc[middle:], predict_frame, regression
         )
     for index, result in enumerate(predictions):
         values = [result["value"]] if regression else result["scores"]
@@ -198,7 +202,7 @@ def _predict_chunk(model, frame, labels, regression):
     return predictions
 
 
-def predict_batch(model, rows, expected, dtypes, labels, regression):
+def predict_rows(model, rows, expected, dtypes, predict_frame, *, regression=False):
     """Validate each row and preserve its position in the original CSV chunk."""
     import pandas as pd
 
@@ -223,12 +227,20 @@ def predict_batch(model, rows, expected, dtypes, labels, regression):
         return results
     # A model or infrastructure error must still fail the job.
     predictions = _predict_chunk(
-        model, pd.DataFrame(valid, columns=expected), labels, regression
+        pd.DataFrame(valid, columns=expected), predict_frame, regression
     )
     positions = (i for i, result in enumerate(results) if result is None)
     for i, prediction in zip(positions, predictions, strict=True):
         results[i] = prediction
     return results
+
+
+def predict_batch(model, rows, expected, dtypes, labels, regression):
+    return predict_rows(
+        model, rows, expected, dtypes,
+        lambda frame: predict(model, frame, labels, regression),
+        regression=regression,
+    )
 
 
 def inference(out, sample=None, *, row_errors=False):

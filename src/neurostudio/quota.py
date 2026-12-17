@@ -4,15 +4,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import math
 import os
 from pathlib import Path
 import re
 import stat
+import time
 
 from .transport import valid_id
 
 MIB = 1024**2
 ACTIVE = "state NOT IN ('COMPLETED', 'FAILED', 'CANCELLED', 'INTERRUPTED')"
+TERMINAL_STATES = {"COMPLETED", "FAILED", "CANCELLED", "INTERRUPTED"}
 UPLOAD = re.compile(r"[0-9a-f]{32}\.(?:jpg|jpeg|png|wav)")
 
 
@@ -20,6 +23,33 @@ class StorageFull(Exception):
     def __init__(self, reason: str):
         self.reason = reason
         super().__init__("STORAGE_LIMIT: " + reason)
+
+
+class CpuQuotaExceeded(Exception):
+    def __init__(
+        self, reset_at: float | None, used_seconds: float, limit_seconds: float
+    ):
+        self.reset_at = reset_at
+        self.used_seconds = used_seconds
+        self.limit_seconds = limit_seconds
+        super().__init__(
+            "CPU_QUOTA_EXCEEDED: Tài khoản đã dùng hết hạn mức thời gian CPU trong chu kỳ. "
+            "Hãy chờ đến khi hồi hạn mức; bạn vẫn có thể xem, lưu, dọn dữ liệu và tải kết quả cũ."
+        )
+
+
+@dataclass(frozen=True)
+class ComputeLimits:
+    limit_seconds: float
+    window_seconds: int
+
+    @classmethod
+    def configured(cls):
+        limit = float(os.environ.get("NEUROSTUDIO_CPU_SECONDS_DAILY", "3600"))
+        window = int(os.environ.get("NEUROSTUDIO_CPU_WINDOW_SECONDS", "86400"))
+        if not math.isfinite(limit) or limit <= 0 or window < 1:
+            raise ValueError("Compute limits must be positive numbers")
+        return cls(limit, window)
 
 
 @dataclass(frozen=True)
@@ -157,6 +187,17 @@ def metadata_size(db, owner):
         "(SELECT id FROM projects WHERE owner_id=? UNION SELECT id FROM archived_projects WHERE owner_id=?)",
         (owner, owner),
     ).fetchone()[0]
+    total += db.execute(
+        "SELECT coalesce(sum(length(CAST(title AS BLOB)) + length(CAST(note AS BLOB))),0) "
+        "FROM experiment_notes WHERE run_id IN (SELECT id FROM jobs WHERE owner_id=?)",
+        (owner,),
+    ).fetchone()[0]
+    total += db.execute(
+        "SELECT coalesce(sum(length(CAST(project_id AS BLOB)) + length(CAST(run_id AS BLOB))),0) "
+        "FROM experiment_choices WHERE project_id IN "
+        "(SELECT id FROM projects WHERE owner_id=? UNION SELECT id FROM archived_projects WHERE owner_id=?)",
+        (owner, owner),
+    ).fetchone()[0]
     return total
 
 
@@ -230,12 +271,230 @@ def allowance(workspace, job_id):
     )
 
 
-def discard_unpublished(workspace, job, error):
+def _has_compute_table(db) -> bool:
+    return (
+        db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='job_compute'"
+        ).fetchone()
+        is not None
+    )
+
+
+def _has_compute_heartbeat_column(db) -> bool:
+    return any(
+        row[1] == "last_heartbeat_at"
+        for row in db.execute("PRAGMA table_info(job_compute)").fetchall()
+    )
+
+
+def record_compute_heartbeat(db, *, job_id: str, now: float) -> None:
+    if not _has_compute_table(db) or not _has_compute_heartbeat_column(db):
+        return
+    db.execute(
+        "UPDATE job_compute SET last_heartbeat_at=? "
+        "WHERE job_id=? AND finished_at IS NULL AND started_at IS NOT NULL "
+        "AND (last_heartbeat_at IS NULL OR last_heartbeat_at < ?)",
+        (now, job_id, now),
+    )
+
+
+def record_compute_state(
+    db,
+    *,
+    job_id: str,
+    owner_id: str | None,
+    state: str,
+    now: float,
+    kind: str = "",
+    compute_seconds: float | None = None,
+    finished_at: float | None = None,
+    last_activity: float | None = None,
+):
+    if not _has_compute_table(db):
+        return
+    has_heartbeat = _has_compute_heartbeat_column(db)
+    cols = (
+        "started_at, finished_at, compute_seconds, last_heartbeat_at"
+        if has_heartbeat
+        else "started_at, finished_at, compute_seconds"
+    )
+    row = db.execute(
+        f"SELECT {cols} FROM job_compute WHERE job_id=?",
+        (job_id,),
+    ).fetchone()
+    if row is None:
+        job_row = db.execute(
+            "SELECT owner_id, kind, created FROM jobs WHERE id=?", (job_id,)
+        ).fetchone()
+        if not job_row:
+            return
+        db.execute(
+            "INSERT OR IGNORE INTO job_compute(job_id,owner_id,kind,queued_at,compute_seconds) "
+            "VALUES(?,?,?,?,0.0)",
+            (job_id, job_row["owner_id"], kind or job_row["kind"], job_row["created"]),
+        )
+        row = db.execute(
+            f"SELECT {cols} FROM job_compute WHERE job_id=?",
+            (job_id,),
+        ).fetchone()
+    if state in {"PREPARING", "RUNNING", "EVALUATING"}:
+        if has_heartbeat:
+            if state == "PREPARING":
+                db.execute(
+                    "UPDATE job_compute SET started_at=coalesce(started_at,?), "
+                    "finished_at=NULL, terminal_state=NULL WHERE job_id=?",
+                    (now, job_id),
+                )
+            else:
+                db.execute(
+                    "UPDATE job_compute SET started_at=coalesce(started_at,?), "
+                    "last_heartbeat_at=coalesce(last_heartbeat_at,?), "
+                    "finished_at=NULL, terminal_state=NULL WHERE job_id=?",
+                    (now, now, job_id),
+                )
+        else:
+            db.execute(
+                "UPDATE job_compute SET started_at=coalesce(started_at,?), finished_at=NULL, terminal_state=NULL "
+                "WHERE job_id=?",
+                (now, job_id),
+            )
+        return
+    if state == "QUEUED":
+        delta = (
+            max(0.0, float(compute_seconds))
+            if compute_seconds is not None
+            else (
+                max(0.0, now - row["started_at"])
+                if row["started_at"] is not None
+                else 0.0
+            )
+        )
+        if has_heartbeat:
+            db.execute(
+                "UPDATE job_compute SET started_at=NULL, last_heartbeat_at=NULL, "
+                "finished_at=NULL, terminal_state=NULL, "
+                "compute_seconds=coalesce(compute_seconds,0.0)+? WHERE job_id=?",
+                (delta, job_id),
+            )
+        else:
+            db.execute(
+                "UPDATE job_compute SET started_at=NULL, finished_at=NULL, terminal_state=NULL, "
+                "compute_seconds=coalesce(compute_seconds,0.0)+? WHERE job_id=?",
+                (delta, job_id),
+            )
+        return
+    if state in TERMINAL_STATES and row["finished_at"] is None:
+        if compute_seconds is not None:
+            delta = max(0.0, float(compute_seconds))
+            effective_finished_at = now if finished_at is None else float(finished_at)
+        elif state == "INTERRUPTED":
+            # Recovery after an outage must never charge server downtime to user CPU quota.
+            started = row["started_at"]
+            heartbeat = row["last_heartbeat_at"] if has_heartbeat else None
+            if started is None:
+                delta = 0.0
+                effective_finished_at = (
+                    now if finished_at is None else float(finished_at)
+                )
+            else:
+                started_ts = float(started)
+                if heartbeat is not None:
+                    anchor = max(started_ts, float(heartbeat))
+                elif last_activity is not None:
+                    anchor = max(started_ts, float(last_activity))
+                else:
+                    anchor = started_ts
+                delta = max(0.0, anchor - started_ts)
+                effective_finished_at = (
+                    anchor if finished_at is None else float(finished_at)
+                )
+        else:
+            delta = (
+                max(0.0, now - row["started_at"])
+                if row["started_at"] is not None
+                else 0.0
+            )
+            effective_finished_at = now if finished_at is None else float(finished_at)
+        db.execute(
+            "UPDATE job_compute SET finished_at=?, terminal_state=?, "
+            "compute_seconds=coalesce(compute_seconds,0.0)+? WHERE job_id=?",
+            (effective_finished_at, state, delta, job_id),
+        )
+
+
+def compute_usage(db, workspace, *, now: float | None = None) -> dict | None:
+    owner = workspace.owner_id
+    if not owner:
+        return None
+    limits = ComputeLimits.configured()
+    now_ts = time.time() if now is None else float(now)
+    if not _has_compute_table(db):
+        return {
+            "used_seconds": 0.0,
+            "limit_seconds": limits.limit_seconds,
+            "window_seconds": limits.window_seconds,
+            "remaining_seconds": limits.limit_seconds,
+            "reset_at": None,
+        }
+    cutoff = now_ts - limits.window_seconds
+    completed = db.execute(
+        "SELECT finished_at, compute_seconds FROM job_compute "
+        "WHERE owner_id=? AND finished_at IS NOT NULL AND finished_at>? AND compute_seconds>0 "
+        "ORDER BY finished_at ASC",
+        (owner, cutoff),
+    ).fetchall()
+    active = db.execute(
+        "SELECT jc.started_at, coalesce(jc.compute_seconds, 0.0) AS prior "
+        "FROM job_compute jc JOIN jobs j ON j.id=jc.job_id "
+        f"WHERE jc.owner_id=? AND j.{ACTIVE}",
+        (owner,),
+    ).fetchall()
+    active_used = 0.0
+    earliest_started = None
+    for row in active:
+        active_used += float(row["prior"] or 0.0)
+        if row["started_at"] is not None:
+            started = float(row["started_at"])
+            active_used += max(0.0, now_ts - started)
+            if earliest_started is None or started < earliest_started:
+                earliest_started = started
+    used = sum(float(r["compute_seconds"]) for r in completed) + active_used
+    reset_at = None
+    if used >= limits.limit_seconds:
+        remaining = used
+        for row in completed:
+            remaining -= float(row["compute_seconds"])
+            if remaining < limits.limit_seconds:
+                reset_at = float(row["finished_at"]) + limits.window_seconds
+                break
+        if reset_at is None:
+            anchor = earliest_started if earliest_started is not None else now_ts
+            reset_at = anchor + limits.window_seconds
+    return {
+        "used_seconds": round(used, 3),
+        "limit_seconds": limits.limit_seconds,
+        "window_seconds": limits.window_seconds,
+        "remaining_seconds": round(max(0.0, limits.limit_seconds - used), 3),
+        "reset_at": round(reset_at, 3) if reset_at is not None else None,
+    }
+
+
+def check_compute(db, workspace, *, now: float | None = None):
+    if workspace.owner_id is None:
+        return
+    report = compute_usage(db, workspace, now=now)
+    if report and report["used_seconds"] >= report["limit_seconds"]:
+        raise CpuQuotaExceeded(
+            report["reset_at"], report["used_seconds"], report["limit_seconds"]
+        )
+
+
+def discard_unpublished(workspace, job, error, *, compute_seconds: float | None = None):
     """An over-budget computation has never published any result. Retain the failure record."""
     from .personal_data import drain_removals, schedule
-    import time
 
     key = job["id"]
+    now = time.time()
     with workspace.connect(write=True) as db:
         owner = workspace.owner_id
         paths = {"runs/" + key}
@@ -250,6 +509,15 @@ def discard_unpublished(workspace, job, error):
         schedule(db, workspace, paths)
         db.execute(
             "UPDATE jobs SET state='FAILED',updated=?,error=? WHERE id=? AND owner_id=?",
-            (time.time(), str(error), key, owner),
+            (now, str(error), key, owner),
+        )
+        record_compute_state(
+            db,
+            job_id=key,
+            owner_id=owner,
+            state="FAILED",
+            now=now,
+            kind=job["kind"],
+            compute_seconds=compute_seconds,
         )
     drain_removals(workspace)

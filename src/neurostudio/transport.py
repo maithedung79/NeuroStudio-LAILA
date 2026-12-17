@@ -25,6 +25,8 @@ CPU_TASKS = {
     "profile",
     "clean",
     "preview",
+    "exploration",
+    "exploration_export",
 }
 TRAIN_FILES = {
     "pipeline.joblib",
@@ -36,7 +38,15 @@ TRAIN_FILES = {
     "predictions.json",
     "history.json",
 }
-PARENT_FILES = TRAIN_FILES | {"study.json", "test-evaluation.json"}
+EXPLORATION_FILES = {
+    "pipeline.joblib",
+    "config.json",
+    "result.json",
+    "sample.json",
+    "dataset-source.json",
+    "clusters.csv",
+}
+PARENT_FILES = TRAIN_FILES | EXPLORATION_FILES | {"study.json", "test-evaluation.json"}
 CSV_FILES = {"train.csv", "validation.csv", "test.csv", "source.csv"}
 INPUT_FILES = CSV_FILES | PARENT_FILES
 
@@ -44,7 +54,9 @@ INPUT_FILES = CSV_FILES | PARENT_FILES
 def output_files(kind: str) -> set[str]:
     if kind == "train":
         return TRAIN_FILES
-    if kind == "export":
+    if kind == "exploration":
+        return EXPLORATION_FILES
+    if kind in {"export", "exploration_export"}:
         return {"export.zip", "result.json"}
     if kind in {"import", "clean"}:
         return {"data.csv", "result.json"}

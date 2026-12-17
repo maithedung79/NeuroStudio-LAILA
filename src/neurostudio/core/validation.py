@@ -1,6 +1,6 @@
 from __future__ import annotations
 import math
-from .schema import Project
+from .schema import Project, effective_input_mode
 from .registry import REGISTRY,ESTIMATORS
 from ..engine.layers import LAYER_SPECS,validate_parameter,infer_layer
 
@@ -127,7 +127,7 @@ def validate(project: Project):
                 max_rank = r
             scalers = [n for n in nodes.values() if n.type in ("StandardScaler", "MinMaxScaler")]
             if len(scalers) > 1: err("SCALER", "Chọn một scaler duy nhất.", scalers[1].id, "data")
-            if project.backend == "torch":
+            if project.backend == "torch" and effective_input_mode(project) == "image":
                 bad_mod = next((n.id for n in nodes.values() if n.type not in ("Dataset", "Split")), None)
                 if bad_mod:
                     err("MODALITY", "Ảnh dùng augmentation/normalize trong cấu hình dữ liệu.", bad_mod, "data")
@@ -163,7 +163,13 @@ def validate(project: Project):
                 if t == "Input":
                     s = p["shape"]
                     if len(s) < 2 or s[0] != "B" or any(type(x) is not int or x < 1 for x in s[1:]): raise GraphError("Shape cần [B, kích thước dương...].")
-                    if s != ["B", 3, project.data.image_size, project.data.image_size]: raise GraphError("Input cần khớp ảnh RGB và image_size trong Data Lab.")
+                    mode = effective_input_mode(project)
+                    if mode == "image":
+                        if s != ["B", 3, project.data.image_size, project.data.image_size]: raise GraphError("Input cần khớp ảnh RGB và image_size trong Data Lab.")
+                    elif mode == "tabular":
+                        if len(s) != 2: raise GraphError("Đầu vào bảng PyTorch cần shape [B, F] (2 chiều, F ≥ 1).")
+                    elif mode in ("sequence_cl", "sequence_lf"):
+                        if len(s) != 3: raise GraphError("Đầu vào chuỗi 1D cần shape [B, C, L] hoặc [B, L, F] (3 chiều).")
                 elif t in LAYER_SPECS:
                     s,params=infer_layer(t,p,ins)
                     if t.startswith('InstanceNorm') and math.prod(ins[0][2:])<=1:raise GraphError('InstanceNorm training needs more than one spatial element per channel.')

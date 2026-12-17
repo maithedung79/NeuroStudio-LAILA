@@ -5,86 +5,51 @@ import { WorkspaceError } from '../auth/bootstrap/session';
 import type { StudioApi } from '../auth/bootstrap/session';
 import { Dialog } from './ProjectLibrary';
 import type { SavedProject } from './ProjectLibrary';
+import { clearDraft, readDraft, saveDraft, validSplit } from './draftStorage.js';
+import type { StoredDraft } from './draftStorage.js';
+
+export { validSplit };
 
 type Project = SavedProject['project'];
-type Draft = { id: string; revision: number; project: Project; edited: number };
+type Draft = StoredDraft<Project>;
 
 const partitions = ['train', 'validation', 'test'] as const;
 
-export function validSplit(data: Project['data']) {
-  return partitions.every(key => data[key] > 0 && data[key] < 1) &&
-    Math.abs(data.train + data.validation + data.test - 1) <= 1e-6;
-}
-
-function key(folder: string) {
-  // Independent tabs can edit the same project. Do not share a single localStorage slot.
-  return 'laila:personal-draft:v1:' + folder;
-}
-
-function clear(folder: string) {
-  try {
-    sessionStorage.removeItem(key(folder));
-  } catch {
-    // Browsers may disable storage. Saving to SQLite remains available.
-  }
-}
-
 export function useLocalDraft(
-  folder: string | undefined, record: SavedProject | null, project: Project | null, dirty: boolean,
+  storageKey: string | undefined, record: SavedProject | null, project: Project | null, dirty: boolean,
 ) {
   const tracked = useRef<string | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   useEffect(() => {
-    if (!folder) return;
+    if (!storageKey) return;
     if (!dirty || !record || !project) {
       // Never remove a previous draft while the initial recovery dialog is mounting.
-      if (tracked.current === folder) clear(folder);
+      if (tracked.current === storageKey) clearDraft(storageKey);
       tracked.current = null;
       setUnavailable(false);
       return;
     }
     const item: Draft = { id: record.id, revision: record.revision, project, edited: Date.now() };
-    try {
-      sessionStorage.setItem(key(folder), JSON.stringify(item));
-      tracked.current = folder;
+    if (saveDraft(storageKey, item)) {
+      tracked.current = storageKey;
       setUnavailable(false);
-    } catch {
-      // A stale partial edit must not masquerade as the most recent version.
-      clear(folder);
+    } else {
+      tracked.current = null;
       setUnavailable(true);
     }
-  }, [folder, record, project, dirty]);
+  }, [storageKey, record, project, dirty]);
   return unavailable;
 }
 
-function read(folder: string, projects: SavedProject[]): Draft | null {
-  try {
-    const raw = sessionStorage.getItem(key(folder));
-    if (!raw) return null;
-    const item: Draft = JSON.parse(raw);
-    if (typeof item.id !== 'string' || !Number.isSafeInteger(item.revision) || item.revision < 1 ||
-        !Number.isFinite(item.edited) || typeof item.project?.name !== 'string' ||
-        !item.project.data || !Array.isArray(item.project.graphs)) return null;
-    const current = projects.find(p => p.id === item.id);
-    if (JSON.stringify(current?.project) === JSON.stringify(item.project)) {
-      clear(folder);
-      return null;
-    }
-    return item;
-  } catch {
-    return null;
-  }
-}
-
-export function LocalDraftRecovery({ folder, projects, api, copyName, open, download }: {
-  folder: string;
+export function LocalDraftRecovery({ storageKey, projects, api, copyName, open, download }: {
+  storageKey: string;
   projects: SavedProject[];
   api: StudioApi;
   copyName: (name: string) => string;
   open: (entry: SavedProject) => void;
   download: (name: string, project: Project) => void;
 }) {
-  const [item, setItem] = useState(() => read(folder, projects));
+  const [item, setItem] = useState(() => readDraft(storageKey, projects));
   const [repairSplit] = useState(() => item && !validSplit(item.project.data));
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
@@ -96,7 +61,7 @@ export function LocalDraftRecovery({ folder, projects, api, copyName, open, down
   const invalid = !validSplit(item.project.data);
   const discard = () => {
     if (!busy && window.confirm(en ? 'Discard this unsaved draft?' : 'Bỏ bản nháp chưa lưu này?')) {
-      clear(folder);
+      clearDraft(storageKey);
       setItem(null);
     }
   };
@@ -108,7 +73,7 @@ export function LocalDraftRecovery({ folder, projects, api, copyName, open, down
       const entry = copy
         ? await api('/projects', { ...item.project, name: copyName(item.project.name) })
         : await api('/projects/' + item.id, { revision: item.revision, project: item.project }, 'PUT');
-      clear(folder);
+      clearDraft(storageKey);
       setItem(null);
       open(entry);
     } catch (error) {

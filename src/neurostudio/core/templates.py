@@ -24,6 +24,77 @@ def template(name="iris"):
         return Project(name="Iris • Bông hoa đầu tiên", graphs=[data, chain("model", [("LogisticRegression", {"C": 1.0, "max_iter": 500})]), exp])
     if name=='regression':
         return Project(name='Hồi quy · Giá trị liên tục',task='regression',data={'dataset_id':'diabetes','target':'target','stratify':False},graphs=[data,chain('model',[('Ridge',{'alpha':1.})]),exp])
+    if name == "iris_mlp":
+        return Project(
+            name="Iris · PyTorch MLP",
+            backend="torch",
+            classes=3,
+            data={"dataset_id": "iris", "target": "target", "input_mode": "tabular"},
+            training={"epochs": 8, "batch_size": 16, "learning_rate": 0.01, "device": "cpu"},
+            graphs=[
+                data,
+                chain(
+                    "model",
+                    [
+                        ("Input", {"shape": ["B", 4]}),
+                        ("Linear", {"in_features": 4, "out_features": 16, "bias": True}),
+                        ("ReLU", {}),
+                        ("Linear", {"in_features": 16, "out_features": 3, "bias": True}),
+                        ("Output", {}),
+                    ],
+                ),
+                exp,
+            ],
+        )
+    if name == "iris_seq":
+        return Project(
+            name="Iris · Conv1D + GRU 1D",
+            backend="torch",
+            classes=3,
+            data={"dataset_id": "iris", "target": "target", "input_mode": "sequence_cl"},
+            training={"epochs": 8, "batch_size": 16, "learning_rate": 0.01, "device": "cpu"},
+            graphs=[
+                data,
+                chain(
+                    "model",
+                    [
+                        ("Input", {"shape": ["B", 1, 4]}),
+                        (
+                            "Conv1D",
+                            {
+                                "in_channels": 1,
+                                "out_channels": 8,
+                                "kernel_size": 3,
+                                "stride": 1,
+                                "padding": 1,
+                                "dilation": 1,
+                                "groups": 1,
+                                "bias": True,
+                                "padding_mode": "zeros",
+                            },
+                        ),
+                        ("ReLU", {}),
+                        ("Permute", {"dims": [0, 2, 1]}),
+                        (
+                            "GRU",
+                            {
+                                "input_size": 8,
+                                "hidden_size": 8,
+                                "num_layers": 1,
+                                "bias": True,
+                                "batch_first": True,
+                                "dropout": 0.0,
+                                "bidirectional": False,
+                                "output_mode": "last",
+                            },
+                        ),
+                        ("Linear", {"in_features": 8, "out_features": 3, "bias": True}),
+                        ("Output", {}),
+                    ],
+                ),
+                exp,
+            ],
+        )
     if name != "cifar10":
         raise ValueError("UNKNOWN_TEMPLATE")
     return Project(name="CIFAR-10 • CNN của tôi", backend="torch", classes=10,

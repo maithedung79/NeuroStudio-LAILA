@@ -1,12 +1,47 @@
 import packageInfo from '../package.json';
 import {AccountMode} from './auth/AccountMode';
 import {accountGuide} from './auth/accountGuide';
-import React,{useContext} from 'react';
-import {ExternalLink,BookOpen,Info,RefreshCw} from 'lucide-react';
+import type {StudioApi} from './auth/bootstrap/session';
+import React,{useContext,useState} from 'react';
+import {ExternalLink,BookOpen,Download,Info,ShieldCheck} from 'lucide-react';
+import {PrivacyPolicy, downloadAccountDiagnostics} from './PrivacyPolicy';
 import {getLanguage,t} from './i18n';
 const website='http://laila.thvphuong.id.vn/';
 export function AboutUs(){const en=getLanguage()==='en';return <div className="content"><div className="page-heading"><div><div className="eyebrow">NEURO STUDIO</div><h1>{en?'About LAILA':'Về LAILA'}</h1><p className="release-version">Neuro Studio {packageInfo.version}</p><p className="subtitle">{en?'A visual workspace for learning and applying machine learning.':t('Không gian trực quan để học và ứng dụng machine learning.')}</p></div><Info size={30}/></div><div className="grid-two"><section className="card"><img className="laila-logo" src="/laila-logo.webp" alt="LAILA logo"/><h2>{en?'Product development team':t('Đội ngũ phát triển sản phẩm')}</h2><strong>LAILA Technical Team</strong><p>{en?'Team credits will be updated as the project develops.':t('Thông tin thành viên sẽ được cập nhật trong các phiên bản tiếp theo.')}</p></section><section className="card"><h2>{en?'About LAILA':'Về LAILA'}</h2><p>{en?'LAILA is the Le Quy Don AI Club: Learning and Applying. The club brings students together to explore artificial intelligence through shared learning, hands-on projects and community activities.':t('LAILA là câu lạc bộ AI Lê Quý Đôn, với tinh thần học hỏi và ứng dụng. Câu lạc bộ kết nối học sinh qua hoạt động học tập, thực hành dự án và chia sẻ kiến thức AI.')}</p><p><a className="text-btn" href={website} target="_blank" rel="noreferrer">Website LAILA <ExternalLink size={14}/></a></p><p><a className="text-btn" href="https://www.facebook.com/profile.php?id=61580590178314" target="_blank" rel="noreferrer">Facebook <ExternalLink size={14}/></a></p></section></div></div>}
-export function UserGuide({onNavigate}:{onNavigate:(page:string)=>void}){const en=getLanguage()==='en';const accountMode=useContext(AccountMode);const sections=accountMode?accountGuide(en):en?[
+export function PrivacyPage({onNavigate,isAccount}:{onNavigate:(page:string)=>void;isAccount:boolean}){
+ const en=getLanguage()==='en';
+ return <div className="content">
+  <div className="page-heading">
+   <div>
+    <div className="eyebrow">NEURO STUDIO</div>
+    <h1>{en?'Privacy & data policy':'Quyền riêng tư & Chính sách dữ liệu'}</h1>
+   </div>
+   <ShieldCheck size={30}/>
+  </div>
+  <PrivacyPolicy/>
+  <div className="row spaced">
+   {isAccount&&<button className="secondary" onClick={()=>onNavigate('account')}>{en?'Open My account':'Mở Tài khoản của tôi'}</button>}
+   <button className="secondary" onClick={()=>onNavigate('guide')}>{en?'Open User guide':'Mở Hướng dẫn'}</button>
+   <button className="primary" onClick={()=>onNavigate('home')}>{en?'My projects':'Dự án của tôi'}</button>
+  </div>
+ </div>;
+}
+
+export function UserGuide({onNavigate,api}:{onNavigate:(page:string)=>void;api?:StudioApi}){const en=getLanguage()==='en';const accountMode=useContext(AccountMode);const [diagBusy,setDiagBusy]=useState(false);const [diagStatus,setDiagStatus]=useState('');const [diagErr,setDiagErr]=useState(false);
+ async function triggerDiagnostics(){
+  if(!api||diagBusy)return;
+  setDiagBusy(true);setDiagStatus('');setDiagErr(false);
+  try{
+   await downloadAccountDiagnostics(api);
+   setDiagStatus(en?'Anonymous diagnostics JSON downloaded.':'Đã tải tệp JSON chẩn đoán ẩn danh.');
+  }catch{
+   setDiagErr(true);
+   setDiagStatus(en?'Could not download diagnostics right now.':'Chưa thể tải JSON chẩn đoán lúc này.');
+  }finally{
+   setDiagBusy(false);
+  }
+ }
+ const sections=accountMode?accountGuide(en):en?[
  ['Get started','Choose a demo on My projects. CPU demos use offline data. Open System & setup to prepare your training environment.','home'],
  ['Bring your data','Import CSV, image folders or a task dataset ZIP. Select the target and features. Keep validation/test separate from training; Task Studio supports explicit split manifests.','home'],
  ['Build and connect','In Model Lab, select a block to edit parameters. Select a connection and press Delete or Backspace, or remove it in the Connections list. Recommendations suggest compatible additions; you decide whether to apply them.','home'],
@@ -23,4 +58,4 @@ export function UserGuide({onNavigate}:{onNavigate:(page:string)=>void}){const e
  [t('Đánh giá và export'),t('Tune bằng validation, sau đó đánh giá trên test độc lập. Export gồm code, preprocessing, config và weights; không kèm dữ liệu gốc.'),'home'],
  [t('Sao lưu và cập nhật'),t('Backup workspace trước khi cập nhật. Dừng launcher, thay source rồi chạy lại với cùng data directory. Restore luôn tạo thư mục mới.'),'setup'],
  [t('Pretrained và custom code'),t('Weights pretrained được tải lần đầu và cache. Custom Python metric/loss chạy trên máy với quyền của user hiện tại, được lưu cùng run và export. Chỉ dùng code do bạn viết hoặc tin cậy.'),'tasks'],
- [t('Khắc phục lỗi'),t('Nếu CUDA không khả dụng, cài engine có CUDA trong Máy & cài đặt. Giảm batch/image size khi thiếu bộ nhớ. Hủy job tại Task Manager; dữ liệu và metadata dự án được giữ.'),'setup']];return <div className="content"><div className="page-heading"><h1>{en?'User guide':'Hướng dẫn'}</h1><BookOpen size={28}/></div><p className="subtitle">{en?'From your first dataset to an independent Python model.':t('Từ dataset đầu tiên tới model Python chạy độc lập.')}</p>{sections.map(([title,body,page],i)=><details className="card" key={title} open={i===0}><summary>{i+1}. {title}</summary><p>{body}</p><button className="secondary" onClick={()=>onNavigate(page)}>{en?'Open workspace':t('Mở trang tương ứng')}</button></details>)}{!accountMode&&<section className="card"><h2>{en?'Safe bug reporting':'Báo lỗi an toàn'}</h2><p>{en?'Download redacted diagnostics JSON (excludes datasets, model weights, local home paths and credentials). Never attach raw private CSV/images when reporting an issue.':'Tải tệp JSON chẩn đoán đã ẩn thông tin nhạy cảm (không gồm dữ liệu gốc, trọng số mô hình, đường dẫn thư mục người dùng và thông tin xác thực). Không đính kèm dữ liệu riêng tư khi báo lỗi.'}</p><a className="secondary" href="/api/v1/system/diagnostics" download="laila-diagnostics.json">{en?'Download diagnostics JSON':'Tải JSON chẩn đoán'}</a></section>}</div>}
+ [t('Khắc phục lỗi'),t('Nếu CUDA không khả dụng, cài engine có CUDA trong Máy & cài đặt. Giảm batch/image size khi thiếu bộ nhớ. Hủy job tại Task Manager; dữ liệu và metadata dự án được giữ.'),'setup']];return <div className="content"><div className="page-heading"><h1>{en?'User guide':'Hướng dẫn'}</h1><BookOpen size={28}/></div><p className="subtitle">{en?'From your first dataset to an independent Python model.':t('Từ dataset đầu tiên tới model Python chạy độc lập.')}</p>{sections.map(([title,body,page],i)=><details className="card" key={title} open={i===0}><summary>{i+1}. {title}</summary><p>{body}</p><button className="secondary" onClick={()=>onNavigate(page)}>{en?'Open workspace':t('Mở trang tương ứng')}</button></details>)}{accountMode&&<section className="card"><h2>{en?'Privacy & anonymous bug reporting':'Quyền riêng tư & báo lỗi ẩn danh'}</h2><p>{en?'Download redacted diagnostics JSON (excludes server paths, emails, credentials, raw datasets, and other accounts). Never attach raw private CSV files when reporting an issue.':'Tải tệp JSON chẩn đoán ẩn danh cho tài khoản của bạn (không gồm đường dẫn máy chủ, email, khóa phiên, dữ liệu gốc hay thông tin tài khoản khác). Không đính kèm tệp CSV riêng tư khi báo lỗi.'}</p><div className="row">{api&&<button type="button" className="secondary" disabled={diagBusy} onClick={()=>void triggerDiagnostics()}><Download size={15}/>{en?'Download anonymous diagnostics JSON':'Tải JSON chẩn đoán ẩn danh'}</button>}<button type="button" className="secondary" onClick={()=>onNavigate('privacy')}>{en?'Privacy & data policy':'Quyền riêng tư & Chính sách dữ liệu'}</button></div>{diagStatus&&<p role={diagErr?'alert':'status'} className={diagErr?'error-text':'fine'}>{diagStatus}</p>}</section>}{!accountMode&&<section className="card"><h2>{en?'Safe bug reporting':'Báo lỗi an toàn'}</h2><p>{en?'Download redacted diagnostics JSON (excludes datasets, model weights, local home paths and credentials). Never attach raw private CSV/images when reporting an issue.':'Tải tệp JSON chẩn đoán đã ẩn thông tin nhạy cảm (không gồm dữ liệu gốc, trọng số mô hình, đường dẫn thư mục người dùng và thông tin xác thực). Không đính kèm dữ liệu riêng tư khi báo lỗi.'}</p><a className="secondary" href="/api/v1/system/diagnostics" download="laila-diagnostics.json">{en?'Download diagnostics JSON':'Tải JSON chẩn đoán'}</a></section>}</div>}

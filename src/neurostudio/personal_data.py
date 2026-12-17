@@ -89,8 +89,24 @@ def choices(db, workspace):
     }
 
 
-def _confirmation(workspace, target, ids):
-    return fingerprint([workspace.owner_id, target, sorted(ids)])
+def _confirmation(db, workspace, target, ids):
+    owner = workspace.owner_id
+    snapshot = [owner, target, sorted(ids)]
+    if ids and target in ("trash", "runs"):
+        # Notebook edits do not change job IDs. Bind the confirmation to the
+        # affected revisions and best-run choices without reading note contents.
+        archived = " AND j.project_id IN (SELECT id FROM archived_projects WHERE owner_id=?)"
+        rows = db.execute(
+            "SELECT j.id, n.revision, c.project_id FROM jobs j "
+            "LEFT JOIN experiment_notes n ON n.run_id=j.id "
+            "LEFT JOIN experiment_choices c ON c.project_id=j.project_id AND c.run_id=j.id "
+            "WHERE j.owner_id=? AND (n.run_id IS NOT NULL OR c.project_id IS NOT NULL)"
+            + (archived if target == "trash" else "")
+            + " ORDER BY j.id",
+            (owner, owner) if target == "trash" else (owner,),
+        )
+        snapshot.extend(tuple(row) for row in rows)
+    return fingerprint(snapshot)
 
 
 def storage_status(workspace):
@@ -98,10 +114,11 @@ def storage_status(workspace):
         report = quota.usage(db, workspace)
         report.update(
             busy=bool(workspace._active_count(db)),
+            compute=quota.compute_usage(db, workspace),
             actions={
                 target: {
                     "count": len(ids),
-                    "confirmation": _confirmation(workspace, target, ids),
+                    "confirmation": _confirmation(db, workspace, target, ids),
                 }
                 for target, ids in choices(db, workspace).items()
             },
@@ -173,11 +190,27 @@ def erase_personal_data(db, workspace):
         raise ValueError("Account required")
     schedule(db, workspace, quota.locations(db, workspace.root, owner))
     db.execute(
+        "DELETE FROM experiment_notes WHERE run_id IN (SELECT id FROM jobs WHERE owner_id=?)",
+        (owner,),
+    )
+    db.execute(
+        "DELETE FROM experiment_choices WHERE project_id IN "
+        "(SELECT id FROM projects WHERE owner_id=? UNION SELECT id FROM archived_projects WHERE owner_id=?)",
+        (owner, owner),
+    )
+    db.execute(
         "DELETE FROM versions WHERE project_id IN (SELECT id FROM projects WHERE owner_id=? "
         "UNION SELECT id FROM archived_projects WHERE owner_id=?)",
         (owner, owner),
     )
-    for table in ("jobs", "datasets", "projects", "archived_projects", "progress"):
+    for table in (
+        "job_compute",
+        "jobs",
+        "datasets",
+        "projects",
+        "archived_projects",
+        "progress",
+    ):
         db.execute(f"DELETE FROM {table} WHERE owner_id=?", (owner,))
 
 
@@ -192,12 +225,23 @@ def cleanup(store: CurrentWorkspace, body: Cleanup):
     with store.connect(write=True) as db:
         idle(db, store)
         selected = choices(db, store)[target]
-        if body.confirmation != _confirmation(store, target, selected):
+        if body.confirmation != _confirmation(db, store, target, selected):
             raise Conflict(
                 "ACCOUNT_CHANGED: Dữ liệu đã thay đổi. Cập nhật lại trước khi xác nhận."
             )
         before = quota.locations(db, store.root, owner)
         if target == "trash":
+            db.execute(
+                "DELETE FROM experiment_notes WHERE run_id IN "
+                "(SELECT id FROM jobs WHERE project_id IN "
+                "(SELECT id FROM archived_projects WHERE owner_id=?) AND owner_id=?)",
+                (owner, owner),
+            )
+            db.execute(
+                "DELETE FROM experiment_choices WHERE project_id IN "
+                "(SELECT id FROM archived_projects WHERE owner_id=?)",
+                (owner,),
+            )
             for table in ("versions", "jobs"):
                 db.execute(
                     f"DELETE FROM {table} WHERE project_id IN "
@@ -207,6 +251,16 @@ def cleanup(store: CurrentWorkspace, body: Cleanup):
                 )
             db.execute("DELETE FROM archived_projects WHERE owner_id=?", (owner,))
         elif target == "runs":
+            db.execute(
+                "DELETE FROM experiment_notes WHERE run_id IN "
+                "(SELECT id FROM jobs WHERE owner_id=?)",
+                (owner,),
+            )
+            db.execute(
+                "DELETE FROM experiment_choices WHERE project_id IN "
+                "(SELECT id FROM projects WHERE owner_id=? UNION SELECT id FROM archived_projects WHERE owner_id=?)",
+                (owner, owner),
+            )
             db.execute("DELETE FROM jobs WHERE owner_id=?", (owner,))
         else:
             db.executemany(

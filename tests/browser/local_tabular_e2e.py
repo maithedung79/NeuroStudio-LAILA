@@ -18,6 +18,40 @@ def _projects(page):
     return page.evaluate("async () => (await fetch('/api/v1/projects')).json()")
 
 
+def test_cancelled_reload_rechecks_graph(page, python: str, work: Path):
+    with studio(python, work / "cancel-reload", free_port(), local=True) as url:
+        page.goto(url)
+        page.locator(".demo-card").first.click()
+        train = page.get_by_label("train %", exact=True)
+        validation = page.get_by_label("validation %", exact=True)
+        for pending, ratio in ((False, 65), (True, 60)):
+            train.fill(str(ratio))
+            expect(page.locator(".diagnostics")).to_contain_text("95%")
+            if pending:
+                # Hold only the first validation until SessionGate aborts it.
+                held = []
+                page.route("**/api/v1/graphs/validate", lambda route: held.append(route), times=1)
+                with page.expect_request("**/api/v1/graphs/validate"):
+                    validation.fill(str(85 - ratio))
+            else:
+                validation.fill(str(85 - ratio))
+            page.once("dialog", lambda dialog: dialog.dismiss())
+            with page.expect_event("dialog") as prompt:
+                page.evaluate("location.reload()")
+            assert prompt.value.type == "beforeunload"
+            if pending:
+                held[0].continue_()
+            expect(page.locator(".saved")).to_have_text("Đã lưu", timeout=15000)
+            saved = _projects(page)[0]["project"]["data"]
+            assert (saved["train"], saved["validation"], saved["test"]) == (ratio / 100, (85 - ratio) / 100, 0.15)
+            expect(page.locator(".diagnostics")).to_have_count(0, timeout=8000)
+            nav(page, "Huấn luyện")
+            expect(page.get_by_role("button", name="Bắt đầu huấn luyện")).to_be_enabled()
+            nav(page, "Dữ liệu")
+        page.goto("about:blank")
+    print("PASS #103 dismiss reload during pending and in-flight graph validation")
+
+
 def test_51_onboarding_search_history_trash_and_restart(page, python: str, work: Path):
     ws = work / "local51"
     with studio(python, ws, free_port(), local=True) as url:
@@ -390,6 +424,7 @@ def main():
         context = browser.new_context(viewport=DESKTOP, accept_downloads=True, locale="vi-VN")
         page = context.new_page()
         work = Path(temp).resolve()
+        test_cancelled_reload_rechecks_graph(page, str(args.python.absolute()), work)
         test_retry_target(page, str(args.python.absolute()), work)
         test_studio_retry_revision(page, str(args.python.absolute()), work)
         test_51_onboarding_search_history_trash_and_restart(page, str(args.python.absolute()), work)

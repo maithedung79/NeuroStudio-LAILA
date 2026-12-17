@@ -45,7 +45,8 @@ export function TabularPredict({
     return () => { mounted.current = false; };
   }, [run?.id]);
 
-  if (!run || run.state !== 'COMPLETED' || manifest?.backend !== 'sklearn' || !features.length) {
+  const supportsRowPrediction = manifest?.backend === 'sklearn' || (manifest?.input_mode && manifest.input_mode !== 'image');
+  if (!run || run.state !== 'COMPLETED' || !supportsRowPrediction || !features.length) {
     return null;
   }
 

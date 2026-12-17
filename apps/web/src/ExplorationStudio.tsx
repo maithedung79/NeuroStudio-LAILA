@@ -11,7 +11,13 @@ import {
 } from 'recharts';
 import { getLanguage, t } from './i18n';
 import { statusNames, terminal } from './jobLabels';
-import { useStudioRun } from './useStudioRun';
+import { useStudioRun, type StudioRunBase } from './useStudioRun';
+
+type ColumnProfile = { columns?: { name: string }[] };
+type ProfileRun = StudioRunBase & {
+  spec?: { dataset?: { id: string } };
+  result?: ColumnProfile & { dataset?: { id: string }; profile?: ColumnProfile };
+};
 
 const colors = ['#365edc', '#7956cf', '#187347', '#b45309', '#be185d', '#0f766e'];
 const shapes: Array<'circle' | 'diamond' | 'triangle' | 'square' | 'star' | 'wye'> = [
@@ -45,9 +51,11 @@ type Props = {
   onError: (e: any) => void;
   initial?: {id:string;target:string};
   onSetup?: () => void;
+  tabularOnly?: boolean;
+  offline?: boolean;
 };
 
-export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initial }: Props) {
+export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initial, tabularOnly = false, offline = false }: Props) {
   const en = getLanguage() === 'en';
   const txt = (vi: string, english: string) => (en ? english : vi);
 
@@ -65,15 +73,20 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
     sample_limit: 1000,
     seed: 42,
   });
-  const { run, select, current, id: selected } = useStudioRun(api, onError);
-  const { run: requestedExport, select: selectExport } = useStudioRun(api, onError);
+  const { run, select, current, id: selected } = useStudioRun<StudioRunBase & { result?: any }>(api, onError);
+  const { run: requestedExport, select: selectExport } = useStudioRun<StudioRunBase & { result?: any }>(api, onError);
   const [busy, setBusy] = useState(false);
   const { run: profile, select: selectProfile, current: currentProfile, id: profileId } =
-    useStudioRun(api, onError);
+    useStudioRun<ProfileRun>(api, onError);
   const [requestingProfile, setRequestingProfile] = useState(false);
   const [featuresText, setFeaturesText] = useState('');
 
   const update = (k: string, v: any) => setConfig((c: any) => ({ ...c, [k]: v }));
+  useEffect(() => {
+    if (tabularOnly && config.projection === 'umap') {
+      setConfig((c: any) => ({ ...c, projection: 'pca' }));
+    }
+  }, [tabularOnly, config.projection]);
   function selectRun(id: string, initial: any = null) {
     select(id, initial);
     selectExport('');
@@ -106,7 +119,7 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
   const summary = profile?.result?.profile ?? profile?.result;
   const columns: string[] = builtin ?? (
     profileDataset === config.dataset_id && Array.isArray(summary?.columns)
-      ? summary.columns.map((c: any) => c.name) : []
+      ? summary.columns.map(c => c.name) : []
   );
   const loadingColumns = requestingProfile || !!(profile && !terminal.includes(profile.state));
 
@@ -290,9 +303,19 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
             <select value={config.projection} onChange={(e) => update('projection', e.target.value)}>
               <option value="pca">PCA</option>
               <option value="tsne">t-SNE</option>
-              <option value="umap">UMAP</option>
+              <option value="umap" disabled={tabularOnly}>
+                {tabularOnly ? txt('UMAP (chỉ hỗ trợ bản cục bộ)', 'UMAP (local engine only)') : 'UMAP'}
+              </option>
             </select>
           </label>
+          {tabularOnly && (
+            <p className="fine">
+              {txt(
+                'Worker Docker CPU cơ bản chỉ hỗ trợ PCA và t-SNE (không kèm gói UMAP).',
+                'The base Docker CPU worker supports PCA and t-SNE (UMAP is excluded).',
+              )}
+            </p>
+          )}
           {config.projection === 'tsne' &&
             number('perplexity', 'Perplexity', 2, 100, 1, fieldInvalid('PERPLEXITY'))}
           {config.projection === 'umap' && (
@@ -303,7 +326,7 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
           )}
           {number('sample_limit', t('Giới hạn số mẫu'), 10, 5000)}
           {number('seed', 'Random seed', 0, 2147483647)}
-          <button className="primary spaced" disabled={busy || !!active || emptySelection || loadingColumns}>
+          <button className="primary spaced" disabled={busy || offline || !!active || emptySelection || loadingColumns}>
             {t('Bắt đầu khám phá')}
           </button>
         </form>
@@ -415,7 +438,7 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
                 <div className="row spaced">
                   <button
                     className="secondary"
-                    disabled={busy || (!!exportJob && !terminal.includes(exportJob.state))}
+                    disabled={busy || offline || (!!exportJob && !terminal.includes(exportJob.state))}
                     onClick={() =>
                       act(async () => {
                         const job = await api('/exploration/' + run.id + '/export', {});
@@ -428,7 +451,11 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
                     {t('Xuất Python độc lập')}
                   </button>
                   {exportJob?.state === 'COMPLETED' && (
-                    <a className="primary" href={'/api/v1/runs/' + run.id + '/download'}>
+                    <a
+                      className="primary"
+                      href={'/api/v1/runs/' + run.id + '/download'}
+                      download={`NeuroStudio-exploration-${run.id.slice(0, 8)}.zip`}
+                    >
                       {t('Tải ZIP')}
                     </a>
                   )}

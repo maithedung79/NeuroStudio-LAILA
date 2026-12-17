@@ -8,6 +8,10 @@ import { Welcome } from './Welcome';
 import { EmailFlow } from './EmailFlow';
 import { bootstrap, confirmSession, emailLink, workspaceApi, WorkspaceError } from './session';
 import type { BrowserSession, WorkspaceSession } from './session';
+import {
+  clearAccountDrafts, clearOtherAccountDrafts, defaultSessionStorage, draftStorageKey,
+  pruneExpiredAccountDrafts,
+} from '../../projects/draftStorage';
 
 export type Preferences = {
   language: Language;
@@ -69,6 +73,8 @@ export function SessionGate({ children }: { children: (props: WorkspaceSession &
     try {
       const session = await bootstrap(fetch);
       if (generation.current !== request) return;
+      if (session.current) clearOtherAccountDrafts(defaultSessionStorage(), session.current);
+      else clearAccountDrafts();
       setBrowser(session);
       if (session.current || !session.accounts) setMessage(null);
       else if (session.expired) setMessage('expired');
@@ -81,6 +87,7 @@ export function SessionGate({ children }: { children: (props: WorkspaceSession &
     void sync();
     function onChange(event: StorageEvent) {
       if (event.key !== signalKey) return;
+      if (!event.newValue?.startsWith('profile-')) clearAccountDrafts(defaultSessionStorage());
       setMessage(null);
       setForgot(false);
       void sync(!event.newValue?.startsWith('profile-'));
@@ -98,11 +105,33 @@ export function SessionGate({ children }: { children: (props: WorkspaceSession &
   }, [sync]);
 
   useEffect(() => {
-    if (!browser?.current) return;
-    const remaining = browser.current.expires_at * 1000 - Date.now();
-    const timer = window.setTimeout(() => void sync(), Math.min(2147483647, Math.max(1000, remaining + 100)));
+    if (!browser?.current) {
+      let timer: number | undefined;
+      const prune = () => {
+        const next = pruneExpiredAccountDrafts();
+        if (next !== undefined) {
+          timer = window.setTimeout(prune, Math.min(2147483647, Math.max(1, next - Date.now())));
+        }
+      };
+      prune();
+      return () => window.clearTimeout(timer);
+    }
+    const deadline = browser.current.expires_at * 1000;
+    let timer: number;
+    function checkExpiry() {
+      const remaining = deadline - Date.now();
+      if (remaining > 0) {
+        timer = window.setTimeout(checkExpiry, Math.min(2147483647, remaining + 100));
+        return;
+      }
+      clearAccountDrafts();
+      void sync();
+    }
+    timer = window.setTimeout(checkExpiry, Math.min(2147483647, Math.max(1000, deadline - Date.now() + 100)));
     function onVisible() {
-      if (document.visibilityState === 'visible') void sync(false);
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() >= deadline) checkExpiry();
+      else void sync(false);
     }
     document.addEventListener('visibilitychange', onVisible);
     return () => {
@@ -133,6 +162,7 @@ export function SessionGate({ children }: { children: (props: WorkspaceSession &
         retry={() => void sync()}
         onAuthenticated={async ({ user }) => {
           if (!browser) return;
+          clearAccountDrafts();
           const request = ++generation.current;
           try {
             const current = await confirmSession(browser, user.id);
@@ -159,6 +189,7 @@ export function SessionGate({ children }: { children: (props: WorkspaceSession &
         announce('profile');
       }}
       onExit={(reason) => {
+        clearAccountDrafts(defaultSessionStorage());
         setMessage(reason);
         void sync();
         announce('account');
@@ -184,16 +215,50 @@ function BoundWorkspace({
 }) {
   // A new account gets an entirely new workspace, including editor state, polls and event streams.
   const [controller] = useState(() => new AbortController());
+  const backgroundRequests = useRef(new Set<AbortController>());
   useEffect(() => {
-    const stop = () => controller.abort();
+    const abortBackground = () => {
+      for (const req of backgroundRequests.current) req.abort();
+      backgroundRequests.current.clear();
+    };
+    const stop = () => {
+      abortBackground();
+      controller.abort();
+    };
+    // WebKit may cancel in-flight fetches during document teardown before pagehide fires.
+    window.addEventListener('beforeunload', abortBackground);
     window.addEventListener('pagehide', stop);
     return () => {
+      window.removeEventListener('beforeunload', abortBackground);
       window.removeEventListener('pagehide', stop);
-      controller.abort();
+      stop();
     };
   }, [controller]);
   const api = useMemo<WorkspaceSession['api']>(() => {
-    const request = workspaceApi(session, fetch, controller.signal, () => void sync());
+    const trackedFetch: typeof fetch = (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const method = (init?.method || 'GET').toUpperCase();
+      const isBackground =
+        method === 'GET' || url.includes('/api/v1/local/state') || url.includes('/api/v1/graphs/validate');
+      if (!isBackground) return fetch(input, init);
+      const reqController = new AbortController();
+      const parentSignal = init?.signal;
+      const onParentAbort = () => reqController.abort();
+      if (parentSignal?.aborted) {
+        reqController.abort();
+      } else {
+        parentSignal?.addEventListener('abort', onParentAbort, { once: true });
+      }
+      backgroundRequests.current.add(reqController);
+      return fetch(input, { ...init, signal: reqController.signal }).finally(() => {
+        backgroundRequests.current.delete(reqController);
+        parentSignal?.removeEventListener('abort', onParentAbort);
+      });
+    };
+    const request = workspaceApi(session, trackedFetch, controller.signal, ended => {
+      if (ended) clearAccountDrafts();
+      void sync();
+    });
     return async (path: string, body?: unknown, method?: string) => {
       try {
         const data = await request(path, body, method);
@@ -207,6 +272,7 @@ function BoundWorkspace({
   return children({
     api,
     user: session.current?.user ?? null,
+    accountDraftKey: session.current ? draftStorageKey({ kind: 'account', session: session.current }) : undefined,
     updateProfile: (profile) => {
       if (!controller.signal.aborted) onProfile(profile);
     },
@@ -221,9 +287,10 @@ function BoundWorkspace({
         await session.client.logout();
         if (!controller.signal.aborted) onExit('logout');
       } catch (error) {
-        if (error instanceof AuthClientError && (error.status === 401 || error.code === 'CSRF_REJECTED'))
+        if (error instanceof AuthClientError && (error.status === 401 || error.code === 'CSRF_REJECTED')) {
+          if (error.status === 401 && error.code !== 'SESSION_REQUIRED') clearAccountDrafts();
           await sync();
-        else throw error;
+        } else throw error;
       }
     },
   });
