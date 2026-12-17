@@ -108,3 +108,9 @@ Bạn có thể chạy nhiều workspace độc lập bằng cách trỏ `--data
    - Đường dẫn thư mục workspace và thư mục người dùng hệ điều hành (`C:\Users\<tên>`, `/home/<tên>`, `/Users/<tên>` được thay bằng `<workspace>` / `<home>`).
    - Cookie, CSRF token và thông tin xác thực.
 3. Mở JSON bằng trình soạn thảo và kiểm tra thông tin riêng tư trước khi chia sẻ. Khi gửi báo lỗi, mô tả bước thao tác, hệ điều hành, trình duyệt và đính kèm `neurostudio-diagnostics.json` — **tuyệt đối không gửi kèm tệp dữ liệu riêng tư của bạn**.
+
+### Tạo lại và nâng cấp ZIP ngoại tuyến
+
+Chọn tên ZIP mới, trong thư mục có quyền ghi. Bộ tạo gói giữ nguyên thư mục trống có sẵn, từ chối thư mục chứa dữ liệu, liên kết và ZIP trùng tên. Trên Linux, tạo gói ở ổ hỗ trợ hard link (ví dụ ext4) rồi sao chép ZIP hoàn chỉnh sang USB nếu cần.
+
+Mỗi lần nâng cấp, sao lưu kho, giải nén toàn bộ ZIP vào thư mục **mới** rồi trỏ `--data-dir` đến kho đã chọn. Nếu báo `OFFLINE_UPGRADE`, giữ nguyên bản cũ để quay lui. Không giải nén chồng lên thư mục chứa `.venv` hoặc dùng lại dấu `offline-ready` của bản khác.

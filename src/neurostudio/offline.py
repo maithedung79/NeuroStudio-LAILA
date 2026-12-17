@@ -1,6 +1,6 @@
 """Create a same-platform offline application with managed Python and hashed wheels."""
 from pathlib import Path
-import hashlib,json,os,platform,re,shutil,subprocess,sys,zipfile
+import hashlib,json,os,platform,re,shutil,subprocess,sys,tempfile,zipfile
 from .build_info import get_build_info
 from .util import atomic_json,file_hash
 
@@ -16,14 +16,27 @@ def local_requirements(text):
 def build_offline(destination,profile='tabular',control=lambda:None,emit=lambda *args:None):
     if profile not in ['tabular','analysis','cpu']:raise ValueError('OFFLINE_PROFILE: Choose tabular, analysis or cpu.')
     if platform.machine().lower() not in ['x86_64','amd64']:raise ValueError('OFFLINE_PLATFORM: x86-64 required.')
-    dest=Path(destination).resolve()
-    try:dest.mkdir(parents=True,exist_ok=True)
-    except OSError as e:raise ValueError(f'OFFLINE_PERMISSION: Không có quyền ghi vào thư mục đích ({dest}).') from e
+    requested = Path(destination).absolute()
+    if requested.is_symlink() or requested.is_junction() or (
+        requested.exists() and (not requested.is_dir() or any(requested.iterdir()))
+    ):
+        raise ValueError("OFFLINE_DESTINATION: Hãy chọn tên mới hoặc thư mục trống.")
+    target = requested.with_suffix(".zip")
+    if target.exists() or target.is_symlink():
+        raise FileExistsError(f"OFFLINE_EXISTS: {target.name}")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ValueError(f"OFFLINE_PERMISSION: Không thể tạo thư mục {target.parent}.") from exc
     package=Path(__file__).parent
     uv=Path(os.environ.get('NEUROSTUDIO_UV') or shutil.which('uv') or '')
     if not uv.is_file():raise ValueError('OFFLINE_UV: uv executable is unavailable.')
-    target=dest.with_suffix('.zip');pending=target.with_suffix('.zip.pending')
-    try:
+    # The requested path belongs to the caller. Only the private staging tree
+    # can be removed on failure, cancellation or a concurrent publication.
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".laila-offline-") as staging:
+        dest = Path(staging) / "bundle"
+        dest.mkdir()
+        pending = Path(staging) / "bundle.zip"
         wheels=dest/'wheels';wheels.mkdir(exist_ok=True);tools=dest/'tools';tools.mkdir(exist_ok=True);shutil.copy2(uv,tools/('uv.exe' if os.name=='nt' else 'uv'))
         base_locks=[package/'core-runtime.lock',package/'engine-base.lock']
         if profile=='cpu':base_locks.append(package/'torch-cpu.lock')
@@ -66,6 +79,9 @@ for name,expected in manifest['files'].items():
 uv=root/'tools'/('uv.exe' if os.name=='nt' else 'uv')
 python=root/'.venv'/('Scripts/python.exe' if os.name=='nt' else 'bin/python')
 marker=root/'.venv'/'offline-ready'
+identity=check_hash(root/'OFFLINE_MANIFEST.json')
+if marker.exists() and (not python.exists() or marker.read_text(encoding='utf-8')!=identity):
+    raise SystemExit('OFFLINE_UPGRADE: Hãy giải nén gói mới vào thư mục trống và dùng lại kho dữ liệu cũ.')
 if not python.exists() or not marker.exists():
     try:
         with tempfile.NamedTemporaryFile(dir=root, prefix=".laila-write-") as probe:
@@ -80,7 +96,7 @@ if not marker.exists():
     install_cmd=[str(uv),'pip','install','--python',str(python),'--no-index','--find-links',str(root/'wheels'),'-r',str(root/'requirements.lock'),'--require-hashes']
     if manifest.get('profile')=='analysis':install_cmd.append('--no-deps')
     subprocess.run(install_cmd,env=env,check=True)
-    marker.write_text('ready',encoding='utf-8')
+    marker.write_text(identity,encoding='utf-8')
 env['PYTHONPATH']=str(root/'app');env['NEUROSTUDIO_ENGINE_PYTHON']=str(python);env['NEUROSTUDIO_UV']=str(uv)
 raise SystemExit(subprocess.call([str(python),'-m','neurostudio.launcher',*sys.argv[1:]],env=env))
 ''', encoding='utf-8')
@@ -120,8 +136,18 @@ exit $LASTEXITCODE
             for p in dest.rglob('*'):
                 control()
                 if p.is_file() and p.suffix!='.pyc' and '__pycache__' not in p.parts:z.write(p,p.relative_to(dest).as_posix())
-        pending.replace(target)
-        return dict(path=str(target),sha256=file_hash(target),bytes=target.stat().st_size,platform=sys.platform,architecture=platform.machine(),profile=profile,build=build)
-    finally:
-        pending.unlink(missing_ok=True)
-        shutil.rmtree(dest,ignore_errors=True)
+        pending.chmod(0o600)
+        digest = file_hash(pending)
+        size = pending.stat().st_size
+        control()
+        # Windows rename is exclusive, POSIX rename would replace the winner.
+        # Never expose a partially copied archive on filesystems without links.
+        try:
+            if os.name == "nt":
+                pending.rename(target)
+            else:
+                os.link(pending, target)
+        except FileExistsError as exc:
+            raise FileExistsError(f"OFFLINE_EXISTS: {target.name}") from exc
+        return dict(path=str(target), sha256=digest, bytes=size, platform=sys.platform,
+                    architecture=platform.machine(), profile=profile, build=build)

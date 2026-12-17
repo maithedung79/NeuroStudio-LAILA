@@ -71,7 +71,7 @@ def test_offline_bundle_validation_and_bootstrap_checks(tmp_path: Path, monkeypa
     monkeypatch.setattr(offline.subprocess, "run", fail_run)
     with pytest.raises(subprocess.CalledProcessError):
         offline.build_offline(dest, profile="tabular")
-    assert not dest.exists()
+    assert dest.is_dir() and not list(dest.iterdir())
     assert not dest.with_suffix(".zip.pending").exists()
     assert not dest.with_suffix(".zip").exists()
 
@@ -95,7 +95,7 @@ def test_offline_bundle_validation_and_bootstrap_checks(tmp_path: Path, monkeypa
     assert archive.is_file()
     assert result["sha256"] == file_hash(archive)
     assert result["architecture"] == offline.platform.machine()
-    assert not dest.exists()  # Staging folder cleaned up after zipping!
+    assert dest.is_dir() and not list(dest.iterdir())
     assert not archive.with_suffix(".zip.pending").exists()
 
     unpack = tmp_path / "unpacked"
@@ -439,3 +439,65 @@ def test_local_source_launchers_and_guide():
         assert "--local" in (root / name).read_text(encoding="utf-8")
     assert "bootstrap-uv.ps1 --local" in guide
     assert "neurostudio-diagnostics.json" in guide
+
+
+def test_offline_never_removes_caller_files(tmp_path, monkeypatch):
+    dest = tmp_path / "bộ cài"
+    dest.mkdir()
+    marker = dest / "studio.db"
+    marker.write_bytes(b"private")
+    for bad in (dest, marker):
+        with pytest.raises(ValueError, match="OFFLINE_DESTINATION"):
+            offline.build_offline(bad)
+    assert marker.read_bytes() == b"private"
+    alias = tmp_path / "alias"
+    if os.name != "nt":
+        alias.symlink_to(dest, target_is_directory=True)
+        with pytest.raises(ValueError, match="OFFLINE_DESTINATION"):
+            offline.build_offline(alias)
+        assert alias.is_symlink()
+    pending = tmp_path / "bundle.zip.pending"
+    pending.write_bytes(b"previous attempt")
+    target = tmp_path / "bundle.zip"
+    monkeypatch.setenv("NEUROSTUDIO_UV", str(_write_fake_uv(tmp_path)))
+    monkeypatch.setattr(offline.subprocess, "check_output", lambda *a, **kw: "")
+    monkeypatch.setattr(offline.subprocess, "run", lambda *a, **kw: None)
+
+    def cancel():
+        if list(tmp_path.glob(".laila-offline-*/bundle.zip")):
+            raise InterruptedError("cancelled")
+
+    with pytest.raises(InterruptedError):
+        offline.build_offline(tmp_path / "bundle", control=cancel)
+    assert not target.exists()
+    assert not list(tmp_path.glob(".laila-offline-*"))
+
+    def race():
+        if list(tmp_path.glob(".laila-offline-*/bundle.zip")) and not target.exists():
+            with zipfile.ZipFile(target, "x") as winner:
+                winner.writestr("marker", b"first")
+
+    for _ in range(2):
+        with pytest.raises(FileExistsError, match="OFFLINE_EXISTS"):
+            offline.build_offline(tmp_path / "bundle", control=race)
+        with zipfile.ZipFile(target) as winner:
+            assert winner.read("marker") == b"first"
+    assert pending.read_bytes() == b"previous attempt"
+    assert not list(tmp_path.glob(".laila-offline-*"))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has exclusive rename")
+@pytest.mark.parametrize("error", [errno.ENOSPC, errno.EOPNOTSUPP, errno.EACCES])
+def test_offline_publication_failure_is_closed(tmp_path, monkeypatch, error):
+    monkeypatch.setenv("NEUROSTUDIO_UV", str(_write_fake_uv(tmp_path)))
+    monkeypatch.setattr(offline.subprocess, "check_output", lambda *a, **kw: "")
+    monkeypatch.setattr(offline.subprocess, "run", lambda *a, **kw: None)
+
+    def refuse(*args):
+        raise OSError(error, "publication failed")
+
+    monkeypatch.setattr(os, "link", refuse)
+    with pytest.raises(OSError, match="publication failed"):
+        offline.build_offline(tmp_path / "bundle")
+    assert not (tmp_path / "bundle.zip").exists()
+    assert not list(tmp_path.glob(".laila-offline-*"))

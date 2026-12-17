@@ -181,7 +181,7 @@ def test_offline_manifest_includes_build_and_stays_compatible_with_legacy(tmp_pa
         if "-m" in cmd and "pip" in cmd:
             return None
         if "install" in cmd:
-            py_dir = fake_dest / "tools" / "python" / "cpython-3.12"
+            py_dir = Path(cmd[cmd.index("--install-dir") + 1]) / "cpython-3.12"
             (py_dir / ("Scripts" if offline.os.name == "nt" else "bin")).mkdir(
                 parents=True, exist_ok=True
             )
