@@ -5,6 +5,14 @@ if [[ $# != 2 ]]; then
   echo 'Usage: bash tests/ops/offline_linux.sh BUNDLE.zip EXPECTED_SHA256' >&2
   exit 2
 fi
+if ! command -v bwrap >/dev/null; then
+  echo 'Install bubblewrap to verify the offline ZIP.' >&2
+  exit 1
+fi
+if ! bwrap --unshare-net --ro-bind / / -- /bin/true; then
+  echo 'This runner needs permission to create a private network namespace. No online fallback.' >&2
+  exit 1
+fi
 bundle=$(realpath -e -- "$1")
 [[ $2 =~ ^[[:xdigit:]]{64}$ ]] || { echo 'Expected a SHA-256 digest' >&2; exit 2; }
 root=$(cd -- "$(dirname -- "$0")/../.." && pwd)

@@ -125,7 +125,23 @@ jobs:
             --python "$WHEEL_PYTHON" --browser chromium
 
       - name: Start the downloaded ZIP with a fresh cache, train Iris and restart offline
-        run: uv run --no-sync python tests/ops/local_launch.py --bundle dist/laila-local.zip
+        shell: bash
+        run: |
+          bundle=dist/laila-local.zip
+          digest=$(tr -d '\r\n' < "$bundle.sha256")
+          [[ "$digest" =~ ^[[:xdigit:]]{64}$ ]]
+          uv run --no-sync python tests/ops/local_launch.py --bundle "$bundle" --sha256 "$digest"
+
+      - name: Install the same ZIP in a loopback-only network namespace
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          if ! command -v bwrap >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends bubblewrap
+          fi
+          bundle=dist/laila-local.zip
+          bash tests/ops/offline_linux.sh "$bundle" "$(cat "$bundle.sha256")"
 
   browser-local-regressions:
     runs-on: ubuntu-latest

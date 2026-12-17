@@ -131,7 +131,7 @@ def main():
         if interfaces != {"lo"}:
             raise RuntimeError("Expected only a loopback interface")
         print("PASS network isolation (loopback only)")
-    if args.sha256 and not (args.bundle and args.bundle.is_file()):
+    if args.sha256 is not None and not (args.bundle and args.bundle.is_file()):
         parser.error("--sha256 requires a ZIP file")
     expected_build = None
     profile = None
@@ -141,17 +141,18 @@ def main():
         if args.bundle and args.bundle.is_file():
             with args.bundle.open("rb") as stream:
                 actual = hashlib.file_digest(stream, "sha256").hexdigest()
-            if args.sha256 and actual != args.sha256.lower():
-                raise ValueError("Offline ZIP SHA-256 mismatch")
-            with ZipFile(args.bundle) as archive:
-                manifest = json.loads(archive.read("OFFLINE_MANIFEST.json"))
-                expected_build = (manifest.get("build") or {}).get("build_id")
-                profile = manifest.get("profile")
-                print(
-                    f"ZIP {manifest['platform']} {manifest.get('architecture')} "
-                    f"{manifest.get('profile')} sha256={actual} build={expected_build}"
-                )
-                archive.extractall(folder)
+                if args.sha256 is not None and actual != args.sha256.lower():
+                    raise ValueError("Offline ZIP SHA-256 mismatch")
+                stream.seek(0)
+                with ZipFile(stream) as archive:
+                    manifest = json.loads(archive.read("OFFLINE_MANIFEST.json"))
+                    expected_build = (manifest.get("build") or {}).get("build_id")
+                    profile = manifest.get("profile")
+                    print(
+                        f"ZIP {manifest['platform']} {manifest.get('architecture')} "
+                        f"{manifest.get('profile')} sha256={actual} build={expected_build}"
+                    )
+                    archive.extractall(folder)
             assert not (folder / ".venv").exists()
         elif args.bundle:
             folder = args.bundle.resolve(strict=True)
@@ -178,6 +179,9 @@ def main():
             if expected_build:
                 status = client.get("system/status").raise_for_status().json()
                 assert status["build"]["build_id"] == expected_build
+            if profile:
+                interpreter = folder / (".venv/Scripts/python.exe" if os.name == "nt" else ".venv/bin/python")
+                subprocess.run([str(interpreter), "-I", "--version"], check=True)
             if profile in {"analysis", "cpu"}:
                 engine = folder / (
                     ".venv/Scripts/python.exe"

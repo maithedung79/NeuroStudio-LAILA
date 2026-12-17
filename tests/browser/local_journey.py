@@ -437,7 +437,10 @@ def main():
     )
     browser_options(parser)
     args = parser.parse_args()
-    if args.offline_zip and args.offline_zip.exists():
+    if args.offline_zip and any(
+        path.exists() or path.is_symlink()
+        for path in (args.offline_zip, Path(str(args.offline_zip) + ".sha256"))
+    ):
         parser.error("Choose a new path for --offline-zip")
     python = str(args.python.absolute())
     with TemporaryDirectory(prefix="laila-personal-") as temp, sync_playwright() as pw:
