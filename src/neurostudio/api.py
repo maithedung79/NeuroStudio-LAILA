@@ -1038,7 +1038,7 @@ def create_app(
         return sanitize_diagnostics(payload,store.root)
     app.include_router(workspace)
     from .automl import routes as automl_routes
-    maintenance.include_router(automl_routes(store, supervisor))
+    maintenance.include_router(automl_routes(store, supervisor, enable_jobs=True))
     maintenance.include_router(restore_file_routes(store, enqueue))
     maintenance.include_router(experiments.legacy_local_router)
     app.include_router(maintenance)
