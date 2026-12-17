@@ -272,7 +272,7 @@ export function Evaluation({
 }) {
   if (result.task === 'regression') return <RegressionEvaluation result={result} />;
   const scores = classScores(result);
-  const preds = result.predictions.filter(
+  const preds = (result.predictions as ClassificationPrediction[]).filter(
     (p: ClassificationPrediction) =>
       (filter !== 'wrong' || !p.correct) &&
       (!cell || (p.actual === result.labels[cell[0]] && p.predicted === result.labels[cell[1]])),

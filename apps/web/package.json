@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
+    "check:no-any": "node scripts/check-no-any.mjs",
     "build": "tsc --noEmit && vite build",
-    "test": "node src/auth/test.mjs"
+    "test": "node scripts/check-no-any.mjs && node src/auth/test.mjs"
   },
   "dependencies": {
     "@xyflow/react": "12.6.2",

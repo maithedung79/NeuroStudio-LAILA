@@ -71,8 +71,8 @@ export function LocalDraftRecovery({ storageKey, projects, api, copyName, open, 
     setFailed(false);
     try {
       const entry = copy
-        ? await api('/projects', { ...item.project, name: copyName(item.project.name) })
-        : await api('/projects/' + item.id, { revision: item.revision, project: item.project }, 'PUT');
+        ? await api<SavedProject>('/projects', { ...item.project, name: copyName(item.project.name) })
+        : await api<SavedProject>('/projects/' + item.id, { revision: item.revision, project: item.project }, 'PUT');
       clearDraft(storageKey);
       setItem(null);
       open(entry);

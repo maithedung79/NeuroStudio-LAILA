@@ -122,7 +122,7 @@ test('conflicts keep the session, downloads return a Blob and multipart bodies r
   const browser = await bootstrap(fetchImpl);
   const api = workspaceApi(browser, fetchImpl, new AbortController().signal, assert.fail);
   await assert.rejects(api('/projects/1', { revision: 1 }, 'PUT'), { status: 409 });
-  const zip = await api('/account/export');
+  const zip = await api<Blob>('/account/export');
   assert.equal(await zip.text(), 'zip');
   const form = new FormData();
   form.set('file', zip);

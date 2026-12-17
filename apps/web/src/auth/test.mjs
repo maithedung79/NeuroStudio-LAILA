@@ -17,7 +17,8 @@ try {
     '--lib', 'ES2022,DOM', '--strict', '--skipLibCheck', '--outDir', output,
     'src/auth/client/http.test.ts', 'src/auth/bootstrap/session.test.ts',
     'src/projects/draftStorage.test.ts', 'src/tasks/validation.test.ts',
-    'src/batchChunks.test.ts', 'src/runHistory.test.ts', 'src/graphAutoFix.test.ts');
+    'src/batchChunks.test.ts', 'src/runHistory.test.ts', 'src/graphAutoFix.test.ts',
+    'src/tabularPredictHelpers.test.ts', 'src/explorationHelpers.test.ts');
   node('--experimental-strip-types', '--test', 'src/auth/ui/auth.test.mjs',
     join(output, 'auth/client/http.test.js'),
     join(output, 'auth/bootstrap/session.test.js'),
@@ -25,7 +26,9 @@ try {
     join(output, 'tasks/validation.test.js'),
     join(output, 'batchChunks.test.js'),
     join(output, 'runHistory.test.js'),
-    join(output, 'graphAutoFix.test.js'));
+    join(output, 'graphAutoFix.test.js'),
+    join(output, 'tabularPredictHelpers.test.js'),
+    join(output, 'explorationHelpers.test.js'));
 } finally {
   rmSync(output, {force: true, recursive: true});
 }

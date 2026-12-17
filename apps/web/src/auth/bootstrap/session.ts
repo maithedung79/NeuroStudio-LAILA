@@ -10,7 +10,7 @@ export type BrowserSession = {
   expired: boolean;
 };
 
-export type StudioApi = (path: string, body?: unknown, method?: string) => Promise<any>;
+export type StudioApi = <T = unknown>(path: string, body?: unknown, method?: string) => Promise<T>;
 
 export type WorkspaceSession = {
   user: AuthUser | null;
@@ -99,9 +99,9 @@ export async function emailRequest(
 export class WorkspaceError extends Error {
   readonly code: string;
   readonly status: number;
-  readonly payload?: Record<string, any>;
+  readonly payload?: Record<string, unknown>;
 
-  constructor(code: string, status: number, message: string, payload?: Record<string, any>) {
+  constructor(code: string, status: number, message: string, payload?: Record<string, unknown>) {
     super(message);
     this.code = code;
     this.status = status;
@@ -118,7 +118,11 @@ export function workspaceApi(
 ): StudioApi {
   const account = session.current?.user.id;
   if (session.accounts && !account) throw new Error('AUTH_REQUIRED');
-  return async (path, body, method = body === undefined ? 'GET' : 'POST') => {
+  return async <T = unknown>(
+    path: string,
+    body?: unknown,
+    method: string = body === undefined ? 'GET' : 'POST',
+  ): Promise<T> => {
     const form = body instanceof FormData;
     const headers = new Headers();
     if (account) headers.set('X-Neuro-Account', account);
@@ -134,15 +138,22 @@ export function workspaceApi(
       body: body === undefined ? undefined : form ? body : JSON.stringify(body),
     });
     if (response.ok && response.headers.get('Content-Type')?.startsWith('application/zip')) {
-      return response.blob();
+      return (await response.blob()) as unknown as T;
     }
-    const data = await response.json().catch(() => null);
+    const data = (await response.json().catch(() => null)) as Record<string, unknown> | null;
     if (!response.ok || data == null) {
       // Do not replay a write after a restart, an expired session or an account switch.
       if (!signal.aborted && (response.status === 401 || data?.code === 'CSRF_REJECTED')) invalidate();
-      const detail = typeof data?.detail === 'string' ? data.detail : data?.detail?.[0]?.msg;
-      throw new WorkspaceError(data?.code ?? 'HTTP_ERROR', response.status, detail || 'HTTP ' + response.status, data ?? undefined);
+      const firstDetail = Array.isArray(data?.detail) ? (data.detail[0] as { msg?: unknown } | undefined)?.msg : undefined;
+      const detail =
+        typeof data?.detail === 'string'
+          ? data.detail
+          : typeof firstDetail === 'string'
+            ? firstDetail
+            : undefined;
+      const code = typeof data?.code === 'string' ? data.code : 'HTTP_ERROR';
+      throw new WorkspaceError(code, response.status, detail || 'HTTP ' + response.status, data ?? undefined);
     }
-    return data;
+    return data as T;
   };
 }

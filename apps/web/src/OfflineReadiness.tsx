@@ -19,7 +19,7 @@ export function OfflineReadiness({api,lesson,home}:{api:StudioApi;lesson:string;
   };
   async function check(){
     setRows([]);setBusy(true);setFailed(false);
-    try{setRows(await api('/system/offline-readiness'))}
+    try{setRows(await api<Check[]>('/system/offline-readiness'))}
     catch{setFailed(true)}finally{setBusy(false)}
   }
   useEffect(()=>{if(lesson){section.current?.focus();void check()}},[lesson]);

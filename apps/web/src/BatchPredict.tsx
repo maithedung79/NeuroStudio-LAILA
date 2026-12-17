@@ -3,21 +3,25 @@ import {AccountMode} from './auth/AccountMode';
 import {MAX_BATCH_ROWS, MAX_BATCH_UTF8_BYTES, sendAdaptiveBatches} from './batchChunks';
 import {computeQuotaMessage} from './computeFormat';
 import {getLanguage} from './i18n';
-import {csvCell,maxBytes,maxRows,predictionHeaders,readCsv} from './csv';
-import type {StudioApi} from './auth/bootstrap/session';
+import {csvCell,maxBytes,predictionHeaders,readCsv} from './csv';
+import {WorkspaceError,type StudioApi} from './auth/bootstrap/session';
 import {terminal} from './jobLabels';
 import {booleanFeature} from './predictionValues';
+import type {RunDetail,TabularInferenceItem} from './types';
 
 type Table=ReturnType<typeof readCsv>;
-type Prediction={label?:string;value?:number;scores?:number[];error?:string};
+type Prediction=TabularInferenceItem&{scores?:number[]};
 const tr=(vi:string,en:string)=>getLanguage()==='en'?en:vi;
 const pause=()=>new Promise(resolve=>setTimeout(resolve,450));
 
-export function BatchPredict({api,run,offline}:{api:StudioApi;run:any;offline:boolean}){
+export function BatchPredict({api,run,offline}:{api:StudioApi;run:RunDetail;offline:boolean}){
   const accountMode=useContext(AccountMode);
-  const {features,feature_dtypes:types={},labels=[]}:{features:string[];feature_dtypes:Record<string,string>;labels:string[]}=run.manifest;
-  const target=run.spec.project.data.target;
-  const regression=run.spec.project.task==='regression';
+  const manifest=run.manifest;
+  const features=manifest?.features??[];
+  const types=manifest?.feature_dtypes??{};
+  const labels=manifest?.labels??[];
+  const target=run.spec.project?.data.target??'target';
+  const regression=run.spec.project?.task==='regression';
   const [table,setTable]=useState<Table|null>(null);
   const [mapping,map]=useState<number[]>([]);
   const [results,show]=useState<Prediction[]>([]);
@@ -44,15 +48,16 @@ export function BatchPredict({api,run,offline}:{api:StudioApi;run:any;offline:bo
       const parsed=readCsv(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()));
       if(token!==work.current)return;
       setTable(parsed);map(features.map(f=>parsed.headers.indexOf(f)));
-    }catch(e:any){
+    }catch(e:unknown){
       if(token!==work.current)return;
+      const msg=e instanceof Error?e.message:String(e);
       const errors:Record<string,string>={
         ROWS:tr('Quá 2.000 dòng dữ liệu.','Over 2,000 data rows.'),
         COLUMNS:tr('Quá 500 cột.','Over 500 columns.'),
         EMPTY:tr('Cần tiêu đề và ít nhất một mẫu.','Include headers and at least one sample.'),
         HEADER:tr('Tên cột trống hoặc trùng.','Empty or duplicate column names.'),
       };
-      fail(errors[e.message]??(e.message.startsWith('QUOTE')?tr('Sai dấu nháy ở dòng ','Malformed quote on line ')+e.message.split(' ')[1]:tr('Hãy chọn CSV mã hóa UTF-8.','Choose a UTF-8 CSV.')));
+      fail(errors[msg]??(msg.startsWith('QUOTE')?tr('Sai dấu nháy ở dòng ','Malformed quote on line ')+msg.split(' ')[1]:tr('Hãy chọn CSV mã hóa UTF-8.','Choose a UTF-8 CSV.')));
     }
   }
   async function predict(){
@@ -85,24 +90,24 @@ export function BatchPredict({api,run,offline}:{api:StudioApi;run:any;offline:bo
           return {};
         });
         if(valid.length){
-          const batchResults=await sendAdaptiveBatches<Record<string,unknown>,any>(
+          const batchResults=await sendAdaptiveBatches<Record<string,unknown>,Prediction>(
             valid,
             async(subBatch)=>{
               if(work.current!==token)return [];
-              const job=await api('/runs/'+run.id+'/inference',{sample:subBatch,row_errors:true});
+              const job=await api<RunDetail>('/runs/'+run.id+'/inference',{sample:subBatch,row_errors:true});
               if(work.current!==token){void api('/runs/'+job.id+'/cancel',{}).catch(()=>{});return []}
               active.current=job.id;
               let status=job;
               while(!terminal.includes(status.state)){
                 await pause();
                 if(work.current!==token)return [];
-                status=await api('/runs/'+job.id);
+                status=await api<RunDetail>('/runs/'+job.id);
                 if(work.current!==token)return [];
               }
               active.current=null;
               if(status.state!=='COMPLETED'||status.id!==job.id||status.parent_id!==run.id||!Array.isArray(status.result)||status.result.length!==subBatch.length)
                 throw Error(status.error||tr('Kết quả lô không khớp.','Batch result mismatch.'));
-              return status.result;
+              return status.result as Prediction[];
             },
             {maxRows:MAX_BATCH_ROWS,maxBytes:MAX_BATCH_UTF8_BYTES},
           );
@@ -121,18 +126,21 @@ export function BatchPredict({api,run,offline}:{api:StudioApi;run:any;offline:bo
         done.push(...chunk);show([...done]);
       }
       setState('done');
-    }catch(e:any){
+    }catch(e:unknown){
       if(work.current===token){
         active.current=null;
-        const msg=e?.code==='JOB_LIMIT_REACHED'
+        const code=e instanceof WorkspaceError?e.code:undefined;
+        const resetAt=e instanceof WorkspaceError&&typeof e.payload?.reset_at==='number'?e.payload.reset_at:undefined;
+        const errMessage=e instanceof Error?e.message:String(e);
+        const msg=code==='JOB_LIMIT_REACHED'
           ?tr('Hàng đợi tài khoản đã đầy (tối đa 3 tác vụ). Bạn vẫn có thể tải phần kết quả đã xử lý hoặc thử lại sau khi tác vụ kết thúc.','Your account queue is full (up to 3 active jobs). You can download partial results or retry once a job finishes.')
-          :e?.code==='CPU_QUOTA_EXCEEDED'
-          ?computeQuotaMessage(getLanguage()==='en',e?.payload?.reset_at)
-          :e?.code==='WORKER_UNAVAILABLE'
+          :code==='CPU_QUOTA_EXCEEDED'
+          ?computeQuotaMessage(getLanguage()==='en',resetAt)
+          :code==='WORKER_UNAVAILABLE'
           ?tr('Dịch vụ CPU đang tạm dừng. Bạn vẫn có thể tải phần kết quả đã xử lý hoặc thử lại sau.','CPU service is offline. You can download partial results or retry later.')
-          :e?.code==='STORAGE_LIMIT'
+          :code==='STORAGE_LIMIT'
           ?tr('Đã hết dung lượng hoặc số tệp cho phép. Mở Tài khoản để dọn dữ liệu rồi thử lại.','Storage limit reached. Open My account to free space, then retry.')
-          :e.message;
+          :errMessage;
         fail(msg);setState('failed');
       }
     }
@@ -154,7 +162,7 @@ export function BatchPredict({api,run,offline}:{api:StudioApi;run:any;offline:bo
   }
   return <details className="card batch-predict">
     <summary><strong>{tr('Dự đoán từ CSV','Predict from CSV')}</strong></summary>
-    <p>{run.spec.project.name} · v{run.spec.project_revision} · <code>{run.id}</code></p>
+    <p>{run.spec.project?.name} · v{run.spec.project_revision} · <code>{run.id}</code></p>
     <p className="fine">{accountMode
       ?tr('CSV UTF-8, dấu phẩy, tối đa 2 MiB, 2.000 dòng và 500 cột. Chỉ cột đã ghép được gửi theo từng lô (tối đa 128 dòng và trong giới hạn dung lượng JSON) vào hàng đợi tài khoản (tối đa 3 tác vụ đồng thời), không nhập vào thư viện dữ liệu.','UTF-8 comma-separated CSV, up to 2 MiB, 2,000 rows and 500 columns. Only mapped fields are sent in batches (up to 128 rows within the JSON payload limit) to your account queue (up to 3 active jobs), outside the dataset library.')
       :tr('CSV UTF-8, dấu phẩy, tối đa 2 MiB, 2.000 dòng và 500 cột. Chỉ cột đã ghép được gửi theo từng lô (tối đa 128 dòng và trong giới hạn dung lượng JSON) tới tác vụ cục bộ và lưu trong lịch sử, không nhập vào thư viện.','UTF-8 comma-separated CSV, up to 2 MiB, 2,000 rows and 500 columns. Only mapped fields go in batches (up to 128 rows within the JSON payload limit) to local jobs and remain in job history, outside the dataset library.')}</p>

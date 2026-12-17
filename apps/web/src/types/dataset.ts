@@ -1,5 +1,5 @@
 /** Dataset descriptors and profiles mirrored from src/neurostudio/engine/data.py. */
-import type { TaskKind } from './project';
+import type { TaskKind } from './project.js';
 
 export type DatasetKind = 'iris' | 'diabetes' | 'csv' | 'images' | 'cifar10' | 'task_bundle';
 

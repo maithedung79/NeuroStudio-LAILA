@@ -2,21 +2,29 @@ import {t} from './i18n';
 import React from 'react';
 import {TrainingObjectives} from './TrainingObjectives';
 import {ModelSettings,ParameterFields} from './ParameterFields';
-type Any=any;
-const number=(value:number,min:number,max:number,description='')=>({default:value,minimum:min,maximum:max,description,type:Number.isInteger(value)&&Number.isInteger(min)&&Number.isInteger(max)?'int':'float'});
-const choice=(value:string,options:string[])=>({default:value,options});
-export function TrainingSettings({draft,edit,registry,gpus}:Any){
+import type {BlockParamRule,BlockSpec,ParamValue,Project} from './types';
+
+interface TrainingSettingsProps{
+ draft:Project;
+ edit:(fn:(p:Project)=>void)=>void;
+ registry:BlockSpec[];
+ gpus:number[];
+}
+
+const number=(value:number,min:number,max:number,description=''):BlockParamRule=>({default:value,minimum:min,maximum:max,description,type:Number.isInteger(value)&&Number.isInteger(min)&&Number.isInteger(max)?'int':'float'});
+const choice=(value:string,options:string[]):BlockParamRule=>({default:value,options});
+export function TrainingSettings({draft,edit,registry,gpus}:TrainingSettingsProps){
  const settings=draft.training;
- const update=(key:string,value:Any)=>edit((p:Any)=>{p.training[key]=value});
- const common={seed:number(42,0,2147483647),timeout_seconds:number(3600,10,604800)};
- const base={epochs:number(5,1,10000),batch_size:number(64,1,4096),learning_rate:number(.001,.000001,10),optimizer:choice('AdamW',['SGD','Adam','AdamW','RMSprop','Adagrad']),weight_decay:number(.0001,0,1)};
- let optimizer:Any={};
+ const update=(key:string,value:ParamValue)=>edit((p)=>{const bag=p.training as unknown as Record<string,ParamValue|undefined>;bag[key]=value});
+ const common:Record<string,BlockParamRule>={seed:number(42,0,2147483647),timeout_seconds:number(3600,10,604800)};
+ const base:Record<string,BlockParamRule>={epochs:number(5,1,10000),batch_size:number(64,1,4096),learning_rate:number(.001,.000001,10),optimizer:choice('AdamW',['SGD','Adam','AdamW','RMSprop','Adagrad']),weight_decay:number(.0001,0,1)};
+ const optimizer:Record<string,BlockParamRule>={};
  if(['SGD','RMSprop'].includes(settings.optimizer))optimizer.momentum=number(.9,0,.999);
  if(settings.optimizer==='SGD')Object.assign(optimizer,{dampening:number(0,0,1),nesterov:{default:false}});
  if(['Adam','AdamW'].includes(settings.optimizer))Object.assign(optimizer,{adam_beta1:number(.9,0,.999999),adam_beta2:number(.999,0,.999999),optimizer_eps:number(1e-8,1e-12,1),amsgrad:{default:false}});
  if(settings.optimizer==='RMSprop')Object.assign(optimizer,{rmsprop_alpha:number(.99,0,.999999),optimizer_eps:number(1e-8,1e-12,1),centered:{default:false}});
  if(settings.optimizer==='Adagrad')optimizer.optimizer_eps=number(1e-8,1e-12,1);
- const scheduler:Any={scheduler:choice('none',['none','StepLR','CosineAnnealingLR','ExponentialLR','ReduceLROnPlateau'])};
+ const scheduler:Record<string,BlockParamRule>={scheduler:choice('none',['none','StepLR','CosineAnnealingLR','ExponentialLR','ReduceLROnPlateau'])};
  if(['StepLR','ExponentialLR','ReduceLROnPlateau'].includes(settings.scheduler))scheduler.gamma=number(.5,.00001,settings.scheduler==='ReduceLROnPlateau'?.99999:1);
  if(settings.scheduler==='StepLR')scheduler.step_size=number(5,1,10000);
  if(['CosineAnnealingLR','ReduceLROnPlateau'].includes(settings.scheduler))scheduler.min_lr=number(0,0,settings.learning_rate);

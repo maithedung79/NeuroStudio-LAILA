@@ -2,19 +2,20 @@ import {useEffect, useRef, useState} from 'react';
 import {ExperimentReport} from './ExperimentReport';
 import {getLanguage} from './i18n';
 import type {StudioApi} from './auth/bootstrap/session';
+import type {Graph,GraphNode,ProjectExperimentRun,ProjectExperimentsResponse,RunDetail} from './types';
 
-type Item=Record<string,any>;
 const tr=(vi:string,en:string)=>getLanguage()==='en'?en:vi;
-export function comparable(a:Item,b:Item) {
-  return ['dataset_hash','split_hash'].every(k=>a.manifest?.[k]&&a.manifest[k]===b.manifest?.[k])
+export function comparable(a:RunDetail,b:RunDetail) {
+  return !!a.manifest?.dataset_hash && a.manifest.dataset_hash===b.manifest?.dataset_hash
+    && !!a.manifest?.split_hash && a.manifest.split_hash===b.manifest?.split_hash
     && a.spec?.project?.data?.target && a.spec.project.data.target===b.spec?.project?.data?.target
     && a.spec.project.task===b.spec?.project?.task;
 }
 
-function fields(run:Item) {
+function fields(run:RunDetail):Array<[string,unknown]> {
   const p=run.spec?.project;
   const d=p?.data;
-  const graph=(kind:string)=>p?.graphs?.find((g:Item)=>g.kind===kind)?.nodes.map((n:Item)=>[n.type,n.params]);
+  const graph=(kind:string)=>p?.graphs?.find((g:Graph)=>g.kind===kind)?.nodes.map((n:GraphNode)=>[n.type,n.params]);
   return [
     [tr('Bài toán','Task'),p?.task],
     [tr('Cột đích','Target'),d?.target],
@@ -28,21 +29,21 @@ function fields(run:Item) {
   ];
 }
 
-function Differences({a,b}:{a:Item;b:Item}) {
+function Differences({a,b}:{a:RunDetail;b:RunDetail}) {
   const right=fields(b);
-  const rows=fields(a).map(([name,value],i)=>[name,JSON.stringify(value),JSON.stringify(right[i][1])]).filter(([,x,y])=>x!==y);
+  const rows=fields(a).map(([name,value],i):[string,string,string]=>[name,JSON.stringify(value)??'—',JSON.stringify(right[i][1])??'—']).filter(([,x,y])=>x!==y);
   return <div className="experiment-diff">
     {!comparable(a,b)&&<p role="alert">{tr('Khác mục tiêu, dữ liệu, tập validation hoặc thiếu thông tin. Không xếp hạng trực tiếp.','Target, data or validation differs or cannot be verified. Avoid direct ranking.')}</p>}
     {rows.length?<div className="table-scroll"><table><thead><tr><th>{tr('Thay đổi','Changes')}</th><th>{a.id.slice(0,8)}</th><th>{b.id.slice(0,8)}</th></tr></thead>
-      <tbody>{rows.map(([name,x,y])=><tr key={name}><td>{name}</td><td>{x??'—'}</td><td>{y??'—'}</td></tr>)}</tbody>
+      <tbody>{rows.map(([name,x,y])=><tr key={name}><td>{name}</td><td>{x}</td><td>{y}</td></tr>)}</tbody>
     </table></div>:<p>{tr('Không có khác biệt trong các trường đã lưu.','No differences in recorded fields.')}</p>}
   </div>
 }
 
 // Keep drafts in this workspace tab across navigation, never in shared storage.
 export function useExperimentDrafts(){
-  const [edits,setEdits]=useState<Record<string,Item>>({});
-  function put(draft:Item){
+  const [edits,setEdits]=useState<Record<string,ProjectExperimentRun>>({});
+  function put(draft:ProjectExperimentRun){
     setEdits(prev=>({...prev,[draft.id]:draft}));
   }
   function discard(id:string){
@@ -56,11 +57,11 @@ export function useExperimentDrafts(){
 }
 
 export function Experiments({api,project,run,compare,select,copy,blocked,notes}:{
-  api:StudioApi;project:string;run:Item|null;compare:Item|null;select:(id:string)=>void;
-  copy:(run:Item)=>void;blocked:boolean;notes:ReturnType<typeof useExperimentDrafts>;
+  api:StudioApi;project:string;run:RunDetail|null;compare:RunDetail|null;select:(id:string)=>void;
+  copy:(run:RunDetail)=>void;blocked:boolean;notes:ReturnType<typeof useExperimentDrafts>;
 }) {
   const path='/experiments/'+project;
-  const [history,setHistory]=useState<Item>({runs:[],chosen:null});
+  const [history,setHistory]=useState<ProjectExperimentsResponse>({runs:[],chosen:null});
   const [filter,setFilter]=useState('');
   const [error,setError]=useState<{id?:string;message:string}|null>(null);
   const [refresh,reload]=useState(0);
@@ -72,15 +73,15 @@ export function Experiments({api,project,run,compare,select,copy,blocked,notes}:
   const read=useRef(0);
   useEffect(()=>{
     const request=++read.current;
-    api(path).then(r=>{if(request===read.current)setHistory(r)})
-      .catch(e=>{if(request===read.current)setError({message:e.message})});
+    api<ProjectExperimentsResponse>(path).then(r=>{if(request===read.current)setHistory(r)})
+      .catch((e:unknown)=>{if(request===read.current)setError({message:e instanceof Error?e.message:String(e)})});
     return ()=>{read.current++};
   },[path,refresh,run?.id,run?.state,saving]);
-  const current=history.runs.find((x:Item)=>x.id===run?.id);
+  const current=history.runs.find((x)=>x.id===run?.id);
   const draft=current&&(edits[current.id]??current);
   const chosen=history.chosen===run?.id;
-  const matches=history.runs.filter((r:Item)=>[r.model,r.dataset,r.dataset_id,r.title,r.id].join(' ').toLowerCase().includes(filter.toLowerCase()));
-  function edit(next:Item){
+  const matches=history.runs.filter((r)=>[r.model,r.dataset,r.dataset_id,r.title,r.id].join(' ').toLowerCase().includes(filter.toLowerCase()));
+  function edit(next:ProjectExperimentRun){
     notify(null);
     put({...next,saveError:undefined});
   }
@@ -92,24 +93,25 @@ export function Experiments({api,project,run,compare,select,copy,blocked,notes}:
     notify(null);setError(null);reload(n=>n+1);
   }
   const submit=async(mark:boolean)=>{
-    if(busy||!current)return;
+    if(busy||!current||!draft)return;
     setWorking(true);setError(null);notify(null);
     try{
       if(mark){
-        const result=await api(path+'/selection',{previous:history.chosen,chosen:chosen?null:run?.id},'PUT');
+        const result=await api<{chosen:string|null}>(path+'/selection',{previous:history.chosen,chosen:chosen?null:run?.id},'PUT');
         read.current++;
         setHistory(prev=>({...prev,chosen:result.chosen}));
       }else{
         const {title,note,revision}=draft;
         put({...draft,saving:true,saveError:undefined});
-        const result=await api(path+'/notes/'+draft.id,{title,note,revision},'PUT');
+        const result=await api<Partial<ProjectExperimentRun>>(path+'/notes/'+draft.id,{title,note,revision},'PUT');
         read.current++;
-        setHistory(prev=>({...prev,runs:prev.runs.map((r:Item)=>r.id===draft.id?{...r,title:title.trim(),note,...result}:r)}));
+        setHistory(prev=>({...prev,runs:prev.runs.map((r)=>r.id===draft.id?{...r,title:title.trim(),note,...result}:r)}));
         discard(draft.id);notify(draft.id);
       }
-    }catch(e:any){
-      if(mark)setError({id:current.id,message:e.message});
-      else put({...draft,saving:false,saveError:e.message});
+    }catch(e:unknown){
+      const msg=e instanceof Error?e.message:String(e);
+      if(mark)setError({id:current.id,message:msg});
+      else put({...draft,saving:false,saveError:msg});
     }finally{setWorking(false)}
   };
   return <section className="card experiments">
@@ -119,11 +121,11 @@ export function Experiments({api,project,run,compare,select,copy,blocked,notes}:
       <label>{tr('Lịch sử thí nghiệm','Experiment history')}<select value={run?.id??''} disabled={busy} onChange={e=>select(e.target.value)}>
         <option value="">{tr('Chọn lượt','Choose run')}</option>
         {current&&!matches.includes(current)&&<option disabled value={current.id}>{current.title||current.id.slice(0,8)} · {tr('Ngoài bộ lọc','Outside filter')}</option>}
-        {matches.map((r:Item)=>
+        {matches.map((r)=>
           <option key={r.id} value={r.id}>{r.id===history.chosen?'★ ':''}{r.title||r.id.slice(0,8)} · {r.model} · {r.dataset} · v{r.project_revision??'?'}</option>)}
       </select></label>
     </div>
-    {current&&<>
+    {current&&draft&&<>
       <label>{tr('Tên lượt chạy','Run title')}<input maxLength={80} disabled={busy} value={draft.title} onChange={e=>edit({...draft,title:e.target.value})}/></label>
       <label>{tr('Ghi chú','Notes')}<textarea maxLength={4000} disabled={busy} value={draft.note} onChange={e=>edit({...draft,note:e.target.value})}/></label>
       <div className="row spaced">

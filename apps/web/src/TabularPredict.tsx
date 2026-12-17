@@ -3,9 +3,14 @@ import { AlertCircle, FlaskConical, LoaderCircle, Play } from 'lucide-react';
 import type { StudioApi } from './auth/bootstrap/session';
 import { getLanguage } from './i18n';
 import { terminal } from './jobLabels';
-import { booleanFeature } from './predictionValues';
-
-type Any = any;
+import {
+  buildFormSamplePayload,
+  buildInitialSampleValues,
+  readErrorMessage,
+  readErrorStatus,
+  validateJsonSampleInput,
+} from './tabularPredictHelpers';
+import type { RunDetail, TabularInferenceItem } from './types';
 
 export function TabularPredict({
   api,
@@ -13,7 +18,7 @@ export function TabularPredict({
   offline = false,
 }: {
   api: StudioApi;
-  run: Any;
+  run: RunDetail | null;
   offline?: boolean;
 }) {
   const en = getLanguage() === 'en';
@@ -29,17 +34,13 @@ export function TabularPredict({
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [result, setResult] = useState<Any>(null);
+  const [result, setResult] = useState<TabularInferenceItem[] | null>(null);
 
   useEffect(() => {
     mounted.current = true;
-    const initial: Record<string, string> = {};
-    const sample = Object.fromEntries(features.map(col => [
-      col, dtypes[col] === 'boolean' ? false : dtypes[col] === 'categorical' ? '' : 0,
-    ]));
-    for (const col of features) initial[col] = String(sample[col]);
-    setValues(initial);
-    setRawJson(JSON.stringify([sample], null, 2));
+    const initial = buildInitialSampleValues(features, dtypes);
+    setValues(initial.values);
+    setRawJson(initial.rawJson);
     setError('');
     setResult(null);
     return () => { mounted.current = false; };
@@ -52,93 +53,21 @@ export function TabularPredict({
 
   async function predict(e: React.FormEvent) {
     e.preventDefault();
-    if (busy || offline) return;
+    if (!run || busy || offline) return;
     setError('');
     setResult(null);
-    let payload: Any;
-    if (mode === 'json') {
-      try {
-        payload = JSON.parse(rawJson);
-        const rows = Array.isArray(payload) ? payload : [payload];
-        if (!rows.length) {
-          setError(en ? 'Enter at least one sample.' : 'Cần ít nhất một mẫu.');
-          return;
-        }
-        for (const [index, row] of rows.entries()) {
-          const prefix = (en ? 'Sample #' : 'Mẫu #') + (index + 1) + ': ';
-          if (!row || typeof row !== 'object' || Array.isArray(row)) {
-            setError(prefix + (en ? 'Expected a JSON object.' : 'Cần một đối tượng JSON.'));
-            return;
-          }
-          for (const col of features) {
-            if (!Object.prototype.hasOwnProperty.call(row, col)) {
-              setError(prefix + (en ? 'Missing column ' : 'Thiếu cột ') + col);
-              return;
-            }
-            const value = row[col];
-            if (dtypes[col] === 'boolean') {
-              const parsed = booleanFeature(value);
-              if (parsed === undefined) {
-                setError(prefix + col + (en ? ' requires true or false.' : ' cần true hoặc false.'));
-                return;
-              }
-              row[col] = parsed;
-              continue;
-            }
-            if (value !== null && (typeof value === 'object' ||
-                (dtypes[col] === 'numeric' && (typeof value === 'boolean' || !Number.isFinite(Number(value)))))) {
-              setError(prefix + (en ? 'Invalid value in ' : 'Giá trị không hợp lệ ở cột ') + col);
-              return;
-            }
-          }
-        }
-      } catch {
-        setError(
-          en
-            ? 'Invalid JSON. Enter a JSON object or array of records matching all feature columns and try again.'
-            : 'JSON không hợp lệ. Hãy nhập một đối tượng hoặc mảng JSON chứa đủ cột đặc trưng rồi thử lại.',
-        );
-        return;
-      }
-    } else {
-      const row: Record<string, Any> = {};
-      for (const col of features) {
-        const raw = (values[col] ?? '').trim();
-        if (!raw) {
-          setError(
-            en
-              ? `Column "${col}" is empty. Fill in a value for "${col}" and try again.`
-              : `Cột "${col}" đang trống. Hãy nhập giá trị cho "${col}" rồi thử lại.`,
-          );
-          return;
-        }
-        if (dtypes[col] === 'boolean') {
-          row[col] = booleanFeature(raw);
-          if (row[col] === undefined) {
-            setError(col + (en ? ' requires true or false.' : ' cần true hoặc false.'));
-            return;
-          }
-        } else if (dtypes[col] === 'numeric') {
-          const parsed = Number(raw);
-          if (!Number.isFinite(parsed)) {
-            setError(
-              en
-                ? `Column "${col}" requires a finite number (received "${raw}"). Fix "${col}" and try again.`
-                : `Cột "${col}" cần một số hữu hạn (nhận "${raw}"). Hãy sửa trường "${col}" rồi thử lại.`,
-            );
-            return;
-          }
-          row[col] = parsed;
-        } else {
-          row[col] = raw;
-        }
-      }
-      payload = [row];
+    const checked =
+      mode === 'json'
+        ? validateJsonSampleInput(rawJson, features, dtypes, en)
+        : buildFormSamplePayload(values, features, dtypes, en);
+    if (!checked.ok) {
+      setError(checked.error);
+      return;
     }
 
     setBusy(true);
     try {
-      const job = await api(`/runs/${run.id}/inference`, { sample: payload });
+      const job = await api<RunDetail>(`/runs/${run.id}/inference`, { sample: checked.payload });
       let current = job;
       let pause = 250;
       while (!terminal.includes(current.state)) {
@@ -149,11 +78,12 @@ export function TabularPredict({
         await new Promise(resolve => setTimeout(resolve, pause));
         if (!mounted.current) return;
         try {
-          current = await api(`/runs/${job.id}`);
+          current = await api<RunDetail>(`/runs/${job.id}`);
           pause = Math.min(2000, pause + 250);
-        } catch (readError: Any) {
+        } catch (readError: unknown) {
           if (!mounted.current) return;
-          if (readError?.status >= 400 && readError.status < 500) throw readError;
+          const statusCode = readErrorStatus(readError);
+          if (statusCode !== undefined && statusCode >= 400 && statusCode < 500) throw readError;
           setStatus(en ? 'Reconnecting to the existing job…' : 'Đang kết nối lại với tác vụ đã gửi…');
           await new Promise(resolve => setTimeout(resolve, 2000));
         }
@@ -168,10 +98,10 @@ export function TabularPredict({
             (en ? 'Prediction failed. Check the sample fields and try again.' : 'Dự đoán thất bại. Kiểm tra lại dữ liệu mẫu và thử lại.'),
         );
       }
-      setResult(current.result);
-    } catch (err: Any) {
+      setResult(Array.isArray(current.result) ? (current.result as TabularInferenceItem[]) : null);
+    } catch (err: unknown) {
       if (!mounted.current) return;
-      setError(err?.message || String(err));
+      setError(readErrorMessage(err));
     } finally {
       if (mounted.current) {
         setBusy(false);
@@ -271,7 +201,7 @@ export function TabularPredict({
       )}
       {Array.isArray(result) && result.length > 0 && (
         <div className="prediction-output spaced" role="status">
-          {result.map((item: Any, index: number) => <div key={index} className="prediction-row">
+          {result.map((item: TabularInferenceItem, index: number) => <div key={index} className="prediction-row">
           <strong>{en ? 'Sample' : 'Mẫu'} #{index + 1}</strong>
           {isRegression ? (
             <p>
