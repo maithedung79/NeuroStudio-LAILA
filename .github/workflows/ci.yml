@@ -318,6 +318,7 @@ jobs:
             --report "reports/cross-${{ matrix.browser }}.json" \
             --note "Desktop Linux Playwright engine verification only; does not replace real macOS Safari or mobile sign-off (#66)." \
             tests/browser/local_journey.py \
+            tests/browser/model_cards.py \
             tests/browser/web_journey.py \
             tests/browser/local_task_studio_ui.py
 
