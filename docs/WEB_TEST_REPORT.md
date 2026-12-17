@@ -1,4 +1,10 @@
-# Kết quả kiểm thử web · 16/12/2026
+# Kết quả kiểm thử web
+
+## Kiểm tra Linux cục bộ · 17/12/2026 (#110)
+
+- Trên Debian 13 x86-64, 28 bài thử Docker CPU và broker đạt trong 120,99 giây. Chạy lại bài [đầy đĩa](PRODUCTION.md) với wheel tại `a5286c7` và hai tmpfs 16 MiB, 1 MiB. Cả sao lưu và phục hồi đều trả `ENOSPC`, dọn sạch đích và giữ nguyên mã băm đầu vào. Lần thử lại trên ổ lớn phục hồi đúng từng byte.
+- `systemd-analyze --user verify` đạt cho bản sao hai service và hai timer sau khi thay đường dẫn môi trường Python bằng môi trường thử. Máy này không có quyền kiểm tra system manager. Chưa chạy timer thật.
+- `verify_limits("neurostudio-worker:cpu")` từ chối xác nhận giới hạn CPU, bộ nhớ, swap và PID. Cần kiểm tra lại `--require-limits` trên staging có cgroup v2, hai UID riêng cho web và broker, HTTPS, SMTP và cảnh báo thật theo [hướng dẫn triển khai](PRODUCTION.md). Chưa đủ bằng chứng để nghiệm thu staging.
 
 ## Diễn tập tải đa tài khoản & sự cố Web 2 (`#99`, 16/12/2026)
 

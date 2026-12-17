@@ -117,6 +117,13 @@ jobs:
             exit 1
           fi
 
+      - name: Check Windows keyboard navigation, VI/EN and narrow screens
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          uv run --no-project --python 3.12 --with playwright==1.62.0 python -u tests/browser/local_a11y_and_help.py \
+            --python "$WHEEL_PYTHON" --browser chromium
+
       - name: Start the downloaded ZIP with a fresh cache, train Iris and restart offline
         run: uv run --no-sync python tests/ops/local_launch.py --bundle dist/laila-local.zip
 
@@ -373,3 +380,15 @@ jobs:
             tests/test_broker_recovery.py \
             tests/test_web2_exploration_worker.py
           uv run --no-sync python -c "import xml.etree.ElementTree as ET; s = ET.parse('reports/docker-worker-junit.xml').find('.//testsuite'); assert int(s.attrib['tests']) > 0 and int(s.attrib['skipped']) == 0, s.attrib"
+
+      - name: Verify two accounts in isolated PyTorch CPU workers
+        if: >-
+          github.event_name == 'schedule' ||
+          (github.event_name == 'workflow_dispatch' && inputs.run_torch_cpu) ||
+          (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci:torch-cpu'))
+        env:
+          NEUROSTUDIO_TEST_TORCH_IMAGE: neurostudio-worker:torch-cpu
+        run: |
+          PATH="$PWD/.venv-packaging/bin:$PATH" bash packaging/worker/build.sh torch-cpu
+          uv run --no-sync pytest -v -rs --junitxml=reports/torch-worker-junit.xml tests/test_web4_torch_worker_contract.py
+          uv run --no-sync python -c "import xml.etree.ElementTree as ET; s = ET.parse('reports/torch-worker-junit.xml').find('.//testsuite'); assert int(s.attrib['tests']) > 0 and int(s.attrib['skipped']) == 0, s.attrib"
