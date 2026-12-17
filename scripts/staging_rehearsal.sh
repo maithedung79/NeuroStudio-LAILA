@@ -11,39 +11,74 @@ BACKUP_DIR="${NEUROSTUDIO_STAGING_BACKUP_DIR:-/var/backups/neurostudio}"
 WORKER_SOCKET="${NEUROSTUDIO_STAGING_WORKER_SOCKET:-/run/laila-worker/worker.sock}"
 WEB_URL="${NEUROSTUDIO_STAGING_URL:-https://127.0.0.1:8443}"
 
-for required in "$PYTHON_BIN" "$TOOL_BIN" curl systemd-analyze; do
+for required in "$PYTHON_BIN" "$TOOL_BIN" curl systemd-analyze systemctl bwrap; do
   command -v "$required" >/dev/null || { echo "Missing staging prerequisite: $required" >&2; exit 1; }
 done
 
-echo "==> 1. Verifying systemd unit definitions"
-if command -v systemd-analyze >/dev/null 2>&1; then
-  for unit in \
-    docs/deploy/neurostudio-web.service \
-    docs/deploy/neurostudio-broker.service \
-    docs/deploy/neurostudio-ops-check.service \
-    docs/deploy/neurostudio-ops-check.timer \
-    docs/deploy/neurostudio-backup.service \
-    docs/deploy/neurostudio-backup.timer; do
-    systemd-analyze verify "$ROOT/$unit"
-  done
-else
-  echo "SKIP: systemd-analyze not installed"
-fi
+echo "==> Verify maintenance units and active services"
+systemd-analyze verify "$ROOT"/docs/deploy/neurostudio-{ops-check,backup}.{service,timer}
+for unit in nginx neurostudio-web neurostudio-broker neurostudio-{ops-check,backup}.timer; do
+  systemctl is-active --quiet "$unit" || { echo "Inactive: $unit" >&2; exit 1; }
+done
 
-echo "==> 2. Checking web health endpoints (without auth credentials)"
-if command -v curl >/dev/null 2>&1; then
-  curl --fail --silent --show-error --max-time 5 "$WEB_URL/health/live" >/dev/null
-  curl --fail --silent --show-error --max-time 5 "$WEB_URL/health/ready" >/dev/null
-  echo "PASS: /health/live and /health/ready responded 200"
-fi
+"$PYTHON_BIN" - "$WORKER_SOCKET" <<'PYTHON'
+import grp
+import os
+from pathlib import Path
+import pwd
+import stat
+import subprocess
+import sys
 
-echo "==> 3. Running read-only operational check & dry-run backup retention check"
-if [[ -x "$TOOL_BIN" ]]; then
-  "$TOOL_BIN" check --data-dir "$DATA_DIR" --backup-dir "$BACKUP_DIR" --worker-socket "$WORKER_SOCKET"
-  "$TOOL_BIN" prune-backups --backup-dir "$BACKUP_DIR" --keep-days 14 --min-keep 3 --dry-run
-fi
+def check_service(name, account, flag, socket_flag):
+    pid = int(subprocess.check_output(["systemctl", "show", "-p", "MainPID", "--value", name]))
+    process = Path("/proc") / str(pid)
+    uid = pwd.getpwnam(account).pw_uid
+    flags = (process / "cmdline").read_bytes().split(b"\0")
+    if not uid or process.stat().st_uid != uid or flag.encode() not in flags:
+        sys.exit(f"Check {name} identity and {flag}")
+    option = socket_flag.encode()
+    if option not in flags or flags[flags.index(option) + 1] != os.fsencode(sys.argv[1]):
+        sys.exit(f"Unexpected socket for {name}")
+    return uid
 
-echo "==> 4. Running disposable multi-account + broker fault-injection rehearsal"
-if [[ -x "$PYTHON_BIN" ]]; then
-  "$PYTHON_BIN" "$ROOT/tests/ops/load_rehearsal.py" --accounts 3 --iterations 2
-fi
+web = check_service("neurostudio-web", "laila-web", "--production", "--worker-socket")
+broker = check_service("neurostudio-broker", "laila-broker", "--require-limits", "--socket")
+if web == broker or not Path("/sys/fs/cgroup/cgroup.controllers").is_file():
+    sys.exit("Expected separate service UIDs and cgroup v2")
+sock = os.lstat(sys.argv[1])
+if (
+    not stat.S_ISSOCK(sock.st_mode)
+    or sock.st_uid != broker
+    or sock.st_gid != grp.getgrnam("laila-workers").gr_gid
+    or stat.S_IMODE(sock.st_mode) != 0o660
+):
+    sys.exit("Expected a broker-owned socket with mode 0660")
+print("PASS service identities, broker flags, cgroup v2 and socket")
+PYTHON
+
+echo "==> Check HTTPS through the proxy"
+for endpoint in live ready; do
+  response=$(curl -q --proto '=https' --silent --show-error --max-time 5 \
+    --write-out '\n%{http_code}' "${WEB_URL%/}/health/$endpoint")
+  "$PYTHON_BIN" -c '
+import json, sys
+body, code = sys.stdin.read().rstrip().rsplit("\n", 1)
+if code != "200" or json.loads(body) != {"status": "ok"}:
+    sys.exit("Unexpected health response HTTP " + code)
+' <<< "$response"
+  echo "PASS /health/$endpoint"
+done
+
+echo "==> Read-only checks and backup retention preview"
+"$TOOL_BIN" check --data-dir "$DATA_DIR" --backup-dir "$BACKUP_DIR" --worker-socket "$WORKER_SOCKET"
+"$TOOL_BIN" prune-backups --backup-dir "$BACKUP_DIR" --keep-days 14 --min-keep 3 --dry-run
+
+echo "==> Exercise real ENOSPC on disposable tmpfs"
+bwrap --unshare-user --ro-bind / / --tmpfs /run --dev /dev --proc /proc \
+  --size 16777216 --tmpfs /mnt --size 1048576 --tmpfs /mnt/small \
+  "$PYTHON_BIN" -I "$ROOT/tests/ops/disk_full.py"
+
+echo "==> Synthetic loopback load, broker outage and rollback"
+"$PYTHON_BIN" "$ROOT/tests/ops/load_rehearsal.py" --accounts 3 --iterations 2
+echo "Record real SMTP delivery separately as described in docs/PRODUCTION.md."
