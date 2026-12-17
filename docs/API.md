@@ -366,3 +366,9 @@ Kết quả schema 1 chứa danh sách ứng viên qua registry, thứ tự cố
 `POST /api/v1/local/automl/jobs` nhận ý định xem trước, `plan_hash` và `idempotency_key`. Server tính lại kế hoạch. Cùng khóa và ý định trả cùng job, khác ý định trả 409. AutoML chỉ chạy local, không thuộc danh sách task cho phép của worker tài khoản.
 
 Worker kiểm hash nội dung, hash và độ phủ split đã lưu. Fold chỉ dùng tập train gốc, nhóm đặc trưng trùng luôn đi cùng nhau. Mỗi fold tạo pipeline mới, chạy một luồng CPU. Báo cáo schema 1 ở result của job, được ghi nguyên tử sau từng fold, chứa hash fold, số mẫu, điểm, thời gian và phiên bản thư viện. Không chứa chỉ số dòng hoặc dữ liệu gốc. Chỉ ứng viên đủ fold và điểm hữu hạn được xếp hạng. Hòa điểm giữ thứ tự kế hoạch. reason phân biệt COMPLETED, BUDGET_EXHAUSTED, CANCELLED và FAILED. Nếu supervisor phải dừng tiến trình khi kẹt trong fit, cần đọc trạng thái cuối của job cùng bản báo cáo gần nhất.
+
+### Bản sao cấu hình AutoML
+
+`POST /api/v1/local/automl/jobs/{id}/copy` nhận candidate_id, name, idempotency_key và allow_partial. Chỉ nhận ứng viên hoàn tất đủ fold, có điểm hữu hạn trong kế hoạch gốc của một job đã dừng. Báo cáo một phần cần allow_partial=true. Server kiểm lại nguồn, nội dung dữ liệu và tham số qua registry.
+
+Dự án mới và biên nhận local_project_copies được tạo trong cùng giao dịch SQLite. Gửi lại cùng ý định trả cùng ID. Đổi tên hoặc ứng viên với cùng khóa trả 409. Không sao chép fitted pipeline, không tạo train hay đánh giá test. Bảng biên nhận được tạo khi dùng lần đầu. Kho cũ vẫn đọc được và bản cài cũ bỏ qua bảng bổ sung.
