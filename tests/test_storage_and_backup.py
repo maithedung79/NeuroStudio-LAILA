@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from neurostudio.auth.contracts import AuthError
 from neurostudio.backup import backup_workspace, restore_workspace
 from neurostudio.core.templates import template
 from neurostudio.storage import Conflict, Store
@@ -46,6 +47,8 @@ def test_one_project_per_completed_import(tmp_path, spec):
     with pytest.raises(Conflict):
         create()
     store.state(job["id"], "COMPLETED")
+    with pytest.raises(AuthError, match="quyền"):
+        store.for_owner("other").create(body, import_job=job["id"])
     with pytest.raises(Conflict):
         store.create(template("iris").model_dump(), import_job=job["id"])
     with ThreadPoolExecutor(max_workers=2) as pool:
