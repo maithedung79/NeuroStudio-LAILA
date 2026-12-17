@@ -45,7 +45,7 @@ def build_offline(destination,profile='tabular',control=lambda:None,emit=lambda 
         command([*install, "3.12", "--install-dir", str(tools / "python")])
         app=dest/'app'/'neurostudio';shutil.copytree(package,app,dirs_exist_ok=True,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
         (dest/'offline_bootstrap.py').write_text('''from pathlib import Path
-import hashlib,json,os,platform,shutil,subprocess,sys
+import hashlib,json,os,platform,shutil,subprocess,sys,tempfile
 root=Path(__file__).resolve().parent
 manifest=json.loads((root/'OFFLINE_MANIFEST.json').read_text(encoding='utf-8'))
 if manifest['platform']!=sys.platform:raise SystemExit(f"OFFLINE_PLATFORM: Gói offline này dành cho {manifest['platform']}, không khớp hệ điều hành hiện tại ({sys.platform}).")
@@ -66,9 +66,9 @@ uv=root/'tools'/('uv.exe' if os.name=='nt' else 'uv')
 python=root/'.venv'/('Scripts/python.exe' if os.name=='nt' else 'bin/python')
 marker=root/'.venv'/'offline-ready'
 if not python.exists() or not marker.exists():
-    probe=root/'.laila-write-probe'
     try:
-        probe.write_text('ok',encoding='utf-8');probe.unlink(missing_ok=True)
+        with tempfile.NamedTemporaryFile(dir=root, prefix=".laila-write-") as probe:
+            probe.write(b"ok")
     except OSError as exc:
         raise SystemExit(f"OFFLINE_PERMISSION: Không có quyền ghi vào {root}. Hãy giải nén ZIP sang thư mục người dùng có quyền ghi rồi thử lại. ({exc})")
     if shutil.disk_usage(root).free<512*1024**2:

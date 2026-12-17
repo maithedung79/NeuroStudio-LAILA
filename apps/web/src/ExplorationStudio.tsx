@@ -13,6 +13,12 @@ import { getLanguage, t } from './i18n';
 import { statusNames, terminal } from './jobLabels';
 import { useStudioRun, type StudioRunBase } from './useStudioRun';
 
+type ColumnProfile = { columns?: { name: string }[] };
+type ProfileRun = StudioRunBase & {
+  spec?: { dataset?: { id: string } };
+  result?: ColumnProfile & { dataset?: { id: string }; profile?: ColumnProfile };
+};
+
 const colors = ['#365edc', '#7956cf', '#187347', '#b45309', '#be185d', '#0f766e'];
 const shapes: Array<'circle' | 'diamond' | 'triangle' | 'square' | 'star' | 'wye'> = [
   'circle',
@@ -56,7 +62,7 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
   const [config, setConfig] = useState<any>({
     dataset_id: initial?.id ?? 'iris',
     target: initial?.target ?? 'target',
-    features: [] as string[],
+    features: null as string[] | null,
     method: 'kmeans',
     projection: 'pca',
     clusters: 3,
@@ -70,7 +76,9 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
   const { run, select, current, id: selected } = useStudioRun<StudioRunBase & { result?: any }>(api, onError);
   const { run: requestedExport, select: selectExport } = useStudioRun<StudioRunBase & { result?: any }>(api, onError);
   const [busy, setBusy] = useState(false);
-  const [columns, setColumns] = useState<string[]>(builtinColumns.iris);
+  const { run: profile, select: selectProfile, current: currentProfile, id: profileId } =
+    useStudioRun<ProfileRun>(api, onError);
+  const [requestingProfile, setRequestingProfile] = useState(false);
   const [featuresText, setFeaturesText] = useState('');
 
   const update = (k: string, v: any) => setConfig((c: any) => ({ ...c, [k]: v }));
@@ -96,38 +104,24 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
     }
   };
 
-  // Discover available feature columns for the chosen dataset from builtins or completed import/profile runs.
+  // Read a matching profile once. The jobs array changes on every poll.
+  const builtin = builtinColumns[config.dataset_id];
+  const savedProfileId = !builtin && jobs.find(
+    (j) => (j.kind === 'import' || j.kind === 'profile') &&
+      j.state === 'COMPLETED' && j.dataset_id === config.dataset_id,
+  )?.id;
   useEffect(() => {
-    const id = config.dataset_id;
-    if (builtinColumns[id]) {
-      setColumns(builtinColumns[id]);
-      return;
+    if (!profileId && savedProfileId && !requestingProfile) {
+      selectProfile(savedProfileId, { id: savedProfileId, state: 'LOADING' });
     }
-    let alive = true;
-    const match = jobs.find(
-      (j) =>
-        (j.kind === 'import' || j.kind === 'profile') &&
-        j.state === 'COMPLETED' &&
-        j.dataset_id === id,
-    );
-    if (!match) {
-      setColumns([]);
-      return;
-    }
-    api('/runs/' + match.id)
-      .then((detail) => {
-        if (!alive) return;
-        const prof = detail?.result?.profile || detail?.result;
-        const dsId = detail?.result?.dataset?.id || detail?.spec?.dataset?.id;
-        if (dsId === id && Array.isArray(prof?.columns)) {
-          setColumns(prof.columns.map((c: any) => c.name));
-        }
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [config.dataset_id, jobs]);
+  }, [profileId, savedProfileId, requestingProfile]);
+  const profileDataset = profile?.result?.dataset?.id ?? profile?.spec?.dataset?.id;
+  const summary = profile?.result?.profile ?? profile?.result;
+  const columns: string[] = builtin ?? (
+    profileDataset === config.dataset_id && Array.isArray(summary?.columns)
+      ? summary.columns.map(c => c.name) : []
+  );
+  const loadingColumns = requestingProfile || !!(profile && !terminal.includes(profile.state));
 
   const active = run && !terminal.includes(run.state);
   const result = run?.result;
@@ -142,33 +136,33 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
   const fieldInvalid = (code: string) => errText.includes(code);
 
   const availableFeatures = columns.filter((col) => col !== config.target);
+  const manual = featuresText.split(',').map((s) => s.trim()).filter(Boolean);
+  const features = config.features ?? manual.filter((col) => col !== config.target);
+  const emptySelection = !features.length && (
+    config.features !== null || manual.length > 0 || (columns.length > 0 && !availableFeatures.length)
+  );
 
   function toggleFeature(col: string, checked: boolean) {
-    const base = config.features.length ? config.features : availableFeatures;
-    const next = checked ? [...new Set([...base, col])] : base.filter((c: string) => c !== col);
-    if (next.length === 0) return;
-    update('features', next.length === availableFeatures.length ? [] : next);
+    const base = config.features ?? availableFeatures;
+    const next = checked ? [...base, col] : base.filter((c: string) => c !== col);
+    update('features', next.length === availableFeatures.length ? null : next);
   }
 
-  function loadColumns() {
-    if (!config.dataset_id) return;
-    act(async () => {
+  async function loadColumns() {
+    if (!config.dataset_id || loadingColumns) return;
+    setRequestingProfile(true);
+    try {
       const job = await api('/datasets/' + config.dataset_id + '/profile', {
-        target: config.target,
+        target: config.target, library: true,
       });
-      for (let i = 0; i < 60; i++) {
-        const d = await api('/runs/' + job.id);
-        if (d.state === 'COMPLETED' && Array.isArray(d.result?.columns)) {
-          setColumns(d.result.columns.map((c: any) => c.name));
-          break;
-        }
-        if (terminal.includes(d.state)) {
-          if (d.error) onError(d.error);
-          break;
-        }
-        await new Promise((r) => setTimeout(r, 400));
-      }
-    });
+      if (!currentProfile()) return;
+      setRequestingProfile(false);
+      selectProfile(job.id, job);
+    } catch (error) {
+      if (!currentProfile()) return;
+      setRequestingProfile(false);
+      onError(error);
+    }
   }
 
   const number = (
@@ -206,16 +200,9 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
           className="card task-config"
           onSubmit={(e) => {
             e.preventDefault();
+            if (emptySelection || loadingColumns) return;
             act(async () => {
-              const manual = featuresText
-                .split(',')
-                .map((x) => x.trim())
-                .filter(Boolean);
-              const payload = {
-                ...config,
-                features: config.features.length ? config.features : manual,
-              };
-              const j = await api('/exploration', payload);
+              const j = await api('/exploration', { ...config, features });
               if (current()) selectRun(j.id, j);
             });
           }}
@@ -226,8 +213,10 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
             <select
               value={config.dataset_id}
               onChange={(e) => {
+                selectProfile('');
+                setRequestingProfile(false);
                 update('dataset_id', e.target.value);
-                update('features', []);
+                update('features', null);
                 setFeaturesText('');
               }}
             >
@@ -242,25 +231,35 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
           </label>
           <label>
             {t('Cột nhãn cần loại bỏ')}
-            <input value={config.target} onChange={(e) => update('target', e.target.value)} />
+            <input value={config.target} onChange={(e) => {
+              const target = e.target.value;
+              setConfig((c: any) => ({
+                ...c, target, features: c.features?.filter((col: string) => col !== target) ?? null,
+              }));
+            }} />
           </label>
 
           <div className="spaced">
             <div className="section-head">
               <strong>{txt('Chọn đặc trưng', 'Select features')}</strong>
               {!builtinColumns[config.dataset_id] && (
-                <button type="button" className="text-btn" disabled={busy} onClick={loadColumns}>
+                <button type="button" className="text-btn" disabled={busy || loadingColumns} onClick={loadColumns}>
                   {txt('Đọc danh sách cột', 'Load columns')}
                 </button>
               )}
             </div>
-            {availableFeatures.length > 0 ? (
+            {!loadingColumns && emptySelection && <p role="alert">
+              {txt('Chọn ít nhất một đặc trưng khác cột nhãn.', 'Select at least one feature other than the target.')}
+            </p>}
+            {loadingColumns ? (
+              <p role="status">{txt('Đang đọc danh sách cột…', 'Loading columns…')}</p>
+            ) : availableFeatures.length > 0 && !featuresText ? (
               <div className="feature-checks" role="group" aria-label={txt('Đặc trưng khám phá', 'Exploration features')}>
                 {availableFeatures.map((col) => (
                   <label className="check" key={col}>
                     <input
                       type="checkbox"
-                      checked={!config.features.length || config.features.includes(col)}
+                      checked={!config.features || config.features.includes(col)}
                       onChange={(e) => toggleFeature(col, e.target.checked)}
                     />
                     {col}
@@ -273,7 +272,10 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
                 <input
                   aria-invalid={fieldInvalid('EXPLORATION_FEATURES') || undefined}
                   value={featuresText}
-                  onChange={(e) => setFeaturesText(e.target.value)}
+                  onChange={(e) => {
+                    update('features', null);
+                    setFeaturesText(e.target.value);
+                  }}
                   placeholder="x, y"
                 />
               </label>
@@ -324,7 +326,7 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
           )}
           {number('sample_limit', t('Giới hạn số mẫu'), 10, 5000)}
           {number('seed', 'Random seed', 0, 2147483647)}
-          <button className="primary spaced" disabled={busy || offline || !!active}>
+          <button className="primary spaced" disabled={busy || offline || !!active || emptySelection || loadingColumns}>
             {t('Bắt đầu khám phá')}
           </button>
         </form>

@@ -3,17 +3,43 @@ from pathlib import Path
 from .util import atomic_json,file_hash
 
 
+def _upgrade_legacy_export(dest, result, config):
+    """Recover the fitted input schema in the worker, on the export copy only."""
+    import joblib
+    from pandas.api.types import infer_dtype
+
+    path = dest / "pipeline.joblib"
+    state = joblib.load(path)
+    prep = state["preprocessor"]
+    columns = prep.feature_names_in_.tolist()
+    dtypes = dict.fromkeys(columns, "categorical")
+    for name, transform, selected in prep.transformers_:
+        if name == "numeric":
+            dtypes.update(dict.fromkeys(selected, "numeric"))
+        elif name == "category":
+            # All-empty columns can be dropped before the encoder is fitted.
+            kept = transform.named_steps["simpleimputer"].get_feature_names_out(selected)
+            categories = transform.named_steps["onehotencoder"].categories_
+            for column, values in zip(kept, categories, strict=True):
+                if infer_dtype(values, skipna=True) == "boolean":
+                    dtypes[column] = "boolean"
+    if not state.get("input_columns") or not state.get("projection"):
+        state.update(input_columns=columns, projection=config["projection"])
+        joblib.dump(state, path)
+    result.update(input_columns=columns, feature_dtypes=dtypes)
+    atomic_json(dest / "result.json", result)
+
+
 def export_exploration(run,destination):
     from .engine import exploration, tabular_inference
     source=Path(run);dest=Path(destination);dest.mkdir(parents=True,exist_ok=True)
     for name in ['config.json','result.json','pipeline.joblib','clusters.csv']:shutil.copy2(source/name,dest/name)
     result = json.loads((source / 'result.json').read_text(encoding='utf-8'))
-    columns = result['input_columns']
-    # Older runs recorded only the transformed feature names.
-    dtypes = result.get('feature_dtypes') or {
-        c: 'numeric' for c in columns if 'numeric__' + c in result['features']
-    }
-    atomic_json(dest / 'sample.json', exploration.example_rows(columns, dtypes))
+    cfg = json.loads((source / 'config.json').read_text(encoding='utf-8'))
+    if not result.get("input_columns") or not result.get("feature_dtypes"):
+        _upgrade_legacy_export(dest, result, cfg)
+    samples = exploration.example_rows(result["input_columns"], result["feature_dtypes"])
+    atomic_json(dest / 'sample.json', samples)
     shutil.copy2(exploration.__file__,dest/'runtime.py')
     shutil.copy2(tabular_inference.__file__, dest / 'tabular_inference.py')
     (dest/'inference.py').write_text('''import argparse,json,sys
@@ -35,7 +61,6 @@ here=Path(__file__).resolve().parent
 run_exploration(json.loads((here/'config.json').read_text(encoding='utf-8')),json.loads(Path(a.dataset).read_text(encoding='utf-8')),here/'retrained')
 ''', encoding='utf-8')
     import importlib.metadata
-    cfg=json.loads((source/'config.json').read_text(encoding='utf-8'))
     packages=['numpy','pandas','scikit-learn','joblib']+(['umap-learn'] if cfg['projection']=='umap' else [])
     (dest/'requirements.txt').write_text('\n'.join(f'{p}=={importlib.metadata.version(p)}' for p in packages)+'\n', encoding='utf-8')
     (dest/'README.md').write_text(f'''# Clustering and projections ({cfg.get('method')} · {cfg.get('projection')})

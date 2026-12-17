@@ -60,9 +60,10 @@ def infer_feature_dtypes(model):
 
 
 def needs_dtype_recovery(manifest):
-    return not manifest.get("feature_dtypes") or (
-        manifest.get("feature_dtypes_version", 1) < FEATURE_DTYPES_VERSION
-        and "numeric" in manifest["feature_dtypes"].values()
+    # Older versions also called nullable boolean columns categorical.
+    return (
+        not manifest.get("feature_dtypes")
+        or manifest.get("feature_dtypes_version", 1) < FEATURE_DTYPES_VERSION
     )
 
 

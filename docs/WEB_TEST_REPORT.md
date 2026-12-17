@@ -1,4 +1,4 @@
-# Kết quả kiểm thử web · 15/12/2026
+# Kết quả kiểm thử web · 16/12/2026
 
 ## Diễn tập tải đa tài khoản & sự cố Web 2 (`#99`, 16/12/2026)
 
@@ -9,6 +9,33 @@ Chạy trên Windows (`win32`, Python `3.12.10`, SQLite + tiến trình worker l
 - **Đầy đĩa & quay lui:** giả lập `ENOSPC` trong `backup_workspace`/`restore_workspace` không để lại tệp dở và giữ nguyên nguồn/SHA-256 ZIP; quay lui bản snapshot trước nâng cấp sang thư mục mới bảo toàn 2 phiên bản dự án, tiến độ học và vô hiệu hóa cookie phiên cũ.
 
 ## Kiểm thử đầy đủ Local 1–8 (`#49`–`#68`, `#76`–`#90`) trên `fix/local-issues`
+
+## Kiểm thử 40ed883
+
+[Ứng dụng trên PR #91](https://github.com/maithedung79/NeuroStudio-LAILA/commit/40ed8838859658817f1952b5f44b12a5548d4ac4) đạt [Application checks](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49772922018) trên Ubuntu và Windows. Các phép thử bổ sung dưới đây chạy trên Linux x86-64, Python 3.12.14, Node 24 và Chromium 156.0.8078.79 qua Playwright 1.62.0. Dữ liệu thử ở kho tạm trên loopback.
+
+| Phạm vi | Kết quả quan sát |
+|---|---|
+| Giao diện | `npm test --prefix apps/web` đạt 42/42. `npm run build --prefix apps/web` qua TypeScript và Vite, `git status --porcelain -- src/neurostudio/static` trống. |
+| Python | `ruff check src tests scripts` đạt. `python -m pytest -q -rs` với cấu hình cơ bản đạt 245, bỏ qua 12 bài cần UMAP, PyTorch hoặc Docker và broker. Cùng bộ thử với UMAP 0.5.7, PyTorch 2.8.0 CPU, torchvision 0.23.0 CPU, worker Docker và broker riêng đạt 257/257. |
+| Cài đặt | `uv build --wheel` và `uv pip check` trên bản cài sạch xác nhận 27 gói tương thích. `tests/ops/local_launch.py` chạy từ mã nguồn và với `--bundle` trỏ tới ZIP 168,5 MB tải qua giao diện. Cả hai huấn luyện Iris và CSV, khởi động lại ngoại tuyến và giữ lịch sử. |
+
+### 11 kịch bản Chromium đạt
+
+Chạy các tệp trong [tests/browser](../tests/browser/) với `--python` trỏ tới Python của bản cài wheel. Môi trường cơ bản giữ nguyên ca thiếu UMAP. Riêng bài dự báo dùng môi trường có PyTorch CPU.
+
+- `local_journey.py` với `--offline-zip` trỏ tới tệp mới, `local_tabular_e2e.py` và `local_import.py` kiểm tra bản nháp, tệp tải xuống, nhập CSV, huấn luyện, khôi phục và đối chiếu dự đoán với Python đã xuất.
+- `local_upgrade.py` dùng `--previous-python` của `main` ở `13c8305`. Đã nâng cấp và quay lui bằng bản sao tương ứng, kiểm tra quyền sở hữu, lịch sử và huấn luyện lại.
+- `local_extensions.py`, `local_4a_e2e.py` và `local_task_runs.py` kiểm tra dự đoán lô, sổ thí nghiệm, phân cụm, chọn đặc trưng, phản hồi đến muộn và cấu hình dự báo trong ZIP. Với báo cáo A4, Chromium chặn `file://` nên bài thử nạp nội dung HTML đã lưu vào trang ngoại tuyến để kiểm tra.
+- `local_a11y_and_help.py`, `web_journey.py`, `queue_journey.py` và `auth_handoff.py` kiểm tra bàn phím, giao diện Việt và Anh, khung nhìn hẹp, tài khoản, đổi phiên và hàng đợi.
+
+**Ca ngoài bộ thử** · Một lượt Iris KMeans và PCA vẫn có 150 điểm khi đọc theo mã. Sau 199 tác vụ dự đoán mới, lượt đó còn trong danh sách. Sau 200 tác vụ mới và khởi động lại, giao diện báo trống. Xem cách tái hiện và tiêu chí sửa tại [#105](https://github.com/maithedung79/NeuroStudio-LAILA/issues/105).
+
+**Giới hạn** · Nguồn tải Firefox và WebKit trả HTTP 403. Kết quả đa trình duyệt bên dưới thuộc bản cũ. Vẫn cần kiểm tra trên máy thứ hai ngắt mạng, GPU, điện thoại và Safari thật, cùng buổi thử của người mới theo [kế hoạch](MASTERPLAN.md).
+
+---
+
+## Mốc 15/12/2026 · Kiểm thử Local 1–8 (`#49`–`#68`, `#76`–`#90`) trên `fix/local-issues`
 
 Kiểm chứng toàn diện trên nhánh `fix/local-issues` (từ `f00f2d4` + `5d496ea` khôi phục `feature_dtypes` cho export sklearn cũ `#82` + `04800e2` mở rộng kiểm tra A11y/320px cho các bảng Local 6–8 `#66` + `af59907` ngắt request/timer/SSE khi `pagehide` cho WebKit `#66`; chi tiết theo từng issue xem [ma trận nghiệm thu cục bộ](LOCAL_ACCEPTANCE.md)).
 

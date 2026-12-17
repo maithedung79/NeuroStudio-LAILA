@@ -30,11 +30,11 @@ from .core.schema import Project, effective_input_mode
 from .core.templates import template
 from .core.registry import REGISTRY
 from .core.validation import validate, resolve, GraphError
-from .run_manifest import read_run_manifest
 from .storage import Store,Conflict,QueueFull
 from .supervisor import Supervisor,TERMINAL
 from .util import atomic_json,canonical,read_json,data_home,file_hash,safe_child
 from .compiler import compile_project,export_run
+from .run_manifest import read_run_manifest
 
 
 class ResourceCache:
@@ -750,7 +750,7 @@ def create_app(
     @workspace.get('/api/v1/runs/{id}')
     def run(store: CurrentWorkspace, id:str):
         job=store.job(id);out=supervisor.directory(id)
-        return dict(**job,manifest=read_run_manifest(job,out),evaluation=read_json(out/'evaluation.json'),test_evaluation=read_json(out/'test-evaluation.json'),test_history=read_json(out/'test-history.json'),result=read_json(out/'result.json'),study=read_json(out/'study.json'),history=read_json(out/'history.json'),predictions=read_json(out/'predictions.json'))
+        return dict(**job,manifest=read_run_manifest(store,job,out),evaluation=read_json(out/'evaluation.json'),test_evaluation=read_json(out/'test-evaluation.json'),test_history=read_json(out/'test-history.json'),result=read_json(out/'result.json'),study=read_json(out/'study.json'),history=read_json(out/'history.json'),predictions=read_json(out/'predictions.json'))
     @workspace.post('/api/v1/runs/{id}/study')
     async def submit_study(store: CurrentWorkspace, id:str,request:Request):
         import copy,math,random
@@ -852,7 +852,7 @@ def create_app(
             if isinstance(sample, list) and len(sample) > 512:
                 raise ValueError('INFERENCE_BATCH_LIMIT: Tối đa 512 mẫu mỗi yêu cầu dự đoán.')
             from .engine.tabular_inference import validate_rows
-            manifest = read_json(supervisor.directory(id) / 'manifest.json')
+            manifest = read_run_manifest(store, j, supervisor.directory(id))
             validate_rows(sample, manifest['features'], manifest.get('feature_dtypes', {}))
         elif sample is not None and sample == []:
             raise ValueError('INFERENCE_INPUT: Cần ít nhất một mẫu.')

@@ -1,8 +1,31 @@
-# Bàn giao Neuro Studio · 15/12/2026
+# Bàn giao Neuro Studio · 16/12/2026
 
-**[Ma trận nghiệm thu #49–#68, #76–#90](LOCAL_ACCEPTANCE.md)** · **[Hướng dẫn chạy cục bộ](LOCAL.md)** · **[Kịch bản thử nghiệm người dùng mới](NOVICE_USABILITY_SCRIPT.md)** · [Báo cáo kiểm thử](WEB_TEST_REPORT.md) · [Bảng đối chiếu issue](TEAM_ISSUES.md). Luôn lấy đầu nhánh hiện tại. Phần bên dưới từ “Hoàn thành Local 1–5” trở xuống là lịch sử các đợt trước.
+[Tiếp quản](HUONG_DAN_TIEP_QUAN.md) · [Kế hoạch](MASTERPLAN.md) · [Nghiệm thu Local 1–8](LOCAL_ACCEPTANCE.md) · [Báo cáo kiểm thử](WEB_TEST_REPORT.md) · [Việc nhóm](TEAM_ISSUES.md) · [Cài đặt](LOCAL.md) · [Thử với người mới](NOVICE_USABILITY_SCRIPT.md)
 
-## Hoàn thiện Local 1–8 (`#49`–`#68`, `#76`–`#90`) trên `fix/local-issues`
+## Tiếp tục review PR #91
+
+**Bước đầu tiên** là đối chiếu đầu nhánh `fix/local-issues` với [#91](https://github.com/maithedung79/NeuroStudio-LAILA/pull/91) và xem CI cùng các nhận xét mới. Lúc bàn giao, `main` ở `13c8305` và [#75](https://github.com/maithedung79/NeuroStudio-LAILA/pull/75) ở `88e8501` đã nằm trong lịch sử #91. Đã đối chiếu 10 luồng nhận xét của mỗi PR với mã ở `40ed883`. Các sửa đổi có trên #91. Trạng thái thảo luận trên GitHub vẫn để người review quyết định.
+
+### Các thay đổi sau `fdd1ae9`
+
+| Phạm vi | Commit và kết quả |
+|---|---|
+| Cài đặt · [#56](https://github.com/maithedung79/NeuroStudio-LAILA/issues/56) | Sau `9159833`, trình khởi động tạo tệp tạm riêng để kiểm tra quyền ghi. [Bài cài mới](../tests/ops/local_launch.py) đã bắt được việc xóa tệp có sẵn trên cả mã nguồn và ZIP trước khi sửa. Trên Linux, cả hai bản đã giữ nguyên tệp, huấn luyện Iris và CSV rồi mở lại ngoại tuyến. Kiểm tra thêm `.tools/.write-probe` trong bước cài từ mã nguồn của CI Windows. |
+| Dự đoán và xuất dữ liệu | `e215ba6` dùng nhãn do SVM dự đoán ngay cả khi xác suất lớn nhất thuộc lớp khác. `37853b6` tách cột gốc trùng tên khỏi cột kết quả. `8e7480b` giữ kiểu boolean khi phân cụm. `b23fdc3` khôi phục kiểu theo hồ sơ CSV đúng chủ sở hữu cho lượt cũ. |
+| Bản nháp | `53c3e53` giữ thay đổi khi chờ nhân bản dự án. `12c6191` giữ nháp ghi chú theo lượt khi đổi bước. |
+| Khám phá dữ liệu | `cd9ffc9` gắn kết quả và ZIP về muộn với đúng lượt. `8265493` xử lý UMAP với ba mẫu. `774a804` cập nhật đặc trưng khi đổi CSV hoặc cột đích. |
+| Dự báo | `b202d1a` giữ đánh giá và dự báo đúng lượt khi đổi lựa chọn. `40ed883` đọc cửa sổ và số bước dự báo đã huấn luyện từ cấu hình khi dùng ZIP tùy chỉnh. |
+| Năm commit được đồng bộ từ nhánh chung | `8544176` và `e6003fb` xử lý văn bản trùng giữa các tập ở #63. `c65c578` sửa lịch học khi tăng số epoch ở #60. `8e16b52` phân biệt nhãn `(missing)` và ô trống ở #52. `cb2a31c` xuất lại được lượt phân cụm cũ ở #82. |
+
+**Bằng chứng** · [CI của `40ed883`](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49772922018) đạt trên Ubuntu và Windows. Trên Linux, 257 bài Python với các thành phần tùy chọn, 42 bài Node và 11 kịch bản Chromium đều đạt. Xem [cách kiểm tra và giới hạn](WEB_TEST_REPORT.md#kiểm-thử-40ed883) trước khi dùng các kết quả này để nghiệm thu.
+
+**Việc tiếp theo** · [Kế hoạch `88d4085`](MASTERPLAN.md) bổ sung [#105](https://github.com/maithedung79/NeuroStudio-LAILA/issues/105) và [#106](https://github.com/maithedung79/NeuroStudio-LAILA/issues/106) ở mức P1, [#107](https://github.com/maithedung79/NeuroStudio-LAILA/issues/107) ở mức P2 cho lộ trình [#92](https://github.com/maithedung79/NeuroStudio-LAILA/issues/92). Lỗi [#105](https://github.com/maithedung79/NeuroStudio-LAILA/issues/105) vẫn tái hiện được. Nếu danh sách báo trống, kiểm tra lượt theo mã trước khi kết luận mất dữ liệu. Các bước lấy và đẩy mã ở [hướng dẫn `bcf758b`](HUONG_DAN_TIEP_QUAN.md) đã chuyển sang nhánh #91.
+
+---
+
+## Mốc 15/12/2026 · Hoàn thiện Local 1–8 (`#49`–`#68`, `#76`–`#90`) trên `fix/local-issues`
+
+Các mục từ đây trở xuống ghi lại kết quả và chỉ dẫn của các đợt trước.
 
 - **Nhánh & PR:** `fix/local-issues` chồng trực tiếp lên `feat/49-thedung-local-complete@88e8501` (đang mở PR `#75` vào `main@13c8305`). Đã mở PR từ `fix/local-issues` vào `main` để review (**không tự merge PR nào và không tự đóng PR `#75` hay các issue `#49`–`#90`**).
 - **Các mốc chính sau `88e8501`:**

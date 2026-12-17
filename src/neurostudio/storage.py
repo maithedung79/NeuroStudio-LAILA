@@ -226,6 +226,18 @@ class Workspace:
                 )
             ]
 
+    def dataset_profile_job(self, dataset_id):
+        """Find an import or profile beyond the recent-jobs window, scoped to this owner."""
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT * FROM jobs WHERE owner_id IS ? AND state='COMPLETED' "
+                "AND kind IN ('import','profile','clean') AND COALESCE("
+                "json_extract(spec,'$.output_dataset.id'),json_extract(spec,'$.split_import.dataset_id'),"
+                "json_extract(spec,'$.dataset.id'))=? ORDER BY created DESC LIMIT 1",
+                (self.owner_id, dataset_id),
+            ).fetchone()
+        return _job(row) if row else None
+
     def _active_count(self, db):
         return db.execute(
             f"SELECT count(*) FROM jobs WHERE owner_id IS ? AND state NOT IN {_TERMINAL_SQL}",

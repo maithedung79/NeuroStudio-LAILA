@@ -41,6 +41,16 @@ def child(root,name):
     return path
 
 
+def tokens(text):
+    return re.findall(r"\w+|[^\w\s]", unicodedata.normalize("NFC", text).lower(), flags=re.UNICODE)
+
+
+def text_identity(text):
+    """Identical tokens cannot cross splits, even with different punctuation spacing."""
+    key = " ".join(tokens(text))
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
 def load_dataset(path,task=None,control=lambda:None):
     path=Path(path);root=path.parent;data=json.loads(path.read_text(encoding='utf-8'))
     if data.get('task') not in ['image_classification','segmentation','detection','text_classification','audio_classification','image_reconstruction','text_generation','time_series']:raise ValueError('DATASET_TASK: Loại bài toán chưa được hỗ trợ.')
@@ -67,7 +77,7 @@ def load_dataset(path,task=None,control=lambda:None):
                 text=row.get('text')
                 if not isinstance(text,str) or not text.strip() or len(text)>100000:raise ValueError('DATASET_TEXT: Văn bản trống hoặc quá dài.')
                 if data['task']=='text_generation' and 'target_text' in row and (not isinstance(row['target_text'],str) or not row['target_text'].strip() or len(row['target_text'])>100000):raise ValueError('DATASET_TARGET_TEXT: Target text must be non-empty and bounded.')
-                identity=hashlib.sha256(' '.join(text.split()).lower().encode()).hexdigest()
+                identity = text_identity(text)
             else:
                 key='audio' if data['task']=='audio_classification' else 'image'
                 if not isinstance(row.get(key),str) or not row[key].strip():raise ValueError(f'DATASET_PATH: Thiếu đường dẫn {key} trong manifest.')
@@ -134,9 +144,6 @@ def load_dataset(path,task=None,control=lambda:None):
     if audio_durations:
         data['audio_audit']=dict(sample_rates_hz=sorted(audio_rates),channels=sorted(audio_channels),min_duration_seconds=round(min(audio_durations),3),max_duration_seconds=round(max(audio_durations),3),used_seconds=1.0,resampled_hz=8000,mono_policy='average_channels_when_stereo')
     return data
-
-
-def tokens(text):return re.findall(r"\w+|[^\w\s]",unicodedata.normalize('NFC',text).lower(),flags=re.UNICODE)
 
 
 def vocabulary(rows,maximum):
