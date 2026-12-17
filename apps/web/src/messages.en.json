@@ -388,6 +388,8 @@
   "Áp dụng vào bản nháp · cần train mới": "Apply to draft · Requires retraining",
   "Accuracy trung bình": "Mean accuracy",
   "Macro-F1 trung bình": "Mean macro-F1",
+  "−RMSE trung bình": "Mean −RMSE",
+  "−RMSE càng gần 0 càng tốt.": "A −RMSE closer to zero is better.",
   "R² trung bình": "Mean R²",
   "LẦN FIT": "FITS",
   "Search space cần là JSON object: tên tham số → danh sách giá trị.": "Search space must be a JSON object: parameter name → list of values.",

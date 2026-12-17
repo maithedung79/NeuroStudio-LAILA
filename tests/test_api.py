@@ -210,3 +210,32 @@ def test_path_traversal_and_unsafe_archive_guards(tmp_path: Path) -> None:
         raise AssertionError("Expected ValueError for zip-slip path")
     except ValueError as exc:
         assert "UNSAFE_ARCHIVE" in str(exc)
+
+
+def test_study_rejects_wrong_json_types_and_preserves_client_defaults(tmp_path):
+    from neurostudio.core.validation import resolve
+
+    client, headers = _make_client(tmp_path)
+    store = Store(tmp_path)
+    for name, default, alternate in (
+        ("iris", "accuracy_mean", "macro_f1_mean"),
+        ("regression", "r2_mean", "neg_rmse_mean"),
+    ):
+        project = resolve(template(name))
+        job = store.enqueue("train", {"project": project, "dataset": {"kind": name}})
+        store.state(job["id"], "COMPLETED")
+        url = f"/api/v1/runs/{job['id']}/study"
+        count = len(store.jobs())
+        for invalid in (
+            None, 5, [], "search", {"mode": []}, {"metric": {}}, {"metric": False},
+            {"metric": "accuracy_mean" if name == "regression" else "neg_rmse_mean"},
+            {"folds": 1}, {"folds": 11}, {"folds": True}, {"trials": 0}, {"trials": 21},
+            {"budget_seconds": 9}, {"budget_seconds": 1801}, {"mode": "search", "space": []},
+        ):
+            response = client.post(url, json=invalid, headers=headers)
+            assert response.status_code == 422, response.text
+        assert len(store.jobs()) == count
+        for body, expected in (({}, default), ({"metric": alternate}, alternate)):
+            response = client.post(url, json=body, headers=headers)
+            assert response.is_success, response.text
+            assert store.job(response.json()["id"])["spec"]["metric"] == expected
