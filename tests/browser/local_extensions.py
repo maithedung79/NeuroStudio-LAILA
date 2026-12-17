@@ -720,7 +720,7 @@ def offline_reports(page, python, root):
     )
 
 
-def file_restore(page, python, root):
+def file_restore(page, python, root, *, lost_ack=False):
     from local_csv import train_pair
     from hashlib import sha256
 
@@ -754,7 +754,35 @@ def file_restore(page, python, root):
         assert not destination.exists()
         card.get_by_role("button", name="Hủy", exact=True).click()
         check.click()
+        restores = []
+        uploads = []
+        if lost_ack:
+            def lose_confirm(route):
+                uploads.clear()
+                response = route.fetch()
+                assert response.ok
+                restores.append(response.json()["id"])
+                route.abort()
+            def watch_upload(request):
+                if "/restore-file/" in request.url and "/chunk" in request.url:
+                    uploads.append(request.url)
+            page.on("request", watch_upload)
+            page.route("**/api/v1/system/restore-file/*/confirm?*", lose_confirm, times=1)
+            page.route("**/api/v1/system/restore-file/operations/*", lambda route: route.abort(), times=2)
         card.get_by_role("button", name="Xác nhận khôi phục").click()
+        if lost_ack:
+            expect(card.get_by_role("button", name="Tra cứu kết quả")).to_be_visible()
+            assert len(restores) == 1
+            # Only a lookup marker survives. No upload token or path is stored.
+            markers = page.evaluate("() => Object.entries(localStorage).filter(([key]) => key.startsWith('neurostudio-restore-')).map(([,value])=>JSON.parse(value))")
+            assert len(markers) == 1 and set(markers[0]) == {"id", "expires"}
+            page.reload()
+            nav(page, "Máy & cài đặt")
+            if card.get_by_role("button", name="Tra cứu kết quả").is_visible():
+                card.get_by_role("button", name="Tra cứu kết quả").click()
+            assert not uploads
+            jobs = api.get("runs").json()
+            assert [job["id"] for job in jobs if job["kind"] == "restore"] == restores
         expect(card).to_contain_text("Đã khôi phục vào kho mới.", timeout=35000)
         assert not api.get("projects").json()
         assert not [d for d in api.get("datasets").json() if d["kind"] == "csv"]
