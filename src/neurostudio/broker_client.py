@@ -15,7 +15,7 @@ from . import docker_worker, quota, transport as wire
 from .util import atomic_json, canonical, file_hash, read_json
 
 STATES = {"PREPARING", "RUNNING", "EVALUATING"}
-EVENTS = {"status", "device", "metric", "study_trial", "warning", "progress"}
+EVENTS = {"log", "status", "device", "metric", "study_trial", "warning", "progress"}
 
 
 @contextmanager
@@ -39,12 +39,12 @@ def available(path) -> bool:
         return False
 
 
-def prepare(workspace, job):
+def prepare(workspace, job, *, profile="tabular"):
     if not workspace.owner_id or job["owner_id"] != workspace.owner_id:
         raise ValueError("WORKER_ACCOUNT")
     kind, parent = job["kind"], job["parent_id"]
     task = deepcopy(job["spec"])
-    docker_worker.validate_task(kind, task)
+    docker_worker.validate_task(kind, task, profile=profile)
     task.update(
         kind=kind, run_id=job["id"], parent_run=parent, project_id=job["project_id"]
     )
@@ -113,6 +113,9 @@ def validate_result(workspace, job, stage, files):
             "sample.json",
             "evaluation.json",
         }
+        if spec["project"]["backend"] == "torch":
+            expected.remove("pipeline.joblib")
+            expected.update({"model.safetensors", "preprocessor.joblib"})
     if kind == "exploration":
         expected = {"config.json", "result.json", "pipeline.joblib", "clusters.csv"}
     if kind in {"export", "exploration_export"}:
@@ -132,7 +135,7 @@ def validate_result(workspace, job, stage, files):
         manifest = read_json(stage / "manifest.json")
         if (
             manifest.get("run_id") != job["id"]
-            or manifest.get("backend") != "sklearn"
+            or manifest.get("backend") != spec["project"]["backend"]
             or not manifest.get("completed")
             or read_json(stage / "config.json") != spec["project"]
         ):
@@ -267,9 +270,9 @@ def event_stream(reader, out, workspace, job):
             log.flush()
 
 
-def execute(path, workspace, job, halt):
+def execute(path, workspace, job, halt, *, profile="tabular"):
     out = docker_worker.child(workspace.root.resolve(), "runs", job["id"])
-    task, files = prepare(workspace, job)
+    task, files = prepare(workspace, job, profile=profile)
     duration = task.get(
         "timeout_seconds",
         task.get("project", {}).get("training", {}).get("timeout_seconds"),
@@ -330,7 +333,7 @@ def execute(path, workspace, job, halt):
                 received = wire.receive_files(
                     reader,
                     stage,
-                    wire.output_files(job["kind"]),
+                    wire.output_files(job["kind"], profile=profile),
                     first=frame,
                     allowance=quota.allowance(workspace, job["id"]),
                 )

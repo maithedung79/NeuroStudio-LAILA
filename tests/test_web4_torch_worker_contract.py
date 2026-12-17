@@ -130,3 +130,55 @@ def test_web4_rfc_and_torch_dockerfile_present_with_security_invariants():
     assert "--network=none" in rfc and "--cap-drop=ALL" in rfc
     assert "USER 65532:65532" in dockerfile
     assert "HF_HUB_OFFLINE=1" in dockerfile
+
+
+def test_torch_limit_probe_respects_profile(tmp_path, monkeypatch):
+    from neurostudio.worker_limits import enforced
+
+    for key, value in {"cpu.max": "200000 100000", "memory.max": str(4 << 30),
+                       "memory.swap.max": "0", "pids.max": "128"}.items():
+        (tmp_path / key).write_text(value)
+    monkeypatch.setenv("NEUROSTUDIO_WORKER_PROFILE", "tabular")
+    assert not enforced(tmp_path)
+    monkeypatch.setenv("NEUROSTUDIO_WORKER_PROFILE", "torch-cpu")
+    assert enforced(tmp_path)
+    (tmp_path / "memory.max").write_text(str((4 << 30) + 1))
+    assert not enforced(tmp_path)
+
+
+def test_two_owners_train_in_disposable_torch_containers(tmp_path):
+    import os
+    from threading import Event
+    from neurostudio import broker_client
+    from neurostudio.api import create_app
+    from neurostudio.core.schema import Project
+    from neurostudio.core.validation import resolve
+    from tests.test_account_workspace import account
+    from tests.test_broker_recovery import service
+
+    image = os.environ.get("NEUROSTUDIO_TEST_TORCH_IMAGE")
+    if not image:
+        pytest.skip("Requires local torch-cpu worker image")
+    root = tmp_path / "workspace"
+    app = create_app(root, accounts=True, start_worker=False)
+    store = Store(root)
+    sock = tmp_path / "broker.sock"
+    with service(sock, image=image, profile="torch-cpu"), account(app, "alice") as a, account(app, "bob") as b:
+        owners = [store.for_owner(c.headers["X-Neuro-Account"]) for c in (a, b)]
+        for i, spec in enumerate((_torch_tabular_spec(), _torch_seq_spec())):
+            owner = owners[i]
+            spec["project"]["training"]["epochs"] = 1
+            spec["project"] = resolve(Project.model_validate(spec["project"]))
+            spec["dataset"]["hash"] = "iris"
+            job = owner.enqueue("train", spec)
+            out = root / "runs" / job["id"]
+            out.mkdir(parents=True, exist_ok=True)
+            with pytest.raises(ValueError, match="WORKER_ACCOUNT"):
+                broker_client.prepare(owners[1-i], job, profile="torch-cpu")
+            state, error = broker_client.execute(sock, owner, job, Event(), profile="torch-cpu")
+            assert state == "COMPLETED", error
+            assert (out / "model.safetensors").stat().st_size > 0
+            assert (out / "preprocessor.joblib").is_file()
+            assert not (out / ".cache").exists()
+            assert not (out / "checkpoint.pt").exists()
+            assert all(row["id"] != job["id"] for row in owners[1-i].jobs())

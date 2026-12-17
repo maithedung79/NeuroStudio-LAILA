@@ -50,3 +50,10 @@ Enabling arbitrary `torch` / NLP / computer vision workloads on a shared multi-t
   1. `pytest -v tests/test_web4_torch_worker_contract.py tests/test_docker_worker.py tests/test_worker_broker.py`
   2. Linux `cgroup v2` `--require-limits` self-probe passes under `4g` RAM/swap.
   3. Zero host `subprocess.Popen` fallback confirmed when broker socket stops (`503 WORKER_UNAVAILABLE`).
+
+### Reproduce the opt-in CPU container test
+
+On Linux x86-64 with Python 3.12, Docker, uv, and the development dependencies, run
+`bash packaging/worker/build.sh torch-cpu`, then
+`NEUROSTUDIO_TEST_TORCH_IMAGE=neurostudio-worker:torch-cpu python -m pytest tests/test_web4_torch_worker_contract.py`.
+The test uses two disposable accounts and a private broker socket. Only the test client explicitly selects the training prototype. The public web supervisor still enforces the tabular policy. Do not enable production operation unless the separate `--require-limits` probe succeeds on the deployment host.
