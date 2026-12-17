@@ -28,6 +28,7 @@ def stage(target):
         "start.sh",
         "Start LAILA Local.cmd",
         "pyproject.toml",
+        "hatch_build.py",
         "scripts/bootstrap.py",
         "scripts/bootstrap-uv.ps1",
         "packaging/core.lock",
