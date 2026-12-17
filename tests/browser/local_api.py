@@ -5,6 +5,17 @@ import time
 from web_journey import API
 
 
+def intercepted(page, routes):
+    """The request event can precede the route callback, especially on Firefox."""
+    deadline = time.monotonic() + 10
+    while not routes:
+        if time.monotonic() >= deadline:
+            raise AssertionError("No intercepted request reached the route handler")
+        # Keep dispatching Playwright events while the response is withheld.
+        page.wait_for_timeout(20)
+    return routes[0]
+
+
 class LocalApi:
     def __init__(self, page, origin):
         self.http = page.request

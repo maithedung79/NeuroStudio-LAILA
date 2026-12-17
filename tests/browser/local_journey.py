@@ -232,6 +232,37 @@ def duplicate_after_failed_save(page):
     print("PASS export waits for save and duplicates the latest project")
 
 
+def delay_project_ack(page, path):
+    """Hold only the matching POST response after the real server has committed it.
+
+    WebKit may release intercepted routes on unroute, including simultaneous GETs.
+    Delay delivery to the UI instead, leaving all browser network requests intact.
+    """
+    page.evaluate("""path => {
+        const original = window.fetch;
+        const gate = {};
+        window.projectAck = gate;
+        const ready = new Promise(resolve => { gate.release = resolve; });
+        window.fetch = async function(input, options) {
+            const request = new Request(input, options);
+            if (request.method !== 'POST' || new URL(request.url).pathname !== path)
+                return original.call(window, input, options);
+            window.fetch = original;
+            const response = await original.call(window, input, options);
+            gate.status = response.status;
+            gate.body = await response.clone().json();
+            await ready;
+            return response;
+        };
+    }""", path)
+
+
+def committed_project(page):
+    page.wait_for_function("() => window.projectAck.body !== undefined")
+    assert page.evaluate("window.projectAck.status") == 200
+    return page.evaluate("window.projectAck.body")
+
+
 def edit_during_duplicate(page, python, root):
     """A clone acknowledged after returning to Data must not clear the new draft."""
     with studio(python, root / "duplicate", free_port(), local=True) as url:
@@ -240,23 +271,19 @@ def edit_during_duplicate(page, python, root):
         page.goto(url)
         page.locator(".open-project").click()
         nav(page, "Xuất dự án")
-        held = []
-        path = "**/projects/" + original["id"] + "/clone"
-        page.route(path, lambda route: held.append(route), times=1)
-        with page.expect_request(path):
-            page.get_by_role("button", name="Nhân bản dự án", exact=True).click()
-        response = held[0].fetch()
-        assert response.ok
+        delay_project_ack(page, "/api/v1/projects/" + original["id"] + "/clone")
+        page.get_by_role("button", name="Nhân bản dự án", exact=True).click()
+        copied = committed_project(page)
         for _ in range(4):
             page.locator(".bottom-nav").get_by_role("button", name="Quay lại").click()
         train = page.get_by_label("train %", exact=True)
         train.fill("51")  # Invalid split stays local until the user finishes editing.
         expect(page.locator(".saved")).to_have_text("Chưa lưu")
-        held[0].fulfill(response=response)
+        page.evaluate("window.projectAck.release()")
         expect(page.get_by_role("combobox", name="Chọn dự án")).to_be_enabled()
         expect(train).to_have_value("51")
         saved = {p["id"]: p for p in projects(page)}
-        assert saved == {original["id"]: original, response.json()["id"]: response.json()}
+        assert saved == {original["id"]: original, copied["id"]: copied}
         page.reload()
         recovery = page.get_by_role("dialog", name="Khôi phục bản nháp")
         draft = download_draft(page, recovery)
@@ -287,23 +314,13 @@ def edit_during_recovery(page, python, root):
                 validation.fill("20")
             assert saved.value.status == (404 if deleted else 409)
             warning = page.locator(".save-conflict")
-            pending = []
-
-            def delay_copy(route):
-                if route.request.method == "POST":
-                    pending.append(route)
-                else:
-                    route.continue_()
-
-            page.route("**/api/v1/projects", delay_copy)
-            with page.expect_request(lambda r: r.url.endswith("/projects") and r.method == "POST"):
-                warning.get_by_role("button", name="Lưu thành bản sao").click()
-            response = pending[0].fetch()
-            assert response.ok and response.json()["project"]["data"]["train"] == 0.65
+            delay_project_ack(page, "/api/v1/projects")
+            warning.get_by_role("button", name="Lưu thành bản sao").click()
+            copied = committed_project(page)
+            assert copied["project"]["data"]["train"] == 0.65
             train.fill("60")
             validation.fill("25")
-            pending[0].fulfill(response=response)
-            page.unroute("**/api/v1/projects", delay_copy)
+            page.evaluate("window.projectAck.release()")
             expect(page.locator(".banner.notice")).to_contain_text("Đã tạo bản sao")
             expect(page.locator(".saved")).to_have_text("Xung đột")
             assert download_draft(page, warning)["data"]["train"] == 0.60
