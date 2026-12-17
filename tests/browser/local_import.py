@@ -63,10 +63,23 @@ def test_empty_and_broken_csv_leave_no_iris_project(page, python: str, work: Pat
     with studio(python, work / "empty_case", free_port(), local=True) as url:
         page.goto(url)
         expect(page.get_by_role("button", name="Nhập CSV")).to_be_visible()
-        _upload_via_button(page, "Nhập CSV", empty_file)
+        trigger = page.get_by_role("button", name="Nhập CSV", exact=True)
+        expect(trigger).to_be_enabled()
+        with page.expect_file_chooser() as chooser:
+            trigger.focus()
+            expect(trigger).to_be_focused()
+            page.keyboard.press("Space")
+        chooser.value.set_files(str(empty_file))
         expect(page.locator(".banner.error")).to_be_visible()
         expect(page.locator(".banner.error")).to_contain_text("EMPTY_DATASET")
         expect(page.locator(".banner.notice")).to_have_count(0)
+        alert = page.locator(".banner.error")
+        expect(alert).to_be_focused()
+        page.keyboard.press("Tab")
+        expect(alert.get_by_role("button")).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(trigger).to_be_focused()
+        expect(alert).to_have_count(0)
         page.reload()
         assert _projects(page) == [], f"Unexpected projects after empty CSV: {_projects(page)}"
         # Check English retry guidance as well.
