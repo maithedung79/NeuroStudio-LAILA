@@ -4,6 +4,7 @@ import hashlib
 import json
 import shutil
 import sys
+from pathlib import Path
 from zipfile import ZipFile
 
 from playwright.sync_api import expect
@@ -44,10 +45,15 @@ def offline_bundle(page, url, destination):
     file = download.value.path()
     with file.open("rb") as data:
         checksum = hashlib.file_digest(data, "sha256").hexdigest()
-    assert checksum == detail["result"]["sha256"]
+    result = detail["result"]
+    assert checksum == result["sha256"]
+    assert file.stat().st_size == result["bytes"]
     with ZipFile(file) as archive:
         manifest = json.loads(archive.read("OFFLINE_MANIFEST.json"))
         assert manifest["profile"] == "tabular" and manifest["platform"] == sys.platform
+        for key in ("platform", "architecture", "profile", "build"):
+            assert manifest[key] == result[key], key
+        assert manifest["build"]["build_id"]
         assert {"Start Local.cmd", "Start Local.sh"} <= set(archive.namelist())
         assert not any(
             name.endswith("studio.db") or name.startswith(("datasets/", "runs/"))
@@ -56,6 +62,8 @@ def offline_bundle(page, url, destination):
     destination.parent.mkdir(parents=True, exist_ok=True)
     with file.open("rb") as source, destination.open("xb") as target:
         shutil.copyfileobj(source, target)
+    with Path(str(destination) + ".sha256").open("x", encoding="ascii") as sidecar:
+        sidecar.write(result["sha256"] + "\n")
     print(
         f"PASS tabular ZIP from the UI at 320px on {sys.platform}, SHA-256 {checksum}"
     )
