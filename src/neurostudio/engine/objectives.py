@@ -87,6 +87,10 @@ def loss_value(prediction,target,config,task):
     from torch.nn import functional as f
     name=config.get('loss','auto')
     if name=='CrossEntropyLoss':name='cross_entropy'
+    if task=='regression':
+        if prediction.ndim!=2 or prediction.shape[1]!=1 or target.ndim!=1 or prediction.shape[0]!=target.shape[0]:
+            raise ValueError(f'REGRESSION_SHAPE: Expected prediction [B, 1] and target [B], got {list(prediction.shape)} and {list(target.shape)}.')
+        target=target.to(dtype=prediction.dtype).unsqueeze(1)
     if name=='custom':
         loss=custom_function(config.get('loss_code',''),'custom_loss')(prediction,target)
     elif task in ['regression','image_reconstruction','time_series']:
@@ -94,10 +98,6 @@ def loss_value(prediction,target,config,task):
         fn={'mse':f.mse_loss,'mae':f.l1_loss,'l1':f.l1_loss,'huber':f.huber_loss,'smooth_l1':f.smooth_l1_loss}.get(name)
         if fn is None:
             raise ValueError('LOSS_UNSUPPORTED: Choose a loss supported by this task.')
-        if task=='regression':
-            if prediction.ndim!=2 or prediction.shape[1]!=1 or target.ndim!=1 or prediction.shape[0]!=target.shape[0]:
-                raise ValueError(f'REGRESSION_SHAPE: Expected prediction [B, 1] and target [B], got {list(prediction.shape)} and {list(target.shape)}.')
-            target=target.to(dtype=prediction.dtype).unsqueeze(1)
         loss=fn(prediction,target)
     else:
         if task=='text_generation':

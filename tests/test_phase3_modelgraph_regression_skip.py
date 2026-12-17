@@ -164,3 +164,16 @@ def test_pytorch_regression_and_skip_train_eval_export_parity(
         check=True,
         timeout=90,
     )
+
+
+@pytest.mark.skipif(not HAS_TORCH, reason="Requires PyTorch CPU engine")
+def test_custom_regression_loss_pairs_rows_without_broadcast():
+    import torch
+    from neurostudio.engine.objectives import loss_value
+
+    prediction = torch.tensor([[1.0], [4.0]])
+    target = torch.tensor([1.0, 4.0])
+    config = {"loss": "custom", "loss_code": "def custom_loss(p, y): return ((p - y)**2).mean()"}
+    assert loss_value(prediction, target, config, "regression").item() == 0
+    with pytest.raises(ValueError, match="REGRESSION_SHAPE"):
+        loss_value(prediction, target[:1], config, "regression")
