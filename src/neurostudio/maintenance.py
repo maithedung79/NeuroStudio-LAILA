@@ -29,6 +29,14 @@ def snapshot(root: Path, output: Path):
         ) from exc
 
 
+def _run_backup(args):
+    result = snapshot(args.data_dir, args.output)
+    if args.write_sha256:
+        with Path(str(args.output) + ".sha256").open("x", encoding="utf-8") as checksum:
+            checksum.write(f"{result['sha256']}  {args.output.name}\n")
+    return result
+
+
 def _run_check(args):
     thresholds = OpsThresholds.from_env(
         window_hours=args.window_hours,
@@ -58,7 +66,8 @@ def main():
     )
     backup.add_argument("--data-dir", type=Path, required=True)
     backup.add_argument("--output", type=Path, required=True)
-    backup.set_defaults(operation=lambda args: snapshot(args.data_dir, args.output))
+    backup.add_argument("--write-sha256", action="store_true", help="Create a new .zip.sha256 sidecar")
+    backup.set_defaults(operation=_run_backup)
     restore = commands.add_parser(
         "restore", help="Verify and restore to a new directory"
     )

@@ -201,3 +201,24 @@ def test_untrusted_dates_never_displace_verified_backups(tmp_path, minimum):
     _make_dated_backup(ws, backups / "limit.zip", created_dt=now + timedelta(seconds=300))
     assert prune(True)["kept"][0]["file"] == "limit.zip"
     assert inspect_workspace(ws, backup_dir=backups, now=now.timestamp())["backup"]["latest_file"] == "limit.zip"
+
+
+def test_scheduled_backup_does_not_clobber_existing_checksums(tmp_path):
+    from neurostudio.util import file_hash
+
+    ws = tmp_path / "ws"
+    create_app(ws, accounts=False, start_worker=False)
+    archive = tmp_path / "scheduled.zip"
+    sidecar = tmp_path / "scheduled.zip.sha256"
+    cmd = [sys.executable, "-m", "neurostudio.maintenance", "backup", "--data-dir",
+           str(ws), "--output", str(archive), "--write-sha256"]
+    subprocess.run(cmd, check=True)
+    digest = file_hash(archive)
+    assert sidecar.read_text().split() == [digest, archive.name]
+    sidecar.write_text("existing")
+    assert subprocess.run(cmd).returncode != 0
+    assert file_hash(archive) == digest
+    assert sidecar.read_text() == "existing"
+    archive.unlink()
+    assert subprocess.run(cmd).returncode != 0
+    assert sidecar.read_text() == "existing"

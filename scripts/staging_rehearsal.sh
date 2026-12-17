@@ -11,6 +11,10 @@ BACKUP_DIR="${NEUROSTUDIO_STAGING_BACKUP_DIR:-/var/backups/neurostudio}"
 WORKER_SOCKET="${NEUROSTUDIO_STAGING_WORKER_SOCKET:-/run/laila-worker/worker.sock}"
 WEB_URL="${NEUROSTUDIO_STAGING_URL:-https://127.0.0.1:8443}"
 
+for required in "$PYTHON_BIN" "$TOOL_BIN" curl systemd-analyze; do
+  command -v "$required" >/dev/null || { echo "Missing staging prerequisite: $required" >&2; exit 1; }
+done
+
 echo "==> 1. Verifying systemd unit definitions"
 if command -v systemd-analyze >/dev/null 2>&1; then
   for unit in \
@@ -20,7 +24,7 @@ if command -v systemd-analyze >/dev/null 2>&1; then
     docs/deploy/neurostudio-ops-check.timer \
     docs/deploy/neurostudio-backup.service \
     docs/deploy/neurostudio-backup.timer; do
-    systemd-analyze verify "$ROOT/$unit" || echo "WARN: verify $unit requires host paths on target VM"
+    systemd-analyze verify "$ROOT/$unit"
   done
 else
   echo "SKIP: systemd-analyze not installed"
