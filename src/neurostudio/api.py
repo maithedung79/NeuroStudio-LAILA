@@ -791,9 +791,17 @@ def create_app(
         import copy,math,random
         previous=store.job(id)
         if previous['kind']!='train' or previous['state']!='COMPLETED' or previous['spec']['project']['backend']!='sklearn':raise Conflict('Chọn run scikit-learn đã hoàn tất để kiểm tra chéo.')
-        body=await request.json();folds=body.get('folds',5);budget=body.get('budget_seconds',120);trials=body.get('trials',10)
+        try:
+            body = await request.json()
+        except (ValueError, UnicodeError) as exc:
+            raise ValueError('STUDY_OPTIONS_INVALID') from exc
+        if not isinstance(body, dict):
+            raise ValueError('STUDY_OPTIONS_INVALID')
+        folds=body.get('folds',5);budget=body.get('budget_seconds',120);trials=body.get('trials',10)
         if type(folds) is not int or not 2<=folds<=10 or type(trials) is not int or not 1<=trials<=20 or type(budget) is not int or not 10<=budget<=1800:raise ValueError('STUDY_LIMIT: folds 2–10, trials 1–20, budget 10–1800 giây.')
         mode=body.get('mode','cv');metric=body.get('metric','r2_mean' if previous['spec']['project'].get('task')=='regression' else 'accuracy_mean')
+        if not isinstance(mode, str) or not isinstance(metric, str):
+            raise ValueError('STUDY_OPTIONS_INVALID')
         if mode not in {'cv','search'} or metric not in {'accuracy_mean','macro_f1_mean','r2_mean','neg_rmse_mean'}:raise ValueError('STUDY_OPTIONS_INVALID')
         base=Project.model_validate({k:v for k,v in previous['spec']['project'].items() if k in Project.model_fields})
         if (base.task=='regression')!=(metric in {'r2_mean','neg_rmse_mean'}):raise ValueError('STUDY_METRIC: Tiêu chí không phù hợp với loại bài toán.')

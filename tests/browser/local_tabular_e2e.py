@@ -80,6 +80,24 @@ def test_51_onboarding_search_history_trash_and_restart(page, python: str, work:
         nav(page, "Huấn luyện")
         page.get_by_role("button", name="Bắt đầu huấn luyện").click()
         expect(page.locator(".run-status .pill")).to_have_text("Hoàn tất", timeout=60000)
+        panel = page.locator(".study-panel")
+        metric = panel.get_by_label("Tiêu chí")
+        expect(metric).to_have_value("r2_mean")
+        expect(metric.locator("option")).to_have_count(2)
+        metric.select_option("neg_rmse_mean")
+        expect(panel).to_contain_text("−RMSE càng gần 0 càng tốt.")
+        page.locator(".language-toggle").click()
+        expect(panel).to_contain_text("A −RMSE closer to zero is better.")
+        page.locator(".language-toggle").click()
+        panel.get_by_label("Phương pháp").select_option("search")
+        panel.get_by_label("Search space").fill('{"alpha":[0.1,10]}')
+        with page.expect_response(lambda r: r.url.endswith("/study")) as study:
+            panel.get_by_role("button", name="Chạy kiểm tra", exact=True).click()
+        assert study.value.ok, study.value.text()
+        assert study.value.request.post_data_json["metric"] == "neg_rmse_mean"
+        expect(panel.locator("tbody tr")).to_have_count(2, timeout=45000)
+        expect(metric).to_have_value("neg_rmse_mean")
+        print("PASS #124 regression search sends negative RMSE in a 3-fold study")
         nav(page, "Đánh giá")
         expect(page.locator(".tabular-predict")).to_be_visible(timeout=15000)
         card = page.locator(".tabular-predict")
@@ -129,6 +147,8 @@ def test_51_onboarding_search_history_trash_and_restart(page, python: str, work:
         page.locator(".open-project").filter(has_text="bản sao").first.click()
         expect(page.locator(".studio")).to_be_visible()
         expect(page.locator(".tabular-predict")).to_be_visible(timeout=15000)
+        nav(page, "Huấn luyện")
+        expect(page.locator(".study-panel").get_by_label("Tiêu chí")).to_have_value("neg_rmse_mean")
         page.goto("about:blank")
     print("PASS #51 onboarding, search, config clone, history/trash restore, and full restart")
 
@@ -185,6 +205,12 @@ def test_52_to_55_data_graph_compare_predict_and_export_parity(page, python: str
         expect(page.locator(".model-summary")).to_contain_text("Graph hợp lệ", timeout=15000)
         nav(page, "Huấn luyện")
         _start_and_wait_run(page)
+
+        scoring = page.locator(".study-panel").get_by_label("Tiêu chí")
+        expect(scoring).to_have_value("accuracy_mean")
+        expect(scoring.locator("option")).to_have_count(2)
+        scoring.select_option("macro_f1_mean")
+        expect(scoring).to_have_value("macro_f1_mean")
 
         # #54: Train Run 2 (different C = 0.2, same split) -> compare on validation!
         nav(page, "Mô hình")

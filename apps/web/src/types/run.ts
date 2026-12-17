@@ -176,6 +176,7 @@ export interface StudyTrial {
 }
 
 export interface StudyReport {
+  metric?: string;
   estimator: string;
   trials: StudyTrial[];
   elapsed_seconds: number;
