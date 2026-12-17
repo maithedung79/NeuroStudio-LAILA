@@ -1,5 +1,6 @@
 """Check the limits actually applied to this process inside a cgroup v2 worker."""
 
+import os
 from pathlib import Path
 
 
@@ -7,11 +8,12 @@ def enforced(root=Path("/sys/fs/cgroup")) -> bool:
     def value(name):
         return (root / name).read_text(encoding="ascii").strip()
 
+    memory_gib = 4 if os.environ.get("NEUROSTUDIO_WORKER_PROFILE") == "torch-cpu" else 2
     try:
         quota, period = map(int, value("cpu.max").split())
         return (
             0 < quota <= 2 * period
-            and 0 < int(value("memory.max")) <= 2 * 1024**3
+            and 0 < int(value("memory.max")) <= memory_gib * 1024**3
             and int(value("memory.swap.max")) == 0
             and 0 < int(value("pids.max")) <= 128
         )

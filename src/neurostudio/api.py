@@ -11,7 +11,7 @@ import shutil
 import sys
 import time
 import uuid
-from fastapi import APIRouter, Depends, FastAPI, Request, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, Depends, FastAPI, Query, Request, HTTPException, UploadFile, File, Form
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
@@ -26,6 +26,7 @@ from .auth.permissions import (
     CurrentWorkspace, check_training_options, current_workspace, local_only, require_resource_owner
 )
 from . import __version__
+from .build_info import get_build_info
 from .core.schema import Project, effective_input_mode
 from .core.templates import template
 from .core.registry import REGISTRY
@@ -166,6 +167,7 @@ def create_app(
                     "schema": "neurostudio-account-diagnostics-v1",
                     "generated_at": round(time.time(), 3),
                     "version": __version__,
+                    "build": get_build_info(),
                     "worker_mode": status["worker_mode"],
                     "worker_service": bool(status.get("worker_service")),
                     "engine_ready": bool(status.get("engine_ready")),
@@ -312,7 +314,7 @@ def create_app(
                     except ValueError:pass
         if supervisor.isolated:
             return dict(
-                version=__version__, progress=progress, torch_version=None,
+                version=__version__, build=get_build_info(), progress=progress, torch_version=None,
                 engine_profile="tabular", engine_ready=supervisor.worker_available(),
                 engine_torch=False, engine_nlp=False, data_directory=None, engine_python=None,
                 worker_mode="docker-cpu", worker_service=bool(supervisor.worker_socket),
@@ -346,7 +348,7 @@ def create_app(
         engine_nlp = installed('transformers')
         engine_peft = installed('peft')
         profile = read_json(store.root/'engine.json',{}).get('profile')
-        return dict(version=__version__,progress=progress,torch_version=torch_version,engine_profile=profile,engine_ready=engine_ready,engine_torch=engine_torch,engine_nlp=engine_nlp,engine_peft=engine_peft,data_directory=None if accounts else str(store.root),engine_python=None if accounts else supervisor.engine_python,
+        return dict(version=__version__,build=get_build_info(),progress=progress,torch_version=torch_version,engine_profile=profile,engine_ready=engine_ready,engine_torch=engine_torch,engine_nlp=engine_nlp,engine_peft=engine_peft,data_directory=None if accounts else str(store.root),engine_python=None if accounts else supervisor.engine_python,
                     worker_mode="process",worker_service=False,queue=store.queue_usage(),
                     queue_position=supervisor.queue_position(store.owner_id),compute=store.compute_usage(),
                     active_job=active,disk_free_gb=round(shutil.disk_usage(store.root).free/1024**3,2),setup={'state':'IDLE'} if accounts else read_json(store.root/'setup.json',{'state':'IDLE'}))
@@ -374,7 +376,7 @@ def create_app(
     @maintenance.post('/api/v1/system/doctor')
     def doctor(store: CurrentWorkspace):return enqueue(store, 'doctor',{})
     @workspace.get('/api/v1/templates')
-    def templates():return {name:template(name).model_dump() for name in ['iris','iris_rf','iris_svm','iris_pca','regression','diabetes_forest','cifar10','iris_mlp','iris_seq']}
+    def templates():return {name:template(name).model_dump() for name in ['iris','iris_rf','iris_svm','iris_pca','regression','diabetes_forest','cifar10','iris_mlp','iris_seq','iris_res_mlp','iris_concat_mlp','diabetes_mlp','diabetes_seq_reg']}
     @workspace.get('/api/v1/catalog/blocks')
     def blocks():return list(REGISTRY.values())
     @workspace.post('/api/v1/graphs/validate')
@@ -700,57 +702,90 @@ def create_app(
                 store.state(job['id'],'FAILED','Không thể chuẩn bị file thực thi.')
                 raise ValueError('STAGING_FAILED: Không thể ghi file thực thi. Kiểm tra dung lượng và quyền ghi workspace.') from e
         return job
-    @workspace.get('/api/v1/runs')
-    def runs(store: CurrentWorkspace):
-        summaries = []
-        for job in store.jobs():
-            summary = {key: value for key, value in job.items() if key != "spec"}
-            spec = job.get("spec") or {}
-            if job["kind"] in ("profile", "import"):
-                summary["dataset_id"] = (spec.get("dataset") or {}).get("id") or (spec.get("split_import") or {}).get("dataset_id")
-            if job["kind"] == "task_train":
-                summary["name"] = spec["config"]["name"]
-            elif job["kind"] == "offline_bundle":
-                summary["profile"] = spec.get("profile")
-                if job["state"] == "COMPLETED":
-                    res = read_json(supervisor.directory(job["id"]) / "result.json") or {}
-                    for k in ("sha256", "bytes", "platform", "architecture"):
-                        if k in res:
-                            summary[k] = res[k]
-            elif job["kind"] == "backup" and job["state"] == "COMPLETED":
+    def _summarize_job(job: dict) -> dict:
+        summary = {key: value for key, value in job.items() if key != "spec"}
+        spec = job.get("spec") or {}
+        if job["kind"] in ("profile", "import"):
+            summary["dataset_id"] = (spec.get("dataset") or {}).get("id") or (spec.get("split_import") or {}).get("dataset_id")
+        if job["kind"] == "task_train":
+            summary["name"] = (spec.get("config") or {}).get("name")
+        elif job["kind"] == "offline_bundle":
+            summary["profile"] = spec.get("profile")
+            if job["state"] == "COMPLETED":
                 res = read_json(supervisor.directory(job["id"]) / "result.json") or {}
-                for k in ("sha256", "bytes"):
+                for k in ("sha256", "bytes", "platform", "architecture"):
                     if k in res:
                         summary[k] = res[k]
-            elif job["kind"] == "exploration":
-                cfg = spec.get("config") or {}
-                ds = spec.get("dataset") or {}
-                summary["method"] = cfg.get("method")
-                summary["projection"] = cfg.get("projection")
-                summary["dataset_id"] = cfg.get("dataset_id")
-                summary["dataset_name"] = ds.get("name") or cfg.get("dataset_id")
-            elif job["kind"] == "train":
-                proj = spec.get("project") or {}
-                ds = spec.get("dataset") or {}
-                summary["project_revision"] = spec.get("project_revision")
-                summary["task"] = proj.get("task")
-                summary["backend"] = proj.get("backend")
-                summary["dataset_id"] = ds.get("id") or (proj.get("data") or {}).get("dataset_id")
-                summary["dataset_name"] = ds.get("name") or summary["dataset_id"]
-                model_graph = next((g for g in proj.get("graphs", []) if g.get("kind") == "model"), None)
-                summary["model_type"] = "PyTorch" if proj.get("backend") == "torch" else (model_graph["nodes"][0]["type"] if model_graph and model_graph.get("nodes") else None)
-                data_cfg = proj.get("data") or {}
-                if ds.get("split_counts"):
-                    sc = ds["split_counts"]
-                    summary["split_summary"] = f"{sc.get('train', 0)}/{sc.get('validation', 0)}/{sc.get('test', 0)}"
-                elif all(k in data_cfg for k in ("train", "validation", "test")):
-                    summary["split_summary"] = f"{round(data_cfg['train']*100)}/{round(data_cfg['validation']*100)}/{round(data_cfg['test']*100)}%"
-            summaries.append(summary)
-        return summaries
+        elif job["kind"] == "backup" and job["state"] == "COMPLETED":
+            res = read_json(supervisor.directory(job["id"]) / "result.json") or {}
+            for k in ("sha256", "bytes"):
+                if k in res:
+                    summary[k] = res[k]
+        elif job["kind"] == "exploration":
+            cfg = spec.get("config") or {}
+            ds = spec.get("dataset") or {}
+            summary["method"] = cfg.get("method")
+            summary["projection"] = cfg.get("projection")
+            summary["dataset_id"] = cfg.get("dataset_id")
+            summary["dataset_name"] = ds.get("name") or cfg.get("dataset_id")
+        elif job["kind"] == "train":
+            proj = spec.get("project") or {}
+            ds = spec.get("dataset") or {}
+            summary["project_revision"] = spec.get("project_revision")
+            summary["task"] = proj.get("task")
+            summary["backend"] = proj.get("backend")
+            summary["dataset_id"] = ds.get("id") or (proj.get("data") or {}).get("dataset_id")
+            summary["dataset_name"] = ds.get("name") or summary["dataset_id"]
+            model_graph = next((g for g in proj.get("graphs", []) if g.get("kind") == "model"), None)
+            summary["model_type"] = "PyTorch" if proj.get("backend") == "torch" else (model_graph["nodes"][0]["type"] if model_graph and model_graph.get("nodes") else None)
+            data_cfg = proj.get("data") or {}
+            if ds.get("split_counts"):
+                sc = ds["split_counts"]
+                summary["split_summary"] = f"{sc.get('train', 0)}/{sc.get('validation', 0)}/{sc.get('test', 0)}"
+            elif all(k in data_cfg for k in ("train", "validation", "test")):
+                summary["split_summary"] = f"{round(data_cfg['train']*100)}/{round(data_cfg['validation']*100)}/{round(data_cfg['test']*100)}%"
+        return summary
+
+    @workspace.get('/api/v1/runs')
+    def runs(store: CurrentWorkspace):
+        return [_summarize_job(job) for job in store.jobs()]
+
+    @workspace.get('/api/v1/runs/history')
+    def runs_history(
+        store: CurrentWorkspace,
+        kind: list[str] | None = Query(default=None),
+        project_id: str | None = None,
+        state: str | None = None,
+        limit: int = 50,
+        cursor: str | None = None,
+    ):
+        kinds: list[str] = []
+        for item in kind or []:
+            for part in item.split(","):
+                part = part.strip()
+                if part:
+                    kinds.append(part)
+        if kind is not None and not kinds:
+            raise ValueError("INVALID_KIND: Bộ lọc loại tác vụ không hợp lệ.")
+        page = store.jobs_page(
+            kinds=kinds or None,
+            project_id=project_id,
+            state=state,
+            limit=limit,
+            cursor=cursor,
+        )
+        return {
+            "items": [_summarize_job(job) for job in page["items"]],
+            "total": page["total"],
+            "has_more": page["has_more"],
+            "next_cursor": page["next_cursor"],
+        }
+
     @workspace.get('/api/v1/runs/{id}')
     def run(store: CurrentWorkspace, id:str):
         job=store.job(id);out=supervisor.directory(id)
-        return dict(**job,manifest=read_run_manifest(store,job,out),evaluation=read_json(out/'evaluation.json'),test_evaluation=read_json(out/'test-evaluation.json'),test_history=read_json(out/'test-history.json'),result=read_json(out/'result.json'),study=read_json(out/'study.json'),history=read_json(out/'history.json'),predictions=read_json(out/'predictions.json'))
+        export_ready=(store.root/'exports'/f'{id}.zip').is_file()
+        return dict(**job,export_ready=export_ready,manifest=read_run_manifest(store,job,out),evaluation=read_json(out/'evaluation.json'),test_evaluation=read_json(out/'test-evaluation.json'),test_history=read_json(out/'test-history.json'),result=read_json(out/'result.json'),study=read_json(out/'study.json'),history=read_json(out/'history.json'),predictions=read_json(out/'predictions.json'))
     @workspace.post('/api/v1/runs/{id}/study')
     async def submit_study(store: CurrentWorkspace, id:str,request:Request):
         import copy,math,random
@@ -966,7 +1001,7 @@ def create_app(
     @maintenance.get('/api/v1/system/diagnostics')
     def diagnostics():
         # Excludes datasets, serialized artifacts, task paths, local home paths and session credentials.
-        payload=dict(version=__version__,jobs=[dict(id=j['id'],kind=j['kind'],state=j['state'],created=j['created']) for j in store.jobs()],setup=read_json(store.root/'setup.json',{}),redacted=True)
+        payload=dict(version=__version__,build=get_build_info(),jobs=[dict(id=j['id'],kind=j['kind'],state=j['state'],created=j['created']) for j in store.jobs()],setup=read_json(store.root/'setup.json',{}),redacted=True)
         return sanitize_diagnostics(payload,store.root)
     app.include_router(workspace)
     maintenance.include_router(restore_file_routes(store, enqueue))

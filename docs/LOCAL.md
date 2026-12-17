@@ -79,6 +79,7 @@ Bạn có thể chạy nhiều workspace độc lập bằng cách trỏ `--data
   python -m neurostudio.maintenance restore --archive backup.zip --destination "D:\KhoiPhuc_Moi" --sha256 <SHA256>
   ```
 - **Nâng cấp phiên bản:** Tạo backup → dừng hẳn launcher đang chạy (tránh lỗi `WORKSPACE_BUSY`) → cập nhật mã nguồn / gói cài đặt → khởi động lại với cùng `--data-dir`. Toàn bộ dự án, dataset và lịch sử chạy được giữ nguyên.
+- **Đối chiếu Build ID khi nâng cấp / quay lại bản cũ:** Cùng một số phiên bản (`0.0.1b1`), mỗi bản dựng khác nhau ở mã Python hoặc giao diện web đều có **Build ID** riêng (`<version>+<content_sha256[:12]>`). Xem và sao chép trực tiếp tại trang **Về LAILA** (*About LAILA*), trong `GET /api/v1/system/status` (`build.build_id`), tệp chẩn đoán `neurostudio-diagnostics.json`, hoặc trường `build` của `OFFLINE_MANIFEST.json`.
 
 ---
 

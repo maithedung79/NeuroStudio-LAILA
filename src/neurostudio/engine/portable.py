@@ -434,6 +434,31 @@ def _epoch(model,loader,device,loss_fn,optimizer=None,scaler=None,amp=False,grad
     return add_custom(result,config or {},truth,[max(range(len(p)),key=p.__getitem__) for p in probabilities],probabilities)
 
 
+def _epoch_regression(model,loader,device,loss_fn,optimizer=None,scaler=None,amp=False,grad_clip=1,control=lambda:None,config=None):
+    import torch
+    model.train(optimizer is not None); total=count=0;truth=[];preds=[]
+    with torch.set_grad_enabled(optimizer is not None):
+        for x,y in loader:
+            control();x=x.to(device);y=y.to(device)
+            with torch.autocast(device_type=device.type,enabled=amp,dtype=torch.float16):
+                try:out=model(x)
+                except ValueError as e:
+                    if 'more than 1 value per channel' in str(e) or 'more than 1 spatial element' in str(e):raise ValueError('NORMALIZATION_BATCH: Increase batch/spatial size, enable drop_last for an incomplete training batch, or use LayerNorm for single-sample features.') from e
+                    raise
+                loss=loss_fn(out,y)
+            if not torch.isfinite(loss):raise ValueError("NONFINITE_LOSS: Loss NaN/Inf. Kiểm tra dữ liệu và learning rate.")
+            if optimizer:
+                optimizer.zero_grad(set_to_none=True)
+                scaler.scale(loss).backward();scaler.unscale_(optimizer)
+                torch.nn.utils.clip_grad_norm_(model.parameters(),grad_clip)
+                scaler.step(optimizer);scaler.update()
+            truth.extend(y.detach().cpu().tolist());preds.extend(out.detach().reshape(-1).cpu().tolist())
+            total+=loss.detach().item()*len(y);count+=len(y)
+    reg=regression_result(truth,preds)
+    result=dict(loss=total/max(count,1),mse=reg['mse'],rmse=reg['rmse'],mae=reg['mae'],r2=reg['r2'],mape=reg['mape'],samples=count)
+    return add_custom(result,config or {},truth,preds)
+
+
 class GPUPreflightError(RuntimeError):pass
 class Cancelled(Exception):pass
 class Stopped(Exception):pass
@@ -523,6 +548,8 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
         torch.set_num_threads(t["cpu_threads"])
         mode=effective_input_mode(spec)
         in_shape=input_node_shape(spec)
+        is_regression=spec.get("task")=="regression"
+        task_name="regression" if is_regression else "classification"
         extra_manifest=dict(input_mode=mode,input_shape=in_shape)
         if mode=="image":
             ds,y,labels=image_data(spec,descriptor);train_ds_raw,_,_=image_data(spec,descriptor,True)
@@ -535,7 +562,7 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
         else:
             import joblib
             frame,y,labels=tabular_data(spec,descriptor)
-            splits=resolved_splits(y,spec["data"],t["seed"],descriptor)
+            splits=resolved_splits(y,{**spec["data"],"stratify":False} if is_regression else spec["data"],t["seed"],descriptor)
             audit_duplicate_splits(frame.astype(str).apply(lambda r:digest(r.tolist()),axis=1).tolist(),splits)
             feature_dtypes=tabular_inference.feature_dtypes(frame)
             extra_manifest["feature_dtypes_version"]=tabular_inference.FEATURE_DTYPES_VERSION
@@ -550,7 +577,7 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
                 prep=tabular_preprocessor(spec,frame)
                 prep.fit(frame.iloc[splits["train"]],y[splits["train"]])
             tmp_prep=out/"preprocessor.pending";joblib.dump(prep,tmp_prep);os.replace(tmp_prep,out/"preprocessor.joblib")
-            if labels and len(np.unique(y[splits['train']])) < len(labels):
+            if not is_regression and labels and len(np.unique(y[splits['train']])) < len(labels):
                 emit("log", dict(message=(
                     "Tập huấn luyện thiếu lớp. Mô hình PyTorch vẫn có thể dự đoán lớp chưa có mẫu huấn luyện. "
                     "Hãy kiểm tra cách chia tập hoặc bật chia phân tầng."
@@ -558,8 +585,9 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
             x_train=transform_to_tensor_array(prep,frame.iloc[splits["train"]],in_shape,mode)
             x_val=transform_to_tensor_array(prep,frame.iloc[splits["validation"]],in_shape,mode)
             extra_manifest["transformed_features"]=int(math.prod(x_train.shape[1:]))
-            train_ds=TensorDataset(torch.from_numpy(x_train),torch.from_numpy(y[splits["train"]]).long())
-            val_ds=TensorDataset(torch.from_numpy(x_val),torch.from_numpy(y[splits["validation"]]).long())
+            y_dtype=torch.float32 if is_regression else torch.long
+            train_ds=TensorDataset(torch.from_numpy(x_train),torch.from_numpy(y[splits["train"]]).to(y_dtype))
+            val_ds=TensorDataset(torch.from_numpy(x_val),torch.from_numpy(y[splits["validation"]]).to(y_dtype))
             dump(out/"sample.json",example_rows(frame.columns,feature_dtypes))
         dump(out/"splits.json",splits)
         device,reason=choose_device("cpu" if force_cpu_reason else t["device"])
@@ -577,7 +605,7 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
                 if required_mb*1024**2 > psutil.virtual_memory().available*.6:
                     raise ValueError('MEMORY_BUDGET: Ước tính tensor vượt ngân sách RAM. Giảm batch size, image size hoặc kích thước layer.')
             except ImportError:pass
-        model=build_model(spec).to(device);loss_fn=lambda prediction,target:loss_value(prediction,target,t,'classification')
+        model=build_model(spec).to(device);loss_fn=lambda prediction,target:loss_value(prediction,target,t,task_name)
         # A probe must not update BatchNorm running statistics or consume training RNG.
         buffers={key:value.detach().cpu().clone() for key,value in model.named_buffers()}
         cpu_rng=torch.get_rng_state();cuda_rng=torch.cuda.get_rng_state(device) if device.type=='cuda' else None
@@ -655,15 +683,16 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
         val_loader=DataLoader(val_ds,shuffle=False,**kwargs)
         emit("status",dict(state="RUNNING"))
         try:
+            epoch_fn=_epoch_regression if is_regression else _epoch
             for epoch in range(start_epoch,t["epochs"]):
                 control();tick=time.monotonic()
-                tr=_epoch(model,train_loader,device,loss_fn,optimizer,scaler,amp,t["grad_clip"],control,config=t)
-                va=_epoch(model,val_loader,device,loss_fn,amp=amp,control=control,config=t)
+                tr=epoch_fn(model,train_loader,device,loss_fn,optimizer,scaler,amp,t["grad_clip"],control,config=t)
+                va=epoch_fn(model,val_loader,device,loss_fn,amp=amp,control=control,config=t)
                 lr=optimizer.param_groups[0]["lr"]
                 if scheduler:
                     if t['scheduler']=='ReduceLROnPlateau':scheduler.step(va['loss'])
                     else:scheduler.step()
-                score=primary_score(va,t,'classification');improved=score>best
+                score=primary_score(va,t,task_name);improved=score>best
                 if improved:best=score;bad=0
                 else:bad+=1
                 state=dict(backend_version=torch.__version__,model=model.state_dict(),optimizer=optimizer.state_dict(),scheduler=scheduler.state_dict() if scheduler else None,scaler=scaler.state_dict(),epoch=epoch+1,best=best,bad=bad,
@@ -671,9 +700,14 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
                     spec_hash=digest(spec),execution_hash=execution_digest(spec),dataset_hash=descriptor.get("hash"),split_hash=digest(splits))
                 atomic_torch_save(out/"last.pt",state)
                 if improved:atomic_torch_save(out/"best.pt",state)
-                emit("metric",dict(epoch=epoch+1,train_loss=tr["loss"],train_accuracy=tr["accuracy"],val_loss=va["loss"],val_accuracy=va["accuracy"],train_metrics=tr,validation=va,primary_metric=t.get("primary_metric") or "accuracy",lr=lr,
+                metric_event=dict(epoch=epoch+1,train_loss=tr["loss"],val_loss=va["loss"],train_metrics=tr,validation=va,primary_metric=t.get("primary_metric") or ("rmse" if is_regression else "accuracy"),lr=lr,
                     elapsed=time.monotonic()-started,epoch_seconds=time.monotonic()-tick,samples_per_second=tr["samples"]/max(time.monotonic()-tick,0.001),
-                    ram_mb=process_ram(),vram_mb=torch.cuda.max_memory_allocated(device)/1024**2 if device.type=="cuda" else None))
+                    ram_mb=process_ram(),vram_mb=torch.cuda.max_memory_allocated(device)/1024**2 if device.type=="cuda" else None)
+                if is_regression:
+                    metric_event.update(train_r2=tr["r2"],val_r2=va["r2"],val_rmse=va["rmse"],val_mae=va["mae"])
+                else:
+                    metric_event.update(train_accuracy=tr["accuracy"],val_accuracy=va["accuracy"])
+                emit("metric",metric_event)
                 if stop_requested():raise Stopped("Đã lưu checkpoint tại cuối epoch.")
                 if bad>=t["patience"]:emit("log",dict(message="Early stopping based on the primary validation metric."));break
         except MemoryError as e:
@@ -686,7 +720,7 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
         model.load_state_dict(checkpoint["model"]);model.eval()
         from safetensors.torch import save_file
         save_file({k:v.cpu().contiguous() for k,v in model.state_dict().items()},str(out/"model.safetensors"))
-        result=tensor_evaluate(model,val_ds,splits["validation"],labels,device,t["batch_size"],control,config=t)
+        result=tensor_evaluate(model,val_ds,splits["validation"],labels,device,t["batch_size"],control,config=t,task=task_name)
         sample=val_ds[0][0].numpy();np.save(out/"sample.npy",sample)
     result["split"]="validation";result["split_hash"]=manifest["split_hash"];result["metric_spec"]=manifest["metric_spec"]
     emit("status",dict(state="EVALUATING"));dump(out/"evaluation.json",result)
@@ -718,15 +752,23 @@ def process_ram():
     except ImportError:return None
 
 
-def tensor_evaluate(model,ds,sample_ids,labels,device,batch_size,control=lambda:None,config=None):
+def tensor_evaluate(model,ds,sample_ids,labels,device,batch_size,control=lambda:None,config=None,task="classification"):
     import torch
     import numpy as np
     from torch.utils.data import DataLoader
-    model.eval();ys=[];scores=[]
+    model.eval();ys=[];outputs=[]
     with torch.inference_mode():
         for x,y in DataLoader(ds,batch_size=batch_size):
-            control();scores.extend(model(x.to(device)).softmax(1).cpu().tolist());ys.extend(y.tolist())
-    return add_custom(classification_result(ys,np.asarray(scores).argmax(1),labels,scores,sample_ids),config or {},np.asarray(ys),np.asarray(scores).argmax(1),np.asarray(scores))
+            control()
+            raw=model(x.to(device))
+            if task=="regression":
+                outputs.extend(raw.reshape(-1).cpu().tolist())
+            else:
+                outputs.extend(raw.softmax(1).cpu().tolist())
+            ys.extend(y.tolist())
+    if task=="regression":
+        return add_custom(regression_result(ys,outputs,sample_ids),config or {},np.asarray(ys),np.asarray(outputs))
+    return add_custom(classification_result(ys,np.asarray(outputs).argmax(1),labels,outputs,sample_ids),config or {},np.asarray(ys),np.asarray(outputs).argmax(1),np.asarray(outputs))
 
 
 def image_evaluate(model,ds,indices,labels,device,batch_size,control=lambda:None,config=None):
@@ -750,6 +792,7 @@ def evaluate_holdout(spec,descriptor,out,*,save=True):
         from safetensors.torch import load_file
         model=build_model(spec);model.load_state_dict(load_file(str(out/"model.safetensors")))
         mode=effective_input_mode(spec)
+        task_name=spec.get("task","classification")
         if mode=="image":
             ds,_,labels=image_data(spec,descriptor)
             result=image_evaluate(model,ds,splits["test"],labels,torch.device("cpu"),spec["training"]["batch_size"],config=spec["training"])
@@ -759,27 +802,33 @@ def evaluate_holdout(spec,descriptor,out,*,save=True):
             frame,y,labels=tabular_data(spec,descriptor)
             prep=joblib.load(out/"preprocessor.joblib")
             x_test=transform_to_tensor_array(prep,frame.iloc[splits["test"]],input_node_shape(spec),mode)
-            test_ds=TensorDataset(torch.from_numpy(x_test),torch.from_numpy(y[splits["test"]]).long())
-            result=tensor_evaluate(model,test_ds,splits["test"],labels,torch.device("cpu"),spec["training"]["batch_size"],config=spec["training"])
+            y_dtype=torch.float32 if task_name=="regression" else torch.long
+            test_ds=TensorDataset(torch.from_numpy(x_test),torch.from_numpy(y[splits["test"]]).to(y_dtype))
+            result=tensor_evaluate(model,test_ds,splits["test"],labels,torch.device("cpu"),spec["training"]["batch_size"],config=spec["training"],task=task_name)
     result.update(split="test",split_hash=manifest["split_hash"],metric_spec=manifest["metric_spec"])
     if save:dump(out/"test-evaluation.json",result)
     return result
 
 
-def _predict_torch_tensor(model, x, labels):
+def _predict_torch_tensor(model, x, labels, *, task="classification"):
     import numpy as np
     import torch
     with torch.inference_mode():
-        scores = model(torch.from_numpy(x).float()).softmax(1).numpy()
+        raw = model(torch.from_numpy(x).float())
+        if task == "regression":
+            if not torch.isfinite(raw).all():
+                raise tabular_inference.NumericRangeError("INFERENCE_NUMERIC_RANGE: Kết quả dự đoán không hữu hạn.")
+            return [dict(value=float(v)) for v in raw.reshape(-1).numpy()]
+        scores = raw.softmax(1).numpy()
     if not np.isfinite(scores).all():
         raise tabular_inference.NumericRangeError("INFERENCE_NUMERIC_RANGE: Kết quả dự đoán không hữu hạn.")
     return [dict(label=labels[int(row.argmax())], scores=[float(v) for v in row]) for row in scores]
 
 
-def _predict_torch_batch(model, prep, rows, expected, dtypes, labels, input_shape, mode):
+def _predict_torch_batch(model, prep, rows, expected, dtypes, labels, input_shape, mode, *, task="classification"):
     def predict_frame(frame):
         x = transform_to_tensor_array(prep, frame, input_shape, mode)
-        return _predict_torch_tensor(model, x, labels)
+        return _predict_torch_tensor(model, x, labels, task=task)
 
     return tabular_inference.predict_rows(prep, rows, expected, dtypes, predict_frame)
 
@@ -790,6 +839,7 @@ def inference(out, sample=None, *, row_errors=False):
         return tabular_inference.inference(out, sample, row_errors=row_errors)
     manifest=json.loads((out/"manifest.json").read_text(encoding='utf-8'))
     labels=manifest["labels"]
+    task_name=manifest.get("task") or spec.get("task","classification")
     mode=effective_input_mode(spec)
     in_shape=manifest.get("input_shape") or input_node_shape(spec)
     import numpy as np
@@ -804,7 +854,7 @@ def inference(out, sample=None, *, row_errors=False):
         if row_errors:
             if not isinstance(sample, list) or not all(isinstance(row, dict) for row in sample):
                 raise ValueError("INFERENCE_INPUT: Cần danh sách đối tượng JSON.")
-            return _predict_torch_batch(model, prep, sample, expected, dtypes, labels, in_shape, mode)
+            return _predict_torch_batch(model, prep, sample, expected, dtypes, labels, in_shape, mode, task=task_name)
         if sample is None:
             sample=example_rows(expected, dtypes)
             for name, values in tabular_inference.fitted_categories(prep, strict_only=True):
@@ -812,7 +862,7 @@ def inference(out, sample=None, *, row_errors=False):
         if isinstance(sample, dict) or (isinstance(sample, list) and sample and isinstance(sample[0], dict)):
             cleaned=validate_rows(sample, expected, dtypes)
             x=transform_to_tensor_array(prep, pd.DataFrame(cleaned, columns=expected), in_shape, mode)
-            return _predict_torch_tensor(model, x, labels)
+            return _predict_torch_tensor(model, x, labels, task=task_name)
         if isinstance(sample, list) and not sample:
             raise ValueError("INFERENCE_INPUT: Cần một đối tượng hoặc mảng mẫu không rỗng.")
         x=np.asarray(sample, dtype=np.float32)
@@ -820,10 +870,10 @@ def inference(out, sample=None, *, row_errors=False):
             x=x[None]
         if x.ndim!=len(in_shape) or list(x.shape[1:])!=in_shape[1:] or not np.isfinite(x).all():
             raise ValueError(f"INFERENCE_SHAPE: Cần tensor hữu hạn shape {in_shape}, nhận {list(x.shape)}.")
-        return _predict_torch_tensor(model, np.ascontiguousarray(x, dtype=np.float32), labels)
+        return _predict_torch_tensor(model, np.ascontiguousarray(x, dtype=np.float32), labels, task=task_name)
     x=np.load(out/"sample.npy",allow_pickle=False) if sample is None else np.asarray(sample,dtype=np.float32)
     if x.ndim==3:x=x[None]
-    return _predict_torch_tensor(model, x, labels)
+    return _predict_torch_tensor(model, x, labels, task=task_name)
 
 
 def cross_validate_training(spec,descriptor,folds=5,control=lambda:None,deadline=None):

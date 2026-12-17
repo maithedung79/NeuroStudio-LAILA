@@ -403,7 +403,7 @@ export function VersionHistory({
     setError('');
     setSelected(null);
     setEntries([]);
-    api(path)
+    api<Version[]>(path)
       .then((versions: Version[]) => {
         if (ticket !== request.current) return;
         setEntries(versions);
@@ -424,7 +424,7 @@ export function VersionHistory({
     setError('');
     setSelected(null);
     try {
-      const result = await api(path + '/' + version.revision);
+      const result = await api<SavedProject>(path + '/' + version.revision);
       if (ticket === request.current) setSelected(result);
     } catch {
       if (ticket === request.current) setError(errorText);
@@ -436,7 +436,7 @@ export function VersionHistory({
     setPending(true);
     setError('');
     try {
-      const result = await api(path + '/' + selected.revision + '/restore', { revision: latest });
+      const result = await api<SavedProject>(path + '/' + selected.revision + '/restore', { revision: latest });
       restored(result);
     } catch (error) {
       if (error instanceof WorkspaceError && error.status === 409) setConflict(true);

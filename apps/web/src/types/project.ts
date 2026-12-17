@@ -91,6 +91,7 @@ export interface TrainingConfig {
   metric_code: string;
   loss_code: string;
   focal_gamma: number;
+  segmentation_mode?: string;
 }
 
 export interface Project {
@@ -127,7 +128,7 @@ export interface BlockParamRule {
   maximum?: number | null;
   description?: string;
   options?: ParamValue[] | null;
-  type: string;
+  type?: string;
   types?: string[];
   item_minimum?: number;
 }

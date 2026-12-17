@@ -17,6 +17,7 @@ import type {
   SystemStatus,
   ValidationResult,
 } from '../types';
+import type { RunHistoryState } from '../useRunHistory';
 import type { Act, Api } from './contracts';
 
 export interface TrainLabProps {
@@ -33,6 +34,7 @@ export interface TrainLabProps {
   metrics: MetricPoint[];
   events: RunEvent[];
   trainJobs: RunSummary[];
+  trainHistory: Pick<RunHistoryState, 'total' | 'hasMore' | 'loading' | 'loadingMore' | 'error' | 'loadMore' | 'refresh'>;
   busy: boolean;
   dirty: boolean;
   saving: boolean;
@@ -62,6 +64,7 @@ export function TrainLab({
   metrics,
   events,
   trainJobs,
+  trainHistory,
   busy,
   dirty,
   saving,
@@ -271,7 +274,17 @@ export function TrainLab({
         </div>
       </div>
       <StudyPanel offline={workerOffline} key={run?.id || 'none'} run={run} draft={draft} act={act} edit={edit} api={api} />
-      <RunList jobs={trainJobs} select={selectExperiment} />
+      <RunList
+        jobs={trainJobs}
+        select={selectExperiment}
+        total={trainHistory.total}
+        hasMore={trainHistory.hasMore}
+        loading={trainHistory.loading}
+        loadingMore={trainHistory.loadingMore}
+        error={trainHistory.error}
+        onLoadMore={() => void trainHistory.loadMore()}
+        onRetry={() => void trainHistory.refresh()}
+      />
     </>
   );
 }

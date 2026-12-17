@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from .exploration_schema import Exploration
 from .util import atomic_json, read_json
-from .transport import CPU_TASKS
+from .transport import CPU_TASKS, WORKER_PROFILES
 
 
 def worker_image(reference):
@@ -31,23 +31,43 @@ def worker_image(reference):
     return image
 
 
-def validate_task(kind, spec):
+def _has_unsafe_isolated_code_or_weights(project: dict) -> bool:
+    training = project.get("training") or {}
+    if any(training.get(key) for key in ("metric_code", "loss_code", "hf_model", "pretrained_path")):
+        return True
+    for graph in project.get("graphs") or []:
+        for node in graph.get("nodes") or []:
+            params = node.get("params") or {}
+            if params.get("pretrained") is True:
+                return True
+    return False
+
+
+def validate_task(kind, spec, *, profile="tabular"):
+    if profile not in WORKER_PROFILES:
+        raise ValueError(f"WORKER_PROFILE_UNSUPPORTED: {profile}")
     if kind not in CPU_TASKS:
         raise ValueError("DOCKER_CPU_ONLY: Chế độ Docker CPU chỉ hỗ trợ dữ liệu bảng.")
+    allowed_backends = {"sklearn", "torch"} if profile == "torch-cpu" else {"sklearn"}
     for project in [spec.get("project", {}), *spec.get("candidates", [])]:
-        training = project.get("training", {})
-        if project.get("backend", "sklearn") != "sklearn" or any(
-            training.get(key) for key in ("metric_code", "loss_code", "hf_model", "pretrained_path")
-        ):
-            raise ValueError("DOCKER_CPU_ONLY: Only built-in CPU models are supported.")
+        backend = project.get("backend", "sklearn")
+        if backend not in allowed_backends or _has_unsafe_isolated_code_or_weights(project):
+            prefix = "DOCKER_TORCH_CPU_ONLY" if profile == "torch-cpu" else "DOCKER_CPU_ONLY"
+            raise ValueError(
+                f"{prefix}: Isolated mode blocks custom Python code, pretrained downloads, and unsupported backends."
+            )
     if spec.get("resume"):
         raise ValueError("DOCKER_CPU_ONLY: Checkpoints require the local engine.")
     dataset = spec.get("dataset", {})
-    if (
-        dataset.get("kind") not in (None, "iris", "diabetes", "csv")
-        or spec.get("project", {}).get("backend", "sklearn") != "sklearn"
-    ):
+    proj = spec.get("project", {})
+    if dataset.get("kind") not in (None, "iris", "diabetes", "csv") or proj.get("backend", "sklearn") not in allowed_backends:
         raise ValueError("DOCKER_CPU_ONLY: Chọn Iris, Diabetes hoặc CSV.")
+    if profile == "torch-cpu" and proj.get("backend") == "torch":
+        mode = (proj.get("data") or {}).get("input_mode", "image")
+        if mode not in {"tabular", "sequence_cl", "sequence_lf"}:
+            raise ValueError(
+                "DOCKER_TORCH_CPU_ONLY: Prototype torch-cpu broker supports tabular and 1D sequence datasets only."
+            )
     if any(
         Path(path).suffix != ".csv"
         for path in spec.get("split_import", {}).get("files", {}).values()

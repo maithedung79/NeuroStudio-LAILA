@@ -46,14 +46,22 @@ EXPLORATION_FILES = {
     "dataset-source.json",
     "clusters.csv",
 }
-PARENT_FILES = TRAIN_FILES | EXPLORATION_FILES | {"study.json", "test-evaluation.json"}
+PARENT_FILES = (
+    TRAIN_FILES
+    | EXPLORATION_FILES
+    | {"study.json", "test-evaluation.json", "model.safetensors", "preprocessor.joblib"}
+)
+TORCH_CPU_TRAIN_FILES = TRAIN_FILES | {"model.safetensors", "preprocessor.joblib"}
+WORKER_PROFILES = ("tabular", "torch-cpu")
 CSV_FILES = {"train.csv", "validation.csv", "test.csv", "source.csv"}
 INPUT_FILES = CSV_FILES | PARENT_FILES
 
 
-def output_files(kind: str) -> set[str]:
+def output_files(kind: str, profile: str = "tabular") -> set[str]:
+    if profile not in WORKER_PROFILES:
+        raise ValueError(f"WORKER_PROFILE_UNSUPPORTED: {profile}")
     if kind == "train":
-        return TRAIN_FILES
+        return TORCH_CPU_TRAIN_FILES if profile == "torch-cpu" else TRAIN_FILES
     if kind == "exploration":
         return EXPLORATION_FILES
     if kind in {"export", "exploration_export"}:

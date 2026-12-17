@@ -13,8 +13,16 @@ export interface SetupStatus {
   log?: string[];
 }
 
+export interface BuildInfo {
+  version: string;
+  build_id: string;
+  content_sha256: string;
+  git_sha?: string | null;
+}
+
 export interface SystemStatus {
   version: string;
+  build?: BuildInfo;
   progress?: { percent: number } | null;
   torch_version?: string | null;
   engine_profile?: string | null;
@@ -35,7 +43,10 @@ export interface SystemStatus {
 }
 
 export interface GpuInfo {
+  index?: number;
   name?: string;
+  memory_mb?: number;
+  driver?: string;
   [key: string]: unknown;
 }
 
@@ -48,6 +59,8 @@ export interface HardwareInfo {
 export interface DoctorResult {
   engine_python?: string;
   device?: string;
+  device_name?: string;
+  reason?: string;
   cuda_available?: boolean;
   cuda_device_count?: number;
   [key: string]: unknown;
@@ -64,6 +77,8 @@ export interface EnvironmentHistory {
 }
 
 export interface LessonProgress {
+  completed?: boolean;
+  quiz_answer?: number;
   [key: string]: unknown;
 }
 
@@ -75,6 +90,37 @@ export interface LocalUiState {
   project_labs?: Record<string, number>;
 }
 
+export interface CurriculumSource {
+  title: string;
+  url: string;
+}
+
+export interface CurriculumLesson {
+  id: string;
+  title: string;
+  title_en?: string;
+  goal: string;
+  goal_en?: string;
+  requirements?: string;
+  requirements_en?: string;
+  offline_ready?: boolean;
+  source: CurriculumSource;
+  steps: string[];
+  steps_en?: string[];
+  template: string;
+  question: string;
+  question_en?: string;
+  choices: string[];
+  choices_en?: string[];
+  correct: number;
+  answer: string;
+  answer_en?: string;
+  code: string;
+  exercise: string;
+  exercise_en?: string;
+}
+
 export interface Curriculum {
+  lessons?: CurriculumLesson[];
   [key: string]: unknown;
 }

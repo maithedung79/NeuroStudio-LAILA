@@ -1,4 +1,5 @@
 import React, {useState} from 'react';
+import type {StudioApi} from './auth/bootstrap/session';
 import {getLanguage, t} from './i18n';
 import {statusNames, terminal} from './jobLabels';
 
@@ -9,9 +10,9 @@ const profiles: Record<string, string> = {
 };
 
 type Props = {
-  api: (path: string, body?: any) => Promise<any>;
+  api: StudioApi;
   jobs: {id: string; kind: string; state: string; profile?: string; error?: string | null; sha256?: string; bytes?: number; platform?: string; architecture?: string}[];
-  onError: (error: any) => void;
+  onError: (error: unknown) => void;
 };
 
 export function MaintenancePanel({api, jobs, onError}: Props) {

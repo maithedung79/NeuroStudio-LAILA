@@ -12,8 +12,16 @@ from zipfile import ZipFile
 
 from playwright.sync_api import expect, sync_playwright
 
-from local_api import LocalApi
+from local_api import LocalApi, intercepted
 from web_journey import DESKTOP, browser_options, free_port, launch_browser, studio
+
+
+def open_exploration(page):
+    # Use the desktop navigation, not another button with the same translated text.
+    link = page.locator(".desktop-nav").get_by_role("button", name="Khám phá dữ liệu", exact=True)
+    expect(link).to_be_visible()
+    link.click()
+    expect(page.get_by_role("heading", name="Khám phá dữ liệu")).to_be_visible()
 
 
 def test_exploration_studio(page, python: str, root: Path, tmp_dir: Path) -> None:
@@ -34,8 +42,7 @@ def test_exploration_studio(page, python: str, root: Path, tmp_dir: Path) -> Non
         offline = page.locator(".offline-readiness")
         expect(offline.locator("tr").filter(has_text="KMeans / PCA")).to_contain_text("Sẵn sàng", timeout=30000)
         expect(offline.locator("tr").filter(has_text="UMAP")).to_contain_text("Thiếu thành phần")
-        page.get_by_role("button", name="Khám phá dữ liệu", exact=True).click()
-        expect(page.get_by_role("heading", name="Khám phá dữ liệu")).to_be_visible()
+        open_exploration(page)
 
         # 1. Select subset of features on Iris (uncheck sepal width), run KMeans + PCA
         page.get_by_label("sepal width (cm)").uncheck()
@@ -63,7 +70,7 @@ def test_exploration_studio(page, python: str, root: Path, tmp_dir: Path) -> Non
 
         # 3. Reload page, open saved KMeans · PCA run, export and download ZIP
         page.reload()
-        page.get_by_role("button", name="Khám phá dữ liệu", exact=True).click()
+        open_exploration(page)
         saved_btn = page.locator(".task-run").filter(has_text="kmeans · PCA").first
         expect(saved_btn).to_be_visible()
         saved_btn.click()
@@ -86,6 +93,7 @@ def test_exploration_studio(page, python: str, root: Path, tmp_dir: Path) -> Non
             timeout=60,
         )
         assert len(json.loads(out)) == 2
+        page.goto("about:blank")
         print("PASS #58 Exploration Studio: features, cluster counts, UMAP fallback, reload & standalone export")
 
 
@@ -95,7 +103,7 @@ def switch_explorations(page, python: str, root: Path) -> None:
         first = api.job("exploration", data={"dataset_id": "iris", "clusters": 2})
         second = api.job("exploration", data={"dataset_id": "diabetes", "clusters": 4})
         page.goto(url)
-        page.get_by_role("button", name="Khám phá dữ liệu", exact=True).click()
+        open_exploration(page)
         saved = page.locator(".task-run")
         iris = saved.filter(has_text=first["id"][:8])
         diabetes = saved.filter(has_text=second["id"][:8])
@@ -109,7 +117,7 @@ def switch_explorations(page, python: str, root: Path) -> None:
         page.route(path, lambda route: held.append(route), times=1)
         with page.expect_request(path):
             export.click()
-        response = held[0].fetch()
+        response = intercepted(page, held).fetch()
         job = api.wait_for_job(response.json())
         assert job["parent_id"] == first["id"]
         diabetes.click()
@@ -153,7 +161,7 @@ def exploration_features(page, python: str, root: Path) -> None:
         )
         dataset_id = imported["result"]["dataset"]["id"]
         page.goto(url)
-        page.get_by_role("button", name="Khám phá dữ liệu", exact=True).click()
+        open_exploration(page)
         form = page.locator(".task-config")
         datasets = form.get_by_role("combobox", name="Dataset")
         checks = form.get_by_role("group", name="Đặc trưng khám phá")
@@ -191,7 +199,7 @@ def exploration_features(page, python: str, root: Path) -> None:
             form.get_by_role("button", name="Đọc danh sách cột").click()
         datasets.select_option("iris")
         expect(checks.get_by_role("checkbox")).to_have_count(4)
-        response = held[0].fetch()
+        response = intercepted(page, held).fetch()
         complete = api.wait_for_job(response.json())
         assert complete["spec"]["library"]
         with page.expect_event("requestfinished", predicate=lambda r: r == held[0].request):

@@ -3,6 +3,7 @@ import { AccountMode } from './auth/AccountMode';
 import type { StudioApi } from './auth/bootstrap/session';
 import { getLanguage, t } from './i18n';
 import { terminal } from './jobLabels';
+import { useRunHistory } from './useRunHistory';
 import { useStudioRun } from './useStudioRun';
 import type {
   AdvancedTaskId,
@@ -61,6 +62,11 @@ export function TaskStudio({
     current: currentStudy,
   } = useStudioRun<TaskStudyRunDetail>(studioApi, onError);
   const { run: child, select: selectChild } = useStudioRun<TaskChildRunDetail>(studioApi, onError);
+  const taskHistory = useRunHistory({
+    api: studioApi,
+    kinds: ['task_train', 'task_study'],
+    liveJobs: jobs,
+  });
   const [busy, setBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const childBusy = submitting || !!(child && !terminal.includes(child.state));
@@ -177,6 +183,7 @@ export function TaskStudio({
   const active = !!(run && !terminal.includes(run.state));
 
   const completedExport =
+    !!run?.export_ready ||
     (child?.kind === 'task_export' && child.parent_id === run?.id && child.state === 'COMPLETED') ||
     jobs.some(
       (j) => j.kind === 'task_export' && j.parent_id === run?.id && j.state === 'COMPLETED',
@@ -305,7 +312,14 @@ export function TaskStudio({
           clearPrediction={() => setPrediction(null)}
           predictPreviewUrl={predictPreviewUrl}
           setPredictPreviewUrl={setPredictPreviewUrl}
-          jobs={jobs}
+          savedJobs={taskHistory.items}
+          historyTotal={taskHistory.total}
+          historyHasMore={taskHistory.hasMore}
+          historyLoading={taskHistory.loading}
+          historyLoadingMore={taskHistory.loadingMore}
+          historyError={taskHistory.error}
+          onLoadMoreHistory={() => void taskHistory.loadMore()}
+          onRetryHistory={() => void taskHistory.refresh()}
           onSubmitChild={submitChild}
           onSelectTraining={(id) => selectTraining(id)}
           onSelectStudy={(id) => selectStudy(id)}

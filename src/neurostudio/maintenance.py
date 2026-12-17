@@ -8,7 +8,7 @@ import sys
 from zipfile import BadZipFile
 
 from .backup import backup_workspace, restore_workspace
-from .ops_check import OpsThresholds, inspect_workspace
+from .ops_check import OpsThresholds, inspect_workspace, prune_backups
 from .workspace_lock import WorkspaceBusy, workspace_lock
 
 
@@ -27,6 +27,14 @@ def snapshot(root: Path, output: Path):
         raise WorkspaceBusy(
             "WORKSPACE_BUSY: Kho dữ liệu đang được mở bởi một phiên LAILA khác. Dừng launcher trước khi sao lưu."
         ) from exc
+
+
+def _run_backup(args):
+    result = snapshot(args.data_dir, args.output)
+    if args.write_sha256:
+        with Path(str(args.output) + ".sha256").open("x", encoding="utf-8") as checksum:
+            checksum.write(f"{result['sha256']}  {args.output.name}\n")
+    return result
 
 
 def _run_check(args):
@@ -58,7 +66,8 @@ def main():
     )
     backup.add_argument("--data-dir", type=Path, required=True)
     backup.add_argument("--output", type=Path, required=True)
-    backup.set_defaults(operation=lambda args: snapshot(args.data_dir, args.output))
+    backup.add_argument("--write-sha256", action="store_true", help="Create a new .zip.sha256 sidecar")
+    backup.set_defaults(operation=_run_backup)
     restore = commands.add_parser(
         "restore", help="Verify and restore to a new directory"
     )
@@ -88,6 +97,22 @@ def main():
     check.add_argument("--max-backup-age-hours", type=float)
     check.add_argument("--max-backup-clock-skew-seconds", type=float)
     check.set_defaults(operation=_run_check, is_check=True)
+    prune = commands.add_parser(
+        "prune-backups",
+        help="Safely prune expired verified backup archives beyond retention thresholds",
+    )
+    prune.add_argument("--backup-dir", type=Path, required=True)
+    prune.add_argument("--keep-days", type=int, default=14)
+    prune.add_argument("--min-keep", type=int, default=3)
+    prune.add_argument("--dry-run", action="store_true")
+    prune.set_defaults(
+        operation=lambda args: prune_backups(
+            args.backup_dir,
+            keep_days=args.keep_days,
+            min_keep=args.min_keep,
+            dry_run=args.dry_run,
+        )
+    )
     args = parser.parse_args()
     try:
         result = args.operation(args)

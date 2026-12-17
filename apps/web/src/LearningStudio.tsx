@@ -1,16 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { ExternalLink, Check, BookOpen, Play, WifiOff, Globe } from 'lucide-react';
 import { getLanguage, t } from './i18n';
+import type { Curriculum, CurriculumLesson, LearningProgressMap, LessonProgress } from './types';
 
 type Props = {
-  curriculum: any;
-  progress: any;
+  curriculum: Curriculum | null;
+  progress: LearningProgressMap;
   path: string;
   setPath: (next: string) => void;
-  onProgress: (id: string, value: any) => void;
-  onCheck?: (action:string)=>void;
+  onProgress: (id: string, value: LessonProgress) => void;
+  onCheck?: (action: string) => void;
   onOpen: (action: string) => void;
 };
+
+type LessonTextKey = 'title' | 'goal' | 'requirements' | 'question' | 'answer' | 'exercise';
+type LessonListKey = 'steps' | 'choices';
 
 export function LearningStudio({
   curriculum,
@@ -18,7 +22,8 @@ export function LearningStudio({
   path,
   setPath,
   onProgress,
-  onOpen, onCheck,
+  onOpen,
+  onCheck,
 }: Props) {
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const en = getLanguage() === 'en';
@@ -27,7 +32,7 @@ export function LearningStudio({
   useEffect(() => {
     setAnswers((prev) => {
       const next = { ...prev };
-      for (const [id, entry] of Object.entries(progress || {}) as [string, any][]) {
+      for (const [id, entry] of Object.entries(progress || {})) {
         if (typeof entry?.quiz_answer === 'number' && next[id] === undefined) {
           next[id] = entry.quiz_answer;
         }
@@ -36,10 +41,17 @@ export function LearningStudio({
     });
   }, [progress]);
 
-  const lessons = curriculum?.lessons || [];
-  const visible = path === 'all' ? lessons : lessons.filter((l: any) => l.id === path);
-  const done = lessons.filter((l: any) => progress[l.id]?.completed).length;
-  const text = (l: any, key: string) => (en ? l[key + '_en'] || l[key] : l[key]);
+  const lessons: CurriculumLesson[] = curriculum?.lessons || [];
+  const visible = path === 'all' ? lessons : lessons.filter((l) => l.id === path);
+  const done = lessons.filter((l) => progress[l.id]?.completed).length;
+  const text = (l: CurriculumLesson, key: LessonTextKey): string => {
+    const enValue = l[`${key}_en`];
+    return (en && enValue) || l[key] || '';
+  };
+  const list = (l: CurriculumLesson, key: LessonListKey): string[] => {
+    const enValue = l[`${key}_en`];
+    return (en && enValue) || l[key] || [];
+  };
 
   return (
     <div className="content">
@@ -75,7 +87,7 @@ export function LearningStudio({
             onChange={(event) => setPath(event.target.value)}
           >
             <option value="all">{t('Tất cả bài học')}</option>
-            {lessons.map((lesson: any) => (
+            {lessons.map((lesson) => (
               <option key={lesson.id} value={lesson.id}>
                 {progress[lesson.id]?.completed ? '✓ ' : ''}
                 {text(lesson, 'title')}
@@ -86,7 +98,7 @@ export function LearningStudio({
           <button className={path === 'all' ? 'selected' : ''} onClick={() => setPath('all')}>
             {t('Tất cả bài học')}
           </button>
-          {lessons.map((l: any) => (
+          {lessons.map((l) => (
             <button
               key={l.id}
               className={path === l.id ? 'selected' : ''}
@@ -99,7 +111,7 @@ export function LearningStudio({
         </aside>
 
         <div>
-          {visible.map((l: any, index: number) => {
+          {visible.map((l, index) => {
             const chosen = answers[l.id];
             const isCorrect = chosen === l.correct;
             const completed = !!progress[l.id]?.completed;
@@ -152,7 +164,7 @@ export function LearningStudio({
 
                   <h3>{t('Thực hành từng bước')}</h3>
                   <ol>
-                    {text(l, 'steps').map((s: string) => (
+                    {list(l, 'steps').map((s) => (
                       <li key={s}>{s}</li>
                     ))}
                   </ol>
@@ -165,7 +177,7 @@ export function LearningStudio({
                     {txt('Kiểm tra trước khi ngắt mạng','Check before going offline')}
                   </button>}
                   <h3>{text(l, 'question')}</h3>
-                  {text(l, 'choices').map((choice: string, i: number) => (
+                  {list(l, 'choices').map((choice, i) => (
                     <button
                       className="quiz-choice"
                       key={i}

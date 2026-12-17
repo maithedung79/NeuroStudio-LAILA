@@ -92,6 +92,7 @@ ARCHIVE=/mnt/laila-backups/$(date -u +%Y%m%dT%H%M%SZ).zip
 
 5. Kiểm tra nhật ký lệnh, số tài khoản, dự án, lịch sử, dữ liệu và quyền của ít nhất hai tài khoản thử. File được kiểm tra SHA-256, SQLite chạy `quick_check` và `foreign_key_check`. Đường dẫn dữ liệu và kết quả được ánh xạ sang thư mục mới. Công việc chưa hoàn thành chuyển sang `INTERRUPTED`. Bản phục hồi vô hiệu hóa các phiên và liên kết email đang chờ. Người dùng đăng nhập lại, yêu cầu liên kết mới khi cần. Tôn trọng yêu cầu xóa tài khoản đã phát sinh sau thời điểm tạo bản sao trước khi cho phép truy cập lại.
 6. Khởi động thử bằng kho đã phục hồi và đúng cặp wheel/image ở địa chỉ riêng. Chỉ chuyển cấu hình dịch vụ sang thư mục mới sau khi đối chiếu kết quả. Cập nhật cả `StateDirectory`, `--data-dir`, quyền sở hữu và các đường dẫn cấm ở broker. Giữ bản gốc nguyên vẹn trong thời hạn cho phép để quay lui.
+   - **Đối chiếu Build ID giữa wheel, gói offline và phản hồi HTTP:** Mỗi bản dựng gắn một **Build ID** xác định tính theo nội dung gói (`build.build_id = <version>+<content_sha256[:12]>`), không cần mạng hoặc Git lúc chạy; chỉ gắn `git_sha` nếu dựng từ commit sạch. Kiểm tra qua `/api/v1/system/status`, `/api/v1/account/diagnostics`, hoặc trang **Về LAILA** trước và sau khi nâng cấp/quay lui để khẳng định bản cài thực sự thay đổi dù trùng `0.0.1b1`.
 7. Khi cần quay về bản cũ, dùng đúng bản sao **trước nâng cấp** và wheel cũ. Bản trước có schema 1 sẽ từ chối schema 2. Các dự án cũ có chủ sở hữu NULL tiếp tục dùng trong `--local` trên loopback. Tệp ZIP cá nhân khác với bản sao hệ thống. Xem [phạm vi tệp cá nhân](WEB_ACCOUNTS.md#chọn-loại-tệp-cần-tải).
 
 Công cụ ngoại tuyến giữ cùng khóa với launcher. Lệnh thất bại nếu web còn mở thư mục, đích đã tồn tại, sai SHA-256 hoặc SQLite không hợp lệ. Khi sao lưu cần dùng thư mục đích ngoài kho dữ liệu. Không dùng lệnh cho dữ liệu đang phục vụ. Bài diễn tập lặp lại được từ [báo cáo web](WEB_TEST_REPORT.md).
@@ -139,7 +140,15 @@ Lệnh `neurostudio-maintenance check` chạy **chỉ đọc hoàn toàn** (dùn
   --worker-socket /run/laila-worker/worker.sock
 ```
 
-Ví dụ timer nội bộ kiểm tra mỗi 15 phút:
+Ví dụ unit & timer mẫu đi kèm tại [docs/deploy/](deploy/):
+- Kiểm tra sức khỏe chỉ đọc mỗi 15 phút: [neurostudio-ops-check.service](deploy/neurostudio-ops-check.service) + [neurostudio-ops-check.timer](deploy/neurostudio-ops-check.timer)
+- Sao lưu định kỳ & xoay vòng bản lưu giữ: [neurostudio-backup.service](deploy/neurostudio-backup.service) + [neurostudio-backup.timer](deploy/neurostudio-backup.timer)
+- Dọn bản sao lưu hết hạn an toàn (luôn giữ bản hợp lệ mới nhất và tối thiểu `--min-keep`, bỏ qua bản hỏng khi đếm ngưỡng giữ):
+```sh
+/opt/laila/venv/bin/neurostudio-maintenance prune-backups \
+  --backup-dir /var/backups/neurostudio --keep-days 14 --min-keep 3 --dry-run
+```
+- Checklist diễn tập staging trên Linux: `bash scripts/staging_rehearsal.sh`
 
 ```ini
 # /etc/systemd/system/neurostudio-ops-check.timer
@@ -192,3 +201,5 @@ Khi chọn ZIP mới nhất, lệnh `check` bỏ qua mốc giờ không thể đ
 - Kiểm tra hai UID riêng, quyền socket, Docker cgroup v2, hạn mức ổ đĩa và kết quả `--require-limits` trên máy thật. Kiểm tra journal, probe và khởi động lại sau reboot. Máy web không được có đường điều khiển Docker ngoài giao thức broker.
 - Đặt ngưỡng cảnh báo, thời hạn lưu dữ liệu, thời gian có thể gián đoạn và lượng dữ liệu có thể mất. Đo tải với kích thước tệp, số người dùng và phần cứng thực tế trong môi trường thử được phép. Diễn tập sự cố broker, thiếu đĩa, quay lui, phục hồi và kiểm tra quyền. Kết quả với Iris trên loopback không dự báo năng lực máy chủ thật.
 - Kiểm tra giao diện trên thiết bị thật, trình duyệt mục tiêu và đường mạng dự kiến. Hoàn tất rà soát vận hành và quyền riêng tư trước khi tiếp nhận dữ liệu thực.
+
+Khi xoay vòng, chỉ ZIP đã kiểm tra với `created_at` có múi giờ và không vượt quá giờ kiểm tra 5 phút mới được tính vào `min_keep`. ZIP thiếu ngày, sai ngày hoặc vượt ngưỡng được giữ nguyên cùng tệp SHA-256. Kiểm tra vận hành áp dụng cùng ngưỡng, chỉ ước tính từ mtime của ZIP cũ thiếu ngày khi không có ngày manifest dùng được.

@@ -1,8 +1,8 @@
 import {useMemo,useState} from 'react';
 import {classScores} from './classScores';
 import {getLanguage} from './i18n';
+import type {EvaluationResult,Graph,GraphNode,RunDetail} from './types';
 
-type Run=Record<string,any>;
 const escape=(value:unknown)=>String(value??'—').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 const short=(hash?:string)=>hash?.slice(0,12)??'—';
 const css=`
@@ -19,20 +19,21 @@ aside{border-left:4px solid #ac6118;padding:.7rem;white-space:pre-wrap}small{col
 `;
 
 // Only emit explicitly listed snapshot fields. No embedded run JSON or scripts.
-export function reportHtml(runs:Run[],note:string,warning:boolean,en:boolean){
+export function reportHtml(runs:RunDetail[],note:string,warning:boolean,en:boolean){
   const t=(vi:string,eng:string)=>en?eng:vi;
   const table=(head:unknown[],rows:unknown[][],bars?:number[])=>'<table><thead><tr>'+
     head.map(h=>'<th>'+escape(h)+'</th>').join('')+'</tr></thead><tbody>'+
     rows.map((row,i)=>'<tr>'+row.map((v,j)=>'<td>'+escape(v)+
       (bars&&j===1&&Number.isFinite(bars[i])?'<span class="bar" aria-hidden="true" style="width:'+Math.max(0,Math.min(100,bars[i]*100))+'%"></span>':'')+
       '</td>').join('')+'</tr>').join('')+'</tbody></table>';
-  const metrics=(result:Run)=>{
+  const metrics=(result:EvaluationResult)=>{
     const regression=result.task==='regression';
-    const values=regression?[['MAE',result.mae],['RMSE',result.rmse],['R²',result.r2]]:
+    const mae=Number(result.mae??0),rmse=Number(result.rmse??0),r2=Number(result.r2??0);
+    const values=regression?[['MAE',mae],['RMSE',rmse],['R²',r2]]:
       [['Accuracy',result.accuracy],['Macro F1',result.macro_f1]];
-    const scale=regression?Math.max(result.mae,result.rmse,1e-12):1;
+    const scale=regression?Math.max(mae,rmse,1e-12):1;
     let html=table([t('Chỉ số','Metric'),t('Giá trị','Value')],values,
-      values.map(([,v],i)=>regression&&i===2?NaN:v/scale));
+      values.map(([,v],i)=>regression&&i===2?NaN:Number(v)/scale));
     if(regression)return html+'<small>'+t('Thanh MAE và RMSE dùng cùng thang đo. Sai số thấp hơn tốt hơn. R² có thể âm.','MAE and RMSE share a scale. Lower errors are better. R² can be negative.')+'</small>';
     const labels=result.labels??[];
     const scores=classScores({labels,confusion_matrix:result.confusion_matrix,report:result.report});
@@ -51,19 +52,19 @@ export function reportHtml(runs:Run[],note:string,warning:boolean,en:boolean){
   };
   const title=t('Báo cáo thí nghiệm','Experiment report');
   const content=runs.map((run,index)=>{
-    const spec=run.spec,p=spec.project,d=p.data,m=run.manifest??{};
-    const model=p.graphs?.find((g:Run)=>g.kind==='model')?.nodes.map((n:Run)=>n.type).join(' → ');
-    const split=spec.dataset?.split_counts;
-    const splitText=split?[split.train,split.validation,split.test].join(' / '):[d.train,d.validation,d.test].map(v=>Math.round(100*v)+'%').join(' / ');
+    const spec=run.spec,p=spec?.project,d=p?.data,m=run.manifest;
+    const model=p?.graphs?.find((g:Graph)=>g.kind==='model')?.nodes.map((n:GraphNode)=>n.type).join(' → ');
+    const split=spec?.dataset?.split_counts;
+    const splitText=split?[split.train,split.validation,split.test].join(' / '):d?[d.train,d.validation,d.test].map(v=>Math.round(100*v)+'%').join(' / '):'—';
     const rows=[
-      [t('Phiên bản','Revision'),spec.project_revision],['Run ID',run.id],
-      [t('Bài toán','Task'),p.task],[t('Mô hình','Model'),model],['Seed',m.seed??p.training?.seed],
-      [t('Cột đích','Target'),d.target],['Train / validation / test',splitText],
-      [t('Mã băm dữ liệu / chia tập','Data / split hashes'),short(m.dataset_hash)+' / '+short(m.split_hash)],
+      [t('Phiên bản','Revision'),spec?.project_revision],['Run ID',run.id],
+      [t('Bài toán','Task'),p?.task],[t('Mô hình','Model'),model],['Seed',m?.seed??p?.training?.seed],
+      [t('Cột đích','Target'),d?.target],['Train / validation / test',splitText],
+      [t('Mã băm dữ liệu / chia tập','Data / split hashes'),short(m?.dataset_hash)+' / '+short(m?.split_hash)],
     ];
-    return '<article><h2>'+escape(p.name)+'</h2>'+table([t('Cấu hình','Configuration'),t('Khi chạy','At training')],rows)+
+    return '<article><h2>'+escape(p?.name)+'</h2>'+table([t('Cấu hình','Configuration'),t('Khi chạy','At training')],rows)+
       (!index&&note?'<aside>'+escape(note)+'</aside>':'')+
-      '<h2>Validation</h2>'+metrics(run.evaluation)+'<h2>Test</h2>'+
+      '<h2>Validation</h2>'+(run.evaluation?metrics(run.evaluation):'<p>—</p>')+'<h2>Test</h2>'+
       (run.test_evaluation?metrics(run.test_evaluation):'<p>'+t('Chưa đánh giá test.','Test not evaluated.')+'</p>')+'</article>';
   }).join('');
   return '<!doctype html><html lang="'+(en?'en':'vi')+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
@@ -73,7 +74,7 @@ export function reportHtml(runs:Run[],note:string,warning:boolean,en:boolean){
     content+'</body></html>';
 }
 
-export function ExperimentReport({run,compare,note,warning}:{run:Run;compare:Run|null;note:string;warning:boolean}){
+export function ExperimentReport({run,compare,note,warning}:{run:RunDetail;compare:RunDetail|null;note:string;warning:boolean}){
   const [include,setInclude]=useState(false);
   const [open,setOpen]=useState(false);
   const en=getLanguage()==='en';

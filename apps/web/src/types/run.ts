@@ -1,6 +1,6 @@
 /** Jobs, runs, metrics and evaluation payloads mirrored from src/neurostudio/api.py. */
-import type { DatasetDescriptor } from './dataset';
-import type { Project } from './project';
+import type { DatasetDescriptor, DatasetProfile } from './dataset.js';
+import type { ParamValue, Project } from './project.js';
 
 export type JobState =
   | 'QUEUED'
@@ -94,6 +94,13 @@ export interface ClassificationReportRow {
   support: number;
 }
 
+export interface RegressionPrediction {
+  index: number;
+  actual: number;
+  predicted: number;
+  residual: number;
+}
+
 export interface EvaluationResult {
   task?: string;
   split: string;
@@ -105,8 +112,55 @@ export interface EvaluationResult {
   labels: string[];
   confusion_matrix: number[][];
   report: Record<string, ClassificationReportRow | number>;
-  predictions: ClassificationPrediction[];
+  predictions: ClassificationPrediction[] | RegressionPrediction[];
   curves?: ClassificationCurve[];
+}
+
+export interface ExplorationPoint {
+  x: number;
+  y: number;
+  cluster: number;
+  [key: string]: unknown;
+}
+
+export interface ExplorationSupportsNewSamples {
+  clustering?: boolean;
+  projection?: boolean;
+}
+
+export interface ExplorationResult {
+  points: ExplorationPoint[];
+  cluster_counts?: Record<string, number>;
+  metrics: Record<string, number | string>;
+  note?: string;
+  projection: string;
+  supports_new_samples?: ExplorationSupportsNewSamples;
+}
+
+export interface TabularInferenceItem {
+  label?: string;
+  value?: number;
+  scores?: number[];
+  error?: string;
+  column?: string;
+}
+
+export interface ProjectExperimentRun {
+  id: string;
+  title: string;
+  note: string;
+  revision: number;
+  model?: string;
+  dataset?: string;
+  dataset_id?: string;
+  project_revision?: number;
+  saving?: boolean;
+  saveError?: string;
+}
+
+export interface ProjectExperimentsResponse {
+  runs: ProjectExperimentRun[];
+  chosen: string | null;
 }
 
 export interface StudyTrial {
@@ -124,7 +178,7 @@ export interface StudyReport {
   trials: StudyTrial[];
   elapsed_seconds: number;
   budget_exhausted?: boolean;
-  best?: { parameters: Record<string, never> | Record<string, string | number | boolean | null> };
+  best?: { parameters: Record<string, ParamValue> };
 }
 
 export interface MetricPoint {
@@ -154,6 +208,7 @@ export interface RunEvent {
 
 export interface RunDetail extends RunSummary {
   spec: RunSpec;
+  export_ready?: boolean;
   manifest: RunManifest | null;
   evaluation: EvaluationResult | null;
   test_evaluation: EvaluationResult | null;
@@ -162,6 +217,13 @@ export interface RunDetail extends RunSummary {
   study: StudyReport | null;
   history: unknown[] | null;
   predictions: unknown;
+}
+
+export interface RunHistoryPage {
+  items: RunSummary[];
+  total: number;
+  has_more: boolean;
+  next_cursor: string | null;
 }
 
 export interface FeatureMapItem {
@@ -199,4 +261,4 @@ export interface ExplanationResult {
   pool: number[][];
 }
 
-export type ImportResult = { dataset?: DatasetDescriptor; profile?: import('./dataset').DatasetProfile };
+export type ImportResult = { dataset?: DatasetDescriptor; profile?: DatasetProfile };

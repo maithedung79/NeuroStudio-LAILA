@@ -62,7 +62,7 @@ export function StoragePanel({ api, reload, disabled }: {
     setError('');
     setFeedback('');
     try {
-      const value = await api('/account/storage');
+      const value = await api<Report>('/account/storage');
       if (id === latest.current) setReport(value);
     } catch {
       if (id === latest.current) setError(en ? 'Could not load storage. Try again.' : 'Chưa tải được dung lượng. Hãy thử lại.');
@@ -84,7 +84,7 @@ export function StoragePanel({ api, reload, disabled }: {
     setFeedback('');
     dialog.current?.close();
     try {
-      const value = await api('/account/cleanup', { target: selection, confirmation: report.actions[selection].confirmation });
+      const value = await api<Report>('/account/cleanup', { target: selection, confirmation: report.actions[selection].confirmation });
       setReport(value);
       setFeedback(en ? 'Cleanup complete.' : 'Đã dọn dữ liệu.');
       await reload();

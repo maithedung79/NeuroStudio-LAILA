@@ -29,7 +29,7 @@ def wait_until(condition, timeout):
 
 
 @contextmanager
-def service(path):
+def service(path, *, image=None, profile="tabular"):
     env = {k: v for k, v in os.environ.items() if not k.startswith("NEUROSTUDIO_")}
     child = subprocess.Popen(
         [
@@ -40,7 +40,8 @@ def service(path):
             "--socket",
             str(path),
             "--image",
-            os.environ["NEUROSTUDIO_TEST_WORKER_IMAGE"],
+            image or os.environ["NEUROSTUDIO_TEST_WORKER_IMAGE"],
+            "--profile", profile,
         ],
         env=env,
     )

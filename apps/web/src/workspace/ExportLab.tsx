@@ -5,6 +5,7 @@ import { terminal } from '../jobLabels';
 import { Copy, Download, FileCode2 } from 'lucide-react';
 import { downloadJson, langTxt } from './components';
 import type { Project, RunDetail, RunSummary, SavedProjectRecord } from '../types';
+import type { RunHistoryState } from '../useRunHistory';
 import type { Act, Api } from './contracts';
 
 export interface ExportLabProps {
@@ -15,6 +16,7 @@ export interface ExportLabProps {
   draft: Project;
   run: RunDetail | null;
   trainJobs: RunSummary[];
+  trainHistory: Pick<RunHistoryState, 'hasMore' | 'loadingMore' | 'loadMore'>;
   loadingRun: string;
   busy: boolean;
   saving: boolean;
@@ -33,6 +35,7 @@ export function ExportLab({
   draft,
   run,
   trainJobs,
+  trainHistory,
   loadingRun,
   busy,
   saving,
@@ -42,6 +45,8 @@ export function ExportLab({
   selectExperiment,
   duplicate,
 }: ExportLabProps) {
+  const pickerJobs =
+    run && !trainJobs.some((j) => j.id === run.id) ? [run, ...trainJobs] : trainJobs;
   return (
     <>
       <section className="export-hero card">
@@ -60,7 +65,7 @@ export function ExportLab({
               onChange={(e) => selectExperiment(e.target.value)}
             >
               <option value="">{t('Chọn run hoàn tất')}</option>
-              {trainJobs
+              {pickerJobs
                 .filter((j) => j.state === 'COMPLETED')
                 .map((j) => (
                   <option key={j.id} value={j.id}>
@@ -70,6 +75,15 @@ export function ExportLab({
                   </option>
                 ))}
             </select>
+            {trainHistory.hasMore && (
+              <button
+                className="secondary"
+                disabled={trainHistory.loadingMore}
+                onClick={() => void trainHistory.loadMore()}
+              >
+                {trainHistory.loadingMore ? txt('Đang tải…', 'Loading…') : txt('Tải thêm lượt cũ', 'Load older runs')}
+              </button>
+            )}
             <button
               className="primary"
               disabled={busy || workerOffline || run?.state !== 'COMPLETED'}

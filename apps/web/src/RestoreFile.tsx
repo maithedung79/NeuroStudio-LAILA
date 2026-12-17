@@ -5,6 +5,10 @@ import {terminal,statusNames} from './jobLabels';
 
 const path='/system/restore-file';
 const tr=(vi:string,en:string)=>getLanguage()==='en'?en:vi;
+const errText=(e:unknown)=>e instanceof Error?e.message:String(e);
+interface RestoreTicket{token:string;chunk:number}
+interface RestoreChunkResponse{received:number;destination?:string;expanded?:number}
+interface RestoreJobResponse{id:string;state:string;error?:string|null;result?:{directory?:string}}
 function explain(message:string){
   if(message.includes('CHECKSUM'))return tr('Mã SHA-256 không khớp. Kiểm tra tệp và mã đã lưu riêng.','Checksum mismatch. Check the file and separately stored SHA-256.');
   if(message.includes('EXISTS')||message.includes('FOLDER'))return tr('Chọn tên thư mục mới, không dùng đường dẫn hoặc thư mục đã có.','Choose a new folder name, not a path or existing directory.');
@@ -37,27 +41,27 @@ export function RestoreFile({api,current}:{api:StudioApi;current:string}){
     const id=++version.current;
     move('upload');update(0);fail('');review(null);
     try{
-      const ticket=await api(path,{folder,size:file.size,sha256:hash.trim()});
+      const ticket=await api<RestoreTicket>(path,{folder,size:file.size,sha256:hash.trim()});
       if(id!==version.current){await api(path+'/'+ticket.token,undefined,'DELETE');return}
       token.current=ticket.token;
       let offset=0;
       while(offset<file.size){
         const body=new FormData();
         body.append('file',file.slice(offset,offset+ticket.chunk),'part.zip');
-        const result=await api(path+'/'+ticket.token+'/chunk?offset='+offset,body);
+        const result=await api<RestoreChunkResponse>(path+'/'+ticket.token+'/chunk?offset='+offset,body);
         if(id!==version.current)return;
         offset=result.received;update(offset);
-        if(result.destination){review(result);move('confirm');return}
+        if(result.destination){review({destination:result.destination,expanded:result.expanded??0});move('confirm');return}
       }
-    }catch(e:any){
-      if(id===version.current){discard();fail(explain(e.message));move('idle')}
+    }catch(e:unknown){
+      if(id===version.current){discard();fail(explain(errText(e)));move('idle')}
     }
   }
   async function restore(){
     const id=version.current;
     move('submitting');fail('');
     try{
-      const submitted=await api(path+'/'+token.current+'/confirm',{});
+      const submitted=await api<RestoreJobResponse>(path+'/'+token.current+'/confirm',{});
       if(id!==version.current)return;
       token.current='';job.current=submitted.id;
       move('restore');
@@ -66,15 +70,15 @@ export function RestoreFile({api,current}:{api:StudioApi;current:string}){
         setStatus(getLanguage()==='en'?result.state:statusNames[result.state]);
         await new Promise(resolve=>setTimeout(resolve,750));
         if(id!==version.current)return;
-        result=await api('/runs/'+submitted.id);
+        result=await api<RestoreJobResponse>('/runs/'+submitted.id);
         if(id!==version.current)return;
       }
       job.current='';
       if(result.state==='CANCELLED'){move('idle');fail(tr('Đã hủy. Có thể kiểm tra lại ZIP.','Cancelled. You can check the ZIP again.'));return}
       if(result.state!=='COMPLETED'||result.result?.directory!==preview?.destination)throw Error(result.error||result.state);
       move('complete');
-    }catch(e:any){
-      if(id===version.current){discard();move('idle');fail(explain(e.message))}
+    }catch(e:unknown){
+      if(id===version.current){discard();move('idle');fail(explain(errText(e)))}
     }
   }
   const locked=stage!=='idle';
@@ -95,7 +99,7 @@ export function RestoreFile({api,current}:{api:StudioApi;current:string}){
     {['upload','confirm'].includes(stage)&&<button className="secondary" onClick={()=>{discard();move('idle');review(null)}}>{tr('Hủy','Cancel')}</button>}
     {stage==='submitting'&&<p role="status">{tr('Đang tạo tác vụ…','Submitting…')}</p>}
     {stage==='restore'&&<div role="status">{status} · {job.current.slice(0,8)}
-      <button className="secondary" onClick={()=>api('/runs/'+job.current+'/cancel',{}).catch(e=>fail(explain(e.message)))}>{tr('Hủy khôi phục','Cancel restore')}</button>
+      <button className="secondary" onClick={()=>api('/runs/'+job.current+'/cancel',{}).catch((e:unknown)=>fail(explain(errText(e))))}>{tr('Hủy khôi phục','Cancel restore')}</button>
     </div>}
     {stage==='complete'&&<div role="status">
       <strong>{tr('Đã khôi phục vào kho mới.','Restored to a new workspace.')}</strong>

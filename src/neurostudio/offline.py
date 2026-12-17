@@ -1,6 +1,7 @@
 """Create a same-platform offline application with managed Python and hashed wheels."""
 from pathlib import Path
 import hashlib,json,os,platform,re,shutil,subprocess,sys,zipfile
+from .build_info import get_build_info
 from .util import atomic_json,file_hash
 
 
@@ -112,14 +113,15 @@ exit $LASTEXITCODE
             newline="",
         )
         (dest/'README.txt').write_text('Neuro Studio offline bundle\nBuilt for '+sys.platform+' '+platform.machine()+', profile '+profile+'.\nPersonal workspace without sign-in: bash "Start Local.sh" (Linux) or open "Start Local.cmd" (Windows).\nAccounts: bash "Start Offline.sh" (Linux) or open "Start Offline.cmd" (Windows).\nPython, application, uv and selected dependency wheels are included. No Node or online package index is needed.\nModel weights and datasets are excluded: download/import them before going offline. GPU profiles and pretrained-model caches are not included in this bundle.\nThis bundle uses its own selected training engine. Pass --data-dir to choose a workspace; existing project data is retained.\n', encoding='utf-8')
+        build=get_build_info()
         files={p.relative_to(dest).as_posix():file_hash(p) for p in dest.rglob('*') if p.is_file() and p.name!='OFFLINE_MANIFEST.json' and p.suffix!='.pyc' and '__pycache__' not in p.parts}
-        atomic_json(dest/'OFFLINE_MANIFEST.json',dict(platform=sys.platform,architecture=platform.machine(),profile=profile,files=files))
+        atomic_json(dest/'OFFLINE_MANIFEST.json',dict(platform=sys.platform,architecture=platform.machine(),profile=profile,build=build,files=files))
         with zipfile.ZipFile(pending,'w',zipfile.ZIP_DEFLATED) as z:
             for p in dest.rglob('*'):
                 control()
                 if p.is_file() and p.suffix!='.pyc' and '__pycache__' not in p.parts:z.write(p,p.relative_to(dest).as_posix())
         pending.replace(target)
-        return dict(path=str(target),sha256=file_hash(target),bytes=target.stat().st_size,platform=sys.platform,architecture=platform.machine(),profile=profile)
+        return dict(path=str(target),sha256=file_hash(target),bytes=target.stat().st_size,platform=sys.platform,architecture=platform.machine(),profile=profile,build=build)
     finally:
         pending.unlink(missing_ok=True)
         shutil.rmtree(dest,ignore_errors=True)

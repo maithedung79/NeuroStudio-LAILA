@@ -95,6 +95,147 @@ def template(name="iris"):
                 exp,
             ],
         )
+    if name == "iris_res_mlp":
+        nodes = [
+            {"id": "in0", "type": "Input", "params": {"shape": ["B", 4]}, "position": {"x": 0, "y": 120}},
+            {"id": "proj", "type": "Linear", "params": {"in_features": 4, "out_features": 16, "bias": True}, "position": {"x": 200, "y": 120}},
+            {"id": "stem", "type": "ReLU", "params": {}, "position": {"x": 400, "y": 120}},
+            {"id": "r1", "type": "Linear", "params": {"in_features": 16, "out_features": 16, "bias": True}, "position": {"x": 600, "y": 40}},
+            {"id": "r2", "type": "ReLU", "params": {}, "position": {"x": 800, "y": 40}},
+            {"id": "r3", "type": "Linear", "params": {"in_features": 16, "out_features": 16, "bias": True}, "position": {"x": 1000, "y": 40}},
+            {"id": "res_add", "type": "Add", "params": {}, "position": {"x": 1200, "y": 120}},
+            {"id": "head_act", "type": "ReLU", "params": {}, "position": {"x": 1400, "y": 120}},
+            {"id": "head", "type": "Linear", "params": {"in_features": 16, "out_features": 3, "bias": True}, "position": {"x": 1600, "y": 120}},
+            {"id": "out", "type": "Output", "params": {}, "position": {"x": 1800, "y": 120}},
+        ]
+        edges = [
+            {"source": "in0", "target": "proj", "order": 0},
+            {"source": "proj", "target": "stem", "order": 0},
+            {"source": "stem", "target": "r1", "order": 0},
+            {"source": "r1", "target": "r2", "order": 0},
+            {"source": "r2", "target": "r3", "order": 0},
+            {"source": "r3", "target": "res_add", "order": 0},
+            {"source": "stem", "target": "res_add", "order": 1},
+            {"source": "res_add", "target": "head_act", "order": 0},
+            {"source": "head_act", "target": "head", "order": 0},
+            {"source": "head", "target": "out", "order": 0},
+        ]
+        return Project(
+            name="Iris · Residual Skip MLP (Add)",
+            backend="torch",
+            classes=3,
+            data={"dataset_id": "iris", "target": "target", "input_mode": "tabular"},
+            training={"epochs": 8, "batch_size": 16, "learning_rate": 0.01, "device": "cpu"},
+            graphs=[data, {"kind": "model", "nodes": nodes, "edges": edges}, exp],
+        )
+    if name == "iris_concat_mlp":
+        nodes = [
+            {"id": "in0", "type": "Input", "params": {"shape": ["B", 4]}, "position": {"x": 0, "y": 120}},
+            {"id": "b1", "type": "Linear", "params": {"in_features": 4, "out_features": 8, "bias": True}, "position": {"x": 220, "y": 40}},
+            {"id": "a1", "type": "ReLU", "params": {}, "position": {"x": 420, "y": 40}},
+            {"id": "b2", "type": "Linear", "params": {"in_features": 4, "out_features": 8, "bias": True}, "position": {"x": 220, "y": 220}},
+            {"id": "a2", "type": "Tanh", "params": {}, "position": {"x": 420, "y": 220}},
+            {"id": "cat", "type": "Concatenate", "params": {"dim": 1}, "position": {"x": 640, "y": 120}},
+            {"id": "head", "type": "Linear", "params": {"in_features": 16, "out_features": 3, "bias": True}, "position": {"x": 860, "y": 120}},
+            {"id": "out", "type": "Output", "params": {}, "position": {"x": 1060, "y": 120}},
+        ]
+        edges = [
+            {"source": "in0", "target": "b1", "order": 0},
+            {"source": "b1", "target": "a1", "order": 0},
+            {"source": "in0", "target": "b2", "order": 0},
+            {"source": "b2", "target": "a2", "order": 0},
+            {"source": "a1", "target": "cat", "order": 0},
+            {"source": "a2", "target": "cat", "order": 1},
+            {"source": "cat", "target": "head", "order": 0},
+            {"source": "head", "target": "out", "order": 0},
+        ]
+        return Project(
+            name="Iris · Dual Branch Concat MLP",
+            backend="torch",
+            classes=3,
+            data={"dataset_id": "iris", "target": "target", "input_mode": "tabular"},
+            training={"epochs": 8, "batch_size": 16, "learning_rate": 0.01, "device": "cpu"},
+            graphs=[data, {"kind": "model", "nodes": nodes, "edges": edges}, exp],
+        )
+    if name == "diabetes_mlp":
+        return Project(
+            name="Diabetes · PyTorch Regression MLP",
+            task="regression",
+            backend="torch",
+            classes=2,
+            data={"dataset_id": "diabetes", "target": "target", "input_mode": "tabular", "stratify": False},
+            training={
+                "epochs": 10,
+                "batch_size": 32,
+                "learning_rate": 0.02,
+                "device": "cpu",
+                "loss": "mse",
+                "metrics": ["rmse", "mae", "r2"],
+                "primary_metric": "rmse",
+            },
+            graphs=[
+                data,
+                chain(
+                    "model",
+                    [
+                        ("Input", {"shape": ["B", 10]}),
+                        ("Linear", {"in_features": 10, "out_features": 32, "bias": True}),
+                        ("ReLU", {}),
+                        ("Linear", {"in_features": 32, "out_features": 16, "bias": True}),
+                        ("ReLU", {}),
+                        ("Linear", {"in_features": 16, "out_features": 1, "bias": True}),
+                        ("Output", {}),
+                    ],
+                ),
+                exp,
+            ],
+        )
+    if name == "diabetes_seq_reg":
+        return Project(
+            name="Diabetes · Conv1D Regression",
+            task="regression",
+            backend="torch",
+            classes=2,
+            data={"dataset_id": "diabetes", "target": "target", "input_mode": "sequence_cl", "stratify": False},
+            training={
+                "epochs": 10,
+                "batch_size": 32,
+                "learning_rate": 0.02,
+                "device": "cpu",
+                "loss": "huber",
+                "metrics": ["rmse", "mae", "r2"],
+                "primary_metric": "rmse",
+            },
+            graphs=[
+                data,
+                chain(
+                    "model",
+                    [
+                        ("Input", {"shape": ["B", 1, 10]}),
+                        (
+                            "Conv1D",
+                            {
+                                "in_channels": 1,
+                                "out_channels": 8,
+                                "kernel_size": 3,
+                                "stride": 1,
+                                "padding": 1,
+                                "dilation": 1,
+                                "groups": 1,
+                                "bias": True,
+                                "padding_mode": "zeros",
+                            },
+                        ),
+                        ("ReLU", {}),
+                        ("AdaptiveAvgPool1D", {"output_size": 1}),
+                        ("Flatten", {}),
+                        ("Linear", {"in_features": 8, "out_features": 1, "bias": True}),
+                        ("Output", {}),
+                    ],
+                ),
+                exp,
+            ],
+        )
     if name != "cifar10":
         raise ValueError("UNKNOWN_TEMPLATE")
     return Project(name="CIFAR-10 • CNN của tôi", backend="torch", classes=10,

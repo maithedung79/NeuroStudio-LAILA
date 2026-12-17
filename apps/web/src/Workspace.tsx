@@ -58,6 +58,7 @@ import type {
   Project,
   RunDetail,
   RunEvent,
+  RunHistoryPage,
   RunSummary,
   SavedProjectRecord,
   SystemStatus,
@@ -77,6 +78,7 @@ import {
   writeStepStore,
 } from './workspace/components';
 import { useRunEvents } from './workspace/hooks/useRunEvents';
+import { useRunHistory } from './useRunHistory';
 import { useWorkspaceAutosave } from './workspace/hooks/useWorkspaceAutosave';
 import { useDatasetImports } from './workspace/hooks/useDatasetImports';
 import { HomeWorkspace, type TrashedProjectItem } from './workspace/HomeWorkspace';
@@ -235,6 +237,8 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
     [language],
   );
 
+  const trainHistoryRefreshRef = useRef<() => Promise<void>>(async () => {});
+
   const refreshLibrary = useCallback(async () => {
     const [entries, trash, lessons, list, historyList] = await Promise.all([
       api<SavedProjectRecord[]>('/projects'),
@@ -248,8 +252,13 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
     setProgress(lessons);
     setDatasets(list);
     setJobs(historyList);
+    void trainHistoryRefreshRef.current();
     if (selectedRun.current && !historyList.some((job) => job.id === selectedRun.current)) {
-      changeRun(null);
+      try {
+        await api<RunDetail>('/runs/' + selectedRun.current);
+      } catch {
+        changeRun(null);
+      }
     }
   }, [api, changeRun]);
 
@@ -438,7 +447,14 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
           pageRef.current = 'home';
           setPage('home');
           const recent = activeTrain || j.find((x) => x.kind === 'train' && x.project_id === initial.id);
-          if (recent) await selectExperiment(recent.id);
+          let initialRunId = recent?.id;
+          if (!initialRunId) {
+            const fallback = await api<RunHistoryPage>(
+              `/runs/history?kind=train&project_id=${encodeURIComponent(initial.id)}&limit=1`,
+            ).catch(() => null);
+            initialRunId = fallback?.items?.[0]?.id;
+          }
+          if (initialRunId) await selectExperiment(initialRunId);
         }
       } catch (err) {
         alertError(err);
@@ -734,7 +750,13 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
       const remembered = projectLabsRef.current[id] ?? (typeof stored?.lab === 'number' ? stored.lab : 0);
       const nextLab = targetLab !== undefined ? targetLab : activeTrain ? 2 : remembered;
       open(loaded, nextLab);
-      const recentId = targetRunId || activeTrain?.id || jobs.find((j) => j.kind === 'train' && j.project_id === id)?.id;
+      let recentId = targetRunId || activeTrain?.id || jobs.find((j) => j.kind === 'train' && j.project_id === id)?.id;
+      if (!recentId) {
+        const fallback = await api<RunHistoryPage>(
+          `/runs/history?kind=train&project_id=${encodeURIComponent(id)}&limit=1`,
+        ).catch(() => null);
+        recentId = fallback?.items?.[0]?.id;
+      }
       if (recentId) await selectExperiment(recentId);
       return loaded;
     });
@@ -924,7 +946,16 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
     });
   }
 
-  const trainJobs = jobs.filter((j) => j.kind === 'train' && j.project_id === record?.id);
+  const trainHistory = useRunHistory({
+    api: studioApi,
+    kinds: ['train'],
+    projectId: record?.id,
+    limit: 50,
+    enabled: ready && !!record?.id,
+    liveJobs: jobs,
+  });
+  trainHistoryRefreshRef.current = trainHistory.refresh;
+  const trainJobs = trainHistory.items;
   const metrics = events.filter((e) => e.type === 'metric').map((e) => e.data as unknown as MetricPoint);
   const active = !!(run && !terminal.includes(run.state));
   const evaluating = jobs.some((j) => j.kind === 'evaluate' && j.parent_id === run?.id && !terminal.includes(j.state));
@@ -1035,6 +1066,15 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
               addAndOpen(savedEntry);
               const recent = jobs.find((j) => j.kind === 'train' && j.project_id === savedEntry.id);
               if (recent) void selectExperiment(recent.id);
+              else {
+                api<RunHistoryPage>(
+                  `/runs/history?kind=train&project_id=${encodeURIComponent(savedEntry.id)}&limit=1`,
+                )
+                  .then((hist) => {
+                    if (hist.items[0]) void selectExperiment(hist.items[0].id);
+                  })
+                  .catch(() => {});
+              }
               setNotice(txt('Đã khôi phục thành phiên bản mới', 'Restored as a new version') + ' · v' + savedEntry.revision);
             }}
           />
@@ -1245,7 +1285,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
               uploadSplits={uploadSplits}
             />
           )}
-          {page === 'about' && <AboutUs />}
+          {page === 'about' && <AboutUs build={system?.build} />}
           {page === 'privacy' && <PrivacyPage onNavigate={navigate} isAccount={!!user} />}
           {page === 'guide' && <UserGuide onNavigate={navigate} api={studioApi} />}
           {page === 'monitor' && (
@@ -1562,6 +1602,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
                     metrics={metrics}
                     events={events}
                     trainJobs={trainJobs}
+                    trainHistory={trainHistory}
                     busy={busy}
                     dirty={dirty}
                     saving={saving}
@@ -1589,6 +1630,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
                     run={run}
                     compare={compare}
                     trainJobs={trainJobs}
+                    trainHistory={trainHistory}
                     loadingRun={loadingRun}
                     loadingComparison={loadingComparison}
                     evaluating={evaluating}
@@ -1616,6 +1658,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
                     draft={draft}
                     run={run}
                     trainJobs={trainJobs}
+                    trainHistory={trainHistory}
                     loadingRun={loadingRun}
                     busy={busy}
                     saving={saving}

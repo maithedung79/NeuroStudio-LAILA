@@ -38,15 +38,18 @@ def docker(*args, timeout=15):
     ).strip()
 
 
-def container_options():
-    return [
+def container_options(profile: str = "tabular"):
+    if profile not in wire.WORKER_PROFILES:
+        raise ValueError(f"Unsupported worker profile: {profile}")
+    mem = "4g" if profile == "torch-cpu" else "2g"
+    opts = [
         "--pull=never",
         "--network=none",
         "--read-only",
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
-        "--memory=2g",
-        "--memory-swap=2g",
+        f"--memory={mem}",
+        f"--memory-swap={mem}",
         "--cpus=2",
         "--pids-limit=128",
         "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=192m,nr_inodes=2048,mode=1777",
@@ -54,17 +57,28 @@ def container_options():
         "--log-driver=none",
         "--user=65532:65532",
         "--env=NEUROSTUDIO_ISOLATED=1",
-        "--entrypoint=python",
+        f"--env=NEUROSTUDIO_WORKER_PROFILE={profile}",
     ]
+    if profile == "torch-cpu":
+        opts.extend(
+            [
+                "--env=HF_HUB_OFFLINE=1",
+                "--env=TRANSFORMERS_OFFLINE=1",
+                "--env=TORCH_NUM_THREADS=2",
+                "--env=OMP_NUM_THREADS=2",
+            ]
+        )
+    opts.append("--entrypoint=python")
+    return opts
 
 
-def verify_limits(image: str):
+def verify_limits(image: str, profile: str = "tabular"):
     """Run an empty probe with the same resource options as a real job."""
     try:
         result = docker(
             "run",
             "--rm",
-            *container_options(),
+            *container_options(profile),
             image,
             "-I",
             "-m",
@@ -111,8 +125,10 @@ class ImageHealth:
 
 
 def create_args(
-    image: str, label: str, kind: str, identifier: str, *, require_limits=False
+    image: str, label: str, kind: str, identifier: str, *, require_limits=False, profile: str = "tabular"
 ):
+    if profile not in wire.WORKER_PROFILES:
+        raise ValueError("Unsupported worker profile")
     if kind not in wire.CPU_TASKS or not wire.valid_id(identifier):
         raise ValueError("Unsupported worker request")
     return [
@@ -122,7 +138,7 @@ def create_args(
         label,
         "--label",
         "io.laila.run=" + identifier,
-        *container_options(),
+        *container_options(profile),
         *(["--env=NEUROSTUDIO_REQUIRE_LIMITS=1"] if require_limits else []),
         image,
         "-I",
@@ -215,6 +231,7 @@ def run_job(server, connection, header):
         kind,
         identifier,
         require_limits=server.require_limits,
+        profile=getattr(server, "profile", "tabular"),
     )
     try:
         actual = docker(*args, timeout=45)
@@ -250,7 +267,10 @@ class Handler(socketserver.BaseRequestHandler):
                     wire.send(writer, {"error": "UNAVAILABLE"})
                     return
                 if header.get("op") == "ping":
-                    wire.send(writer, {"v": 1, "ready": True})
+                    reply = {"v": 1, "ready": True}
+                    if getattr(self.server, "profile", "tabular") != "tabular":
+                        reply["profile"] = self.server.profile
+                    wire.send(writer, reply)
                     return
                 if header.get("op") != "run" or not self.server.slot.acquire(
                     blocking=False
@@ -278,8 +298,11 @@ class Handler(socketserver.BaseRequestHandler):
             LOG.warning("Worker request ended (%s)", type(exc).__name__)
 
 
-def serve(path: Path, image: str, *, require_limits=False):
+def serve(path: Path, image: str, *, require_limits=False, profile: str = "tabular"):
     import fcntl
+
+    if profile not in wire.WORKER_PROFILES:
+        raise ValueError(f"Unsupported worker profile: {profile}")
 
     class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
         request_queue_size = 8
@@ -300,7 +323,7 @@ def serve(path: Path, image: str, *, require_limits=False):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         reconcile(label)
         if require_limits:
-            verify_limits(image)
+            verify_limits(image, profile=profile)
         if path.exists():
             if not stat.S_ISSOCK(path.stat().st_mode):
                 raise ValueError("Refusing to replace a non-socket file")
@@ -318,6 +341,7 @@ def serve(path: Path, image: str, *, require_limits=False):
             server.image = image
             server.health = ImageHealth(image)
             server.require_limits = require_limits
+            server.profile = profile
             for sig in (signal.SIGTERM, signal.SIGINT):
                 signal.signal(sig, lambda *_: server.stopping.set())
             LOG.info("CPU broker ready on %s", path)
@@ -348,12 +372,23 @@ def main():
         action="store_true",
         help="Require effective cgroup v2 limits at startup and for every job",
     )
+    parser.add_argument(
+        "--profile",
+        default="tabular",
+        choices=list(wire.WORKER_PROFILES),
+        help="Isolated container capability profile (default: tabular)",
+    )
     args = parser.parse_args()
     if sys.platform != "linux":
         parser.error("The broker requires Linux")
     logging.basicConfig(level=logging.INFO)
     try:
-        serve(args.socket, worker_image(args.image), require_limits=args.require_limits)
+        serve(
+            args.socket,
+            worker_image(args.image),
+            require_limits=args.require_limits,
+            profile=args.profile,
+        )
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         parser.error(str(exc))
 

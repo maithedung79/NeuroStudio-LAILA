@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 
 from playwright.sync_api import Error, expect, sync_playwright
 
-from local_api import LocalApi
+from local_api import LocalApi, intercepted
 from local_import import VALID_CSV, SECOND_CSV
 from web_journey import DESKTOP, browser_options, free_port, launch_browser, nav, studio
 
@@ -110,7 +110,7 @@ def run_selection(page, python, root):
         page.route(path, lambda route: held.append(route), times=1)
         with page.expect_request(path):
             submit.click()
-        pending = held[0].fetch()
+        pending = intercepted(page, held).fetch()
         picker.select_option(a["id"])
         expect(card).to_have_attribute("data-run", a["id"])
         previous = api.wait_for_job(pending.json())

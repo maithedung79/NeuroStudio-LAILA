@@ -150,55 +150,106 @@ export function Empty({ title, text }: { title: string; text: string }) {
   );
 }
 
-export function RunList({ jobs, select }: { jobs: RunSummary[]; select: (id: string) => void }) {
+export function RunList({
+  jobs,
+  select,
+  total,
+  hasMore = false,
+  loading = false,
+  loadingMore = false,
+  error = '',
+  onLoadMore,
+  onRetry,
+}: {
+  jobs: RunSummary[];
+  select: (id: string) => void;
+  total?: number;
+  hasMore?: boolean;
+  loading?: boolean;
+  loadingMore?: boolean;
+  error?: string;
+  onLoadMore?: () => void;
+  onRetry?: () => void;
+}) {
   return (
     <section className="card">
-      <h3>{t('Lịch sử lần chạy')}</h3>
-      {jobs.length ? (
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Run</th>
-                <th>{t('Loại')}</th>
-                <th>{t('Trạng thái')}</th>
-                <th>{t('Thời gian')}</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {jobs.map((j) => (
-                <tr key={j.id}>
-                  <td>
-                    <code>{j.id.slice(0, 8)}</code>
-                    {j.project_revision ? <small className="muted"> v{j.project_revision}</small> : null}
-                  </td>
-                  <td>
-                    {t(taskNames[j.kind] || j.kind)}
-                    {j.model_type || j.dataset_name ? (
-                      <div className="fine">
-                        {[j.model_type, j.dataset_name, j.split_summary].filter(Boolean).join(' · ')}
-                      </div>
-                    ) : null}
-                  </td>
-                  <td>
-                    <span className={'pill ' + (j.state === 'COMPLETED' ? 'mint' : j.state === 'FAILED' ? 'amber' : '')}>
-                      {t(statusNames[j.state])}
-                    </span>
-                    {j.error && <p className="error-text">{t(j.error)}</p>}
-                  </td>
-                  <td>{new Date(j.created * 1000).toLocaleString(document.documentElement.lang === 'vi' ? 'vi-VN' : 'en-US')}</td>
-                  <td>
-                    <button className="text-btn" onClick={() => select(j.id)}>
-                      {t('Mở')}
-                      <ArrowRight size={13} />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <div className="section-head">
+        <h3>
+          {t('Lịch sử lần chạy')}
+          {typeof total === 'number' && total > 0 ? (
+            <small className="muted">
+              {' '}
+              ({jobs.length}/{total})
+            </small>
+          ) : null}
+        </h3>
+      </div>
+      {error && (
+        <div className="banner error" role="alert">
+          <span>{error}</span>
+          {onRetry && (
+            <button className="secondary" onClick={onRetry}>
+              {langTxt('Thử lại', 'Retry')}
+            </button>
+          )}
         </div>
+      )}
+      {loading && !jobs.length ? (
+        <p className="fine">{langTxt('Đang tải lịch sử lần chạy…', 'Loading run history…')}</p>
+      ) : jobs.length ? (
+        <>
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Run</th>
+                  <th>{t('Loại')}</th>
+                  <th>{t('Trạng thái')}</th>
+                  <th>{t('Thời gian')}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {jobs.map((j) => (
+                  <tr key={j.id}>
+                    <td>
+                      <code>{j.id.slice(0, 8)}</code>
+                      {j.project_revision ? <small className="muted"> v{j.project_revision}</small> : null}
+                    </td>
+                    <td>
+                      {t(taskNames[j.kind] || j.kind)}
+                      {j.model_type || j.dataset_name ? (
+                        <div className="fine">
+                          {[j.model_type, j.dataset_name, j.split_summary].filter(Boolean).join(' · ')}
+                        </div>
+                      ) : null}
+                    </td>
+                    <td>
+                      <span className={'pill ' + (j.state === 'COMPLETED' ? 'mint' : j.state === 'FAILED' ? 'amber' : '')}>
+                        {t(statusNames[j.state])}
+                      </span>
+                      {j.error && <p className="error-text">{t(j.error)}</p>}
+                    </td>
+                    <td>{new Date(j.created * 1000).toLocaleString(document.documentElement.lang === 'vi' ? 'vi-VN' : 'en-US')}</td>
+                    <td>
+                      <button className="text-btn" onClick={() => select(j.id)}>
+                        {t('Mở')}
+                        <ArrowRight size={13} />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {hasMore && onLoadMore && (
+            <div className="row spaced">
+              <button className="secondary" disabled={loadingMore} onClick={onLoadMore}>
+                {loadingMore ? langTxt('Đang tải thêm…', 'Loading more…') : langTxt('Tải thêm lịch sử', 'Load more history')}
+              </button>
+            </div>
+          )}
+        </>
       ) : (
         <p className="fine">{t('Chưa có lần chạy nào.')}</p>
       )}
@@ -221,7 +272,7 @@ export function Evaluation({
 }) {
   if (result.task === 'regression') return <RegressionEvaluation result={result} />;
   const scores = classScores(result);
-  const preds = result.predictions.filter(
+  const preds = (result.predictions as ClassificationPrediction[]).filter(
     (p: ClassificationPrediction) =>
       (filter !== 'wrong' || !p.correct) &&
       (!cell || (p.actual === result.labels[cell[0]] && p.predicted === result.labels[cell[1]])),

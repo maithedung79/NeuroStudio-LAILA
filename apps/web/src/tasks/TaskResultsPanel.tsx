@@ -31,7 +31,14 @@ export interface TaskResultsPanelProps {
   clearPrediction: () => void;
   predictPreviewUrl: string | null;
   setPredictPreviewUrl: (url: string | null) => void;
-  jobs: RunSummary[];
+  savedJobs: RunSummary[];
+  historyTotal: number;
+  historyHasMore: boolean;
+  historyLoading: boolean;
+  historyLoadingMore: boolean;
+  historyError: string;
+  onLoadMoreHistory: () => void;
+  onRetryHistory: () => void;
   onSubmitChild: (
     action: 'predict' | 'predict-file' | 'evaluate' | 'export',
     body?: unknown,
@@ -57,7 +64,14 @@ export function TaskResultsPanel({
   clearPrediction,
   predictPreviewUrl,
   setPredictPreviewUrl,
-  jobs,
+  savedJobs,
+  historyTotal,
+  historyHasMore,
+  historyLoading,
+  historyLoadingMore,
+  historyError,
+  onLoadMoreHistory,
+  onRetryHistory,
   onSubmitChild,
   onSelectTraining,
   onSelectStudy,
@@ -67,7 +81,6 @@ export function TaskResultsPanel({
   const en = getLanguage() === 'en';
   const txt = (vi: string, english: string) => (en ? english : vi);
   const metric = run?.test_evaluation || run?.evaluation;
-  const savedTaskJobs = jobs.filter((j) => j.kind === 'task_train' || j.kind === 'task_study');
   const history = run?.history || [];
   const watchedMetrics = run?.spec?.config?.metrics || [];
 
@@ -256,31 +269,64 @@ export function TaskResultsPanel({
       )}
 
       <section className="card">
-        <h2>{t('Lần chạy đã lưu')}</h2>
-        {savedTaskJobs.length === 0 ? (
+        <div className="section-head">
+          <h2>{t('Lần chạy đã lưu')}</h2>
+          {historyTotal > 0 && (
+            <span className="fine">
+              {savedJobs.length} / {historyTotal}
+            </span>
+          )}
+        </div>
+        {historyError && (
+          <div className="banner error" role="alert">
+            <span>{historyError}</span>
+            <button type="button" className="secondary" onClick={onRetryHistory}>
+              {txt('Thử lại', 'Retry')}
+            </button>
+          </div>
+        )}
+        {historyLoading && savedJobs.length === 0 ? (
+          <p className="fine" role="status">
+            {txt('Đang tải lịch sử lần chạy…', 'Loading run history…')}
+          </p>
+        ) : savedJobs.length === 0 ? (
           <p>{t('Chưa có lần chạy nào.')}</p>
         ) : (
-          savedTaskJobs.map((j) => (
-            <button
-              key={j.id}
-              className="task-run"
-              onClick={() => {
-                if (j.kind === 'task_study') {
-                  onSelectStudy(j.id);
-                  return;
-                }
-                onSelectTraining(j.id);
-              }}
-            >
-              <span>
-                {j.name || j.id.slice(0, 8)} ·{' '}
-                {new Date(j.created * 1000).toLocaleString(
-                  document.documentElement.lang === 'vi' ? 'vi-VN' : 'en-US',
-                )}
-              </span>
-              <strong>{t(statusNames[j.state] || j.state)}</strong>
-            </button>
-          ))
+          <>
+            {savedJobs.map((j) => (
+              <button
+                key={j.id}
+                className="task-run"
+                onClick={() => {
+                  if (j.kind === 'task_study') {
+                    onSelectStudy(j.id);
+                    return;
+                  }
+                  onSelectTraining(j.id);
+                }}
+              >
+                <span>
+                  {j.name || j.id.slice(0, 8)} ·{' '}
+                  {new Date(j.created * 1000).toLocaleString(
+                    document.documentElement.lang === 'vi' ? 'vi-VN' : 'en-US',
+                  )}
+                </span>
+                <strong>{t(statusNames[j.state] || j.state)}</strong>
+              </button>
+            ))}
+            {historyHasMore && (
+              <button
+                type="button"
+                className="secondary spaced"
+                disabled={historyLoadingMore}
+                onClick={onLoadMoreHistory}
+              >
+                {historyLoadingMore
+                  ? txt('Đang tải thêm…', 'Loading more…')
+                  : txt('Tải thêm lịch sử', 'Load more history')}
+              </button>
+            )}
+          </>
         )}
       </section>
     </div>
