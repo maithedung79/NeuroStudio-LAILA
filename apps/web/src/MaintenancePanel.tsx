@@ -32,7 +32,7 @@ export function MaintenancePanel({api, jobs, onError}: Props) {
     }
   }
 
-  return <section className="card">
+  return <section id="backup-help" tabIndex={-1} className="card">
     <h2>{t('Cài đặt offline và cập nhật')}</h2>
     <p>{t('Tạo bộ cài offline cho hệ điều hành hiện tại, gồm Python, ứng dụng và dependencies đã chọn. Không kèm dataset hay pretrained weights. Cần mạng khi tạo gói; gói hoàn chỉnh chạy không cần mạng.')}</p>
     <label>

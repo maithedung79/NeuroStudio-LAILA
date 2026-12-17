@@ -67,7 +67,7 @@ export function MultiRunComparison({ api, project, history, comparable }: Props)
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  return <details className="multi-run">
+  return <details id="comparison-help" tabIndex={-1} className="multi-run">
     <summary>{tr('So sánh nhiều lượt chạy', 'Compare multiple runs')} · 2–6</summary>
     <div className="form-grid">
       <label>{tr('Nhãn hoặc mã lượt', 'Run label or ID')}
