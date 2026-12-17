@@ -176,7 +176,7 @@ def test_sample():
     from .model_card import build_card, markdown
     (dest / "MODEL_CARD.md").write_text(
         markdown(build_card(run_dir, "vi"), "vi") + "\n---\n\n" + markdown(build_card(run_dir, "en"), "en"),
-        encoding="utf-8",
+        encoding="utf-8", newline="\n",
     )
     hashes={p.relative_to(dest).as_posix():file_hash(p) for p in dest.rglob('*') if p.is_file() and p!=dest/'manifest.json' and '__pycache__' not in p.parts}
     atomic_json(dest/"manifest.json",dict(format="neurostudio-export-v1",files=hashes,run=manifest))
