@@ -177,3 +177,28 @@ def test_custom_regression_loss_pairs_rows_without_broadcast():
     assert loss_value(prediction, target, config, "regression").item() == 0
     with pytest.raises(ValueError, match="REGRESSION_SHAPE"):
         loss_value(prediction, target[:1], config, "regression")
+
+
+@pytest.mark.skipif(not HAS_TORCH, reason="Requires PyTorch CPU engine")
+@pytest.mark.parametrize("name", ["diabetes_mlp", "iris_res_mlp"])
+def test_phase3_resume_starts_after_last_saved_epoch(tmp_path, name):
+    project = template(name)
+    project.training.epochs = 3
+    first, resumed = tmp_path / "first", tmp_path / "resumed"
+    ds = project.data.dataset_id
+    descriptor = {"id": ds, "kind": ds, "name": ds.title(), "hash": ds}
+    epochs = []
+
+    def record(kind, data):
+        if kind == "metric":
+            epochs.append(data["epoch"])
+
+    with pytest.raises(portable.Stopped):
+        portable.train(compile_project(project, first / "compiled-project"), descriptor, first,
+                       emit=record, stop_requested=lambda: len(epochs) == 1)
+    assert epochs == [1]
+    result = portable.train(compile_project(project, resumed / "compiled-project"), descriptor,
+                            resumed, emit=record, resume=first / "last.pt")
+    assert epochs == [1, 2, 3]
+    metric = "rmse" if project.task == "regression" else "accuracy"
+    assert math.isfinite(result[metric])
