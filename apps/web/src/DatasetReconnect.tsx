@@ -3,8 +3,7 @@ import {AlertCircle, Check, Database, Search, Upload} from 'lucide-react';
 import {getLanguage} from './i18n';
 import {terminal} from './jobLabels';
 import type {StudioApi} from './auth/bootstrap/session';
-
-type Item = Record<string, any>;
+import type {DatasetColumnStat,DatasetDescriptor,DatasetProfile,Project,RunDetail} from './types';
 
 export function DatasetReconnect({
   api,
@@ -18,13 +17,13 @@ export function DatasetReconnect({
   onUploadCsvFile,
 }: {
   api: StudioApi;
-  draft: Item;
-  datasets: Item[];
+  draft: Project;
+  datasets: DatasetDescriptor[];
   disabled: boolean;
   offline: boolean;
   candidateDatasetId?: string | null;
   onCandidateConsumed?: () => void;
-  onAttach: (dataset: Item, profile: Item, target: string, features: string[]) => void;
+  onAttach: (dataset: DatasetDescriptor, profile: DatasetProfile, target: string, features: string[]) => void;
   onUploadCsvFile: (file?: File) => void;
 }) {
   const t = (vi: string, en: string) => (getLanguage() === 'en' ? en : vi);
@@ -34,7 +33,7 @@ export function DatasetReconnect({
   const [chosenId, setChosenId] = useState(() => compatible[0]?.id ?? '');
   const [inspectingId, setInspectingId] = useState<string | null>(null);
   const [target, setTarget] = useState<string>(draft.data.target || 'target');
-  const [profile, setProfile] = useState<Item | null>(null);
+  const [profile, setProfile] = useState<DatasetProfile | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const ticket = useRef(0);
@@ -69,18 +68,20 @@ export function DatasetReconnect({
 
   const selectedDataset = compatible.find(d => d.id === inspectingId) || null;
   const savedFeatures: string[] = Array.isArray(draft.data.features) ? draft.data.features : [];
-  const columns: string[] = profile?.columns?.map((c: Item) => c.name) ?? [];
+  const profileColumns: DatasetColumnStat[] = profile?.columns ?? [];
+  const columns: string[] = profileColumns.map(c => c.name);
   const hasTarget = !!profile && columns.includes(target);
   const missingFeatures = profile
     ? savedFeatures.filter(f => !columns.includes(f) || f === target)
     : [];
+  const classesCount = profile?.classes ?? 0;
   const targetValid =
     !!profile &&
     hasTarget &&
     profile.target_missing === 0 &&
     (draft.task === 'regression'
       ? !!profile.summary?.[target]
-      : profile.classes >= 2 && profile.classes <= 1000);
+      : classesCount >= 2 && classesCount <= 1000);
 
   async function inspect(id: string, targetColumn: string) {
     if (!id || disabled || offline) return;
@@ -92,25 +93,26 @@ export function DatasetReconnect({
     try {
       await api('/datasets/' + id + '/verify');
       if (ticket.current !== runTicket) return;
-      const job = await api('/datasets/' + id + '/profile', {
+      const job = await api<{ id: string }>('/datasets/' + id + '/profile', {
         target: targetColumn || 'target',
         library: true,
       });
       while (ticket.current === runTicket) {
-        const detail = await api('/runs/' + job.id);
+        const detail = await api<RunDetail>('/runs/' + job.id);
         if (ticket.current !== runTicket) return;
         if (terminal.includes(detail.state)) {
           if (detail.state !== 'COMPLETED' || !detail.result) {
             throw Error(detail.error || t('Không kiểm tra được bộ dữ liệu.', 'Could not inspect dataset.'));
           }
-          setProfile(detail.result);
+          setProfile(detail.result as DatasetProfile);
           return;
         }
         await new Promise(resolve => setTimeout(resolve, 450));
       }
-    } catch (e: any) {
+    } catch (e: unknown) {
       if (ticket.current === runTicket) {
-        setError(e?.message || t('Không đọc được bộ dữ liệu. Kiểm tra tệp nguồn hoặc tải CSV mới.', 'Cannot read dataset. Check source file or upload a new CSV.'));
+        const msg = e instanceof Error ? e.message : '';
+        setError(msg || t('Không đọc được bộ dữ liệu. Kiểm tra tệp nguồn hoặc tải CSV mới.', 'Cannot read dataset. Check source file or upload a new CSV.'));
       }
     } finally {
       if (ticket.current === runTicket) setLoading(false);
@@ -193,7 +195,7 @@ export function DatasetReconnect({
       {selectedDataset && profile && (
         <div className="reconnect-preview">
           <p className="fine">
-            <strong>{selectedDataset.name}</strong> · {profile.rows} {t('dòng', 'rows')} · {profile.columns.length}{' '}
+            <strong>{selectedDataset.name}</strong> · {profile.rows} {t('dòng', 'rows')} · {profileColumns.length}{' '}
             {t('cột', 'columns')}
             {draft.task !== 'regression' && hasTarget && typeof profile.classes === 'number'
               ? ` · ${profile.classes} ${t('lớp', 'classes')}`
@@ -246,7 +248,7 @@ export function DatasetReconnect({
                 }}
               >
                 {!hasTarget && <option value="">{t('Chọn cột nhãn…', 'Choose target…')}</option>}
-                {profile.columns.map((c: Item) => (
+                {profileColumns.map((c: DatasetColumnStat) => (
                   <option key={c.name} value={c.name}>{c.name}</option>
                 ))}
               </select>

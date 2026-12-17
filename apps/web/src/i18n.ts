@@ -13,10 +13,10 @@ export function t(value:string):string{
  if(catalog[value]!==undefined)return catalog[value];
  if(value.startsWith('Value error, '))return 'Value error, '+t(value.slice(13));
  const code=value.match(/^(?:[A-Za-z]+Error:\s*)?([A-Z][A-Z0-9_]+):/);if(code&&catalog['error.'+code[1]])return code[1]+': '+catalog['error.'+code[1]];
- const patterns:[RegExp,(...args:any[])=>string][]=[
+ const patterns:[RegExp,(...args:string[])=>string][]=[
  [/^(\d+) tác vụ đang chờ \/ chạy$/,(_,n)=>`${n} queued / running jobs`],
  [/^Có (\d+) dòng trùng; cần xử lý trước train để tránh overlap\.$/,(_,n)=>`${n} duplicate rows; resolve them before training to avoid split overlap.`],
- [/^Giữ nguyên 10.000 ảnh test chính thức. train\/validation chia trong 50.000 ảnh train\.$/,()=> 'The 10,000 official test images are reserved. Training and validation use the 50,000 training images.'],
+ [/^Giữ nguyên 10\.000 ảnh test chính thức\. train\/validation chia trong 50\.000 ảnh train\.$/,()=> 'The 10,000 official test images are reserved. Training and validation use the 50,000 training images.'],
  [/^CUDA không khả dụng trong PyTorch environment này\.$/,()=> 'CUDA is unavailable in this PyTorch environment.']
  ];
  for(const [pattern,render] of patterns)if(pattern.test(value))return value.replace(pattern,render);
@@ -24,10 +24,21 @@ export function t(value:string):string{
 }
 
 const humanKeys=new Set(['message','error','reason','fallback_reason','warnings','warning','detail','note','msg']);
-export function localizePayload(value:any,key=''):any{
- if(typeof value==='string')return humanKeys.has(key)?t(value):value;
- if(Array.isArray(value))return value.map(v=>localizePayload(v,key));
- if(value&&typeof value==='object'){const result=Object.fromEntries(Object.entries(value).map(([k,v])=>[k,localizePayload(v,k)]));if(current==='en'&&typeof value.code==='string'&&graphMessages[value.code]&&typeof value.message==='string'){if(value.code==='PARAMETER'&&value.message.includes(':')){const [paramName,rest]=value.message.split(/:(.+)/);const bounds=rest?.match(/\(([^)]+)\)/);result.message=`${paramName.trim()}: invalid type or out of allowed range${bounds?' ('+bounds[1].replace('cho phép:','allowed:').replace('chọn một trong:','choose one of:')+')':''}.`}else result.message=catalog[value.message]||graphMessages[value.code]}return result;}
+export function localizePayload<T>(value:T,key=''):T{
+ if(typeof value==='string')return (humanKeys.has(key)?t(value):value) as T;
+ if(Array.isArray(value))return value.map(v=>localizePayload(v,key)) as T;
+ if(value&&typeof value==='object'){
+  const obj=value as Record<string,unknown>;
+  const result:Record<string,unknown>=Object.fromEntries(Object.entries(obj).map(([k,v])=>[k,localizePayload(v,k)]));
+  if(current==='en'&&typeof obj.code==='string'&&graphMessages[obj.code]&&typeof obj.message==='string'){
+   if(obj.code==='PARAMETER'&&obj.message.includes(':')){
+    const [paramName,rest]=obj.message.split(/:(.+)/);
+    const bounds=rest?.match(/\(([^)]+)\)/);
+    result.message=`${paramName.trim()}: invalid type or out of allowed range${bounds?' ('+bounds[1].replace('cho phép:','allowed:').replace('chọn một trong:','choose one of:')+')':''}.`;
+   }else result.message=catalog[obj.message]||graphMessages[obj.code];
+  }
+  return result as T;
+ }
  return value;
 }
 

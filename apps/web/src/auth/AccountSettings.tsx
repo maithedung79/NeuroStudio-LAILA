@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Archive, Check, Download, KeyRound, LogOut, ShieldCheck, Upload, UserRound } from 'lucide-react';
-import type { AuthUser } from './client/types';
+import type { AuthMe, AuthUser } from './client/types';
 import { WorkspaceError } from './bootstrap/session';
 import type { WorkspaceSession } from './bootstrap/session';
 import { getLanguage } from '../i18n';
@@ -87,7 +87,7 @@ export function AccountSettings({ user, api, save, logout, updateProfile, passwo
         setInvalid({ key: 'display_name', message: en ? 'Use 1–80 characters.' : 'Hãy nhập từ 1 đến 80 ký tự.' });
         return field.focus();
       }
-      const me = await api('/auth/me', { display_name: name }, 'PATCH');
+      const me = await api<AuthMe>('/auth/me', { display_name: name }, 'PATCH');
       updateProfile(me);
       field.value = me.user.display_name;
       setStatus({ section: 'profile', message: en ? 'Display name saved.' : 'Đã lưu tên hiển thị.' });
@@ -130,7 +130,7 @@ export function AccountSettings({ user, api, save, logout, updateProfile, passwo
 
   async function download() {
     await save();
-    const blob = await api('/account/export');
+    const blob = await api<Blob>('/account/export');
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -144,7 +144,7 @@ export function AccountSettings({ user, api, save, logout, updateProfile, passwo
     await save();
     const form = new FormData();
     form.append('file', file);
-    const { created, reconnect } = await api('/account/import', form);
+    const { created, reconnect } = await api<{ created: number; reconnect?: boolean }>('/account/import', form);
     setFile(null);
     setImportVersion(version => version + 1);
     await reload();

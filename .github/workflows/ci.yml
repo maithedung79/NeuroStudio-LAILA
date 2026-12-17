@@ -58,7 +58,11 @@ jobs:
         working-directory: apps/web
         run: npm ci --no-audit --no-fund
 
-      - name: Test frontend authentication and sessions
+      - name: Verify zero TypeScript any across frontend source
+        working-directory: apps/web
+        run: npm run check:no-any
+
+      - name: Test frontend authentication, sessions and helpers
         working-directory: apps/web
         run: npm test
 

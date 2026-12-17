@@ -65,7 +65,7 @@ export function SessionControls({ api, sessionEnded, user, disabled, save }: Pro
         }
       }
       if (action === 'sign-out-all') await save();
-      const result = await api('/auth/' + action, command);
+      const result = await api<{ pending_files?: boolean }>('/auth/' + action, command);
       ref.current?.close();
       if (action === 'close-account') sessionEnded(result.pending_files ? 'pendingFiles' : 'closed');
       else if (action === 'sign-out-all') sessionEnded('everywhere');

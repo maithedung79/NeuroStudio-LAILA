@@ -49,7 +49,7 @@ export function TaskManager({ api, jobs, onError, queue, queuePosition, compute,
       if (pending) return;
       pending = true;
       try {
-        const result = await api('/system/resources');
+        const result = await api<Resources>('/system/resources');
         if (live) setUsage(result);
       } catch (error) {
         if (live) onError(error);

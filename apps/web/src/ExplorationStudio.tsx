@@ -9,8 +9,21 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import type { StudioApi } from './auth/bootstrap/session';
+import {
+  BUILTIN_EXPLORATION_COLUMNS,
+  coerceTabularOnlyProjection,
+  extractDatasetColumnsFromRun,
+  formatExplorationMetricValue,
+  groupPointsByCluster,
+  toggleFeatureSelection,
+  type ExplorationConfig,
+  type ExplorationMethod,
+  type ExplorationProjection,
+} from './explorationHelpers';
 import { getLanguage, t } from './i18n';
 import { statusNames, terminal } from './jobLabels';
+import type { DatasetDescriptor, ExplorationResult, RunSummary } from './types';
 import { useRunHistory } from './useRunHistory';
 import { useStudioRun, type StudioRunBase } from './useStudioRun';
 
@@ -30,11 +43,6 @@ const shapes: Array<'circle' | 'diamond' | 'triangle' | 'square' | 'star' | 'wye
   'wye',
 ];
 
-const builtinColumns: Record<string, string[]> = {
-  iris: ['sepal length (cm)', 'sepal width (cm)', 'petal length (cm)', 'petal width (cm)'],
-  diabetes: ['age', 'sex', 'bmi', 'bp', 's1', 's2', 's3', 's4', 's5', 's6'],
-};
-
 const metricLabels: Record<string, [string, string]> = {
   samples: ['Số mẫu', 'Samples'],
   clusters: ['Số cụm', 'Clusters'],
@@ -46,24 +54,35 @@ const metricLabels: Record<string, [string, string]> = {
 };
 
 type Props = {
-  api: (p: string, b?: any) => Promise<any>;
-  datasets: any[];
-  jobs: any[];
-  onError: (e: any) => void;
-  initial?: {id:string;target:string};
+  api: StudioApi;
+  datasets: DatasetDescriptor[];
+  jobs: RunSummary[];
+  onError: (e: unknown) => void;
+  initial?: { id: string; target: string };
   onSetup?: () => void;
   tabularOnly?: boolean;
   offline?: boolean;
 };
 
+type ExplorationRun = StudioRunBase & { result?: ExplorationResult | null; export_ready?: boolean };
+type ExplorationExportRun = StudioRunBase & { result?: Record<string, unknown> | null };
+type NumericConfigKey =
+  | 'clusters'
+  | 'eps'
+  | 'min_samples'
+  | 'neighbors'
+  | 'perplexity'
+  | 'sample_limit'
+  | 'seed';
+
 export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initial, tabularOnly = false, offline = false }: Props) {
   const en = getLanguage() === 'en';
   const txt = (vi: string, english: string) => (en ? english : vi);
 
-  const [config, setConfig] = useState<any>({
+  const [config, setConfig] = useState<ExplorationConfig>({
     dataset_id: initial?.id ?? 'iris',
     target: initial?.target ?? 'target',
-    features: null as string[] | null,
+    features: null,
     method: 'kmeans',
     projection: 'pca',
     clusters: 3,
@@ -74,8 +93,8 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
     sample_limit: 1000,
     seed: 42,
   });
-  const { run, select, current, id: selected } = useStudioRun<StudioRunBase & { result?: any; export_ready?: boolean }>(api, onError);
-  const { run: requestedExport, select: selectExport } = useStudioRun<StudioRunBase & { result?: any }>(api, onError);
+  const { run, select, current, id: selected } = useStudioRun<ExplorationRun>(api, onError);
+  const { run: requestedExport, select: selectExport } = useStudioRun<ExplorationExportRun>(api, onError);
   const history = useRunHistory({ api, kinds: ['exploration'], liveJobs: jobs });
   const [busy, setBusy] = useState(false);
   const { run: profile, select: selectProfile, current: currentProfile, id: profileId } =
@@ -83,14 +102,16 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
   const [requestingProfile, setRequestingProfile] = useState(false);
   const [featuresText, setFeaturesText] = useState('');
 
-  const update = (k: string, v: any) => setConfig((c: any) => ({ ...c, [k]: v }));
+  const update = <K extends keyof ExplorationConfig>(k: K, v: ExplorationConfig[K]) =>
+    setConfig((c) => ({ ...c, [k]: v }));
   useEffect(() => {
-    if (tabularOnly && config.projection === 'umap') {
-      setConfig((c: any) => ({ ...c, projection: 'pca' }));
+    const safeProjection = coerceTabularOnlyProjection(config.projection, tabularOnly);
+    if (safeProjection !== config.projection) {
+      setConfig((c) => ({ ...c, projection: safeProjection }));
     }
   }, [tabularOnly, config.projection]);
-  function selectRun(id: string, initial: any = null) {
-    select(id, initial);
+  function selectRun(id: string, initialRun: ExplorationRun | null = null) {
+    select(id, initialRun);
     selectExport('');
     setBusy(false);
   }
@@ -107,7 +128,7 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
   };
 
   // Read a matching profile once. The jobs array changes on every poll.
-  const builtin = builtinColumns[config.dataset_id];
+  const builtin = BUILTIN_EXPLORATION_COLUMNS[config.dataset_id];
   const savedProfileId = !builtin && jobs.find(
     (j) => (j.kind === 'import' || j.kind === 'profile') &&
       j.state === 'COMPLETED' && j.dataset_id === config.dataset_id,
@@ -117,12 +138,7 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
       selectProfile(savedProfileId, { id: savedProfileId, state: 'LOADING' });
     }
   }, [profileId, savedProfileId, requestingProfile]);
-  const profileDataset = profile?.result?.dataset?.id ?? profile?.spec?.dataset?.id;
-  const summary = profile?.result?.profile ?? profile?.result;
-  const columns: string[] = builtin ?? (
-    profileDataset === config.dataset_id && Array.isArray(summary?.columns)
-      ? summary.columns.map(c => c.name) : []
-  );
+  const columns = builtin ?? extractDatasetColumnsFromRun(profile, config.dataset_id) ?? [];
   const loadingColumns = requestingProfile || !!(profile && !terminal.includes(profile.state));
 
   const active = run && !terminal.includes(run.state);
@@ -130,9 +146,7 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
   const exportJob = requestedExport?.parent_id === selected
     ? requestedExport
     : jobs.find((j) => j.kind === 'exploration_export' && j.parent_id === selected);
-  const clusters: number[] = Array.from(
-    new Set<number>((result?.points || []).map((p: any) => p.cluster)),
-  ).sort((a, b) => a - b);
+  const clusterGroups = groupPointsByCluster(result?.points ?? []);
 
   const errText = String(run?.error || '');
   const fieldInvalid = (code: string) => errText.includes(code);
@@ -145,16 +159,14 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
   );
 
   function toggleFeature(col: string, checked: boolean) {
-    const base = config.features ?? availableFeatures;
-    const next = checked ? [...base, col] : base.filter((c: string) => c !== col);
-    update('features', next.length === availableFeatures.length ? null : next);
+    update('features', toggleFeatureSelection(col, checked, config.features, availableFeatures));
   }
 
   async function loadColumns() {
     if (!config.dataset_id || loadingColumns) return;
     setRequestingProfile(true);
     try {
-      const job = await api('/datasets/' + config.dataset_id + '/profile', {
+      const job = await api<ProfileRun>('/datasets/' + config.dataset_id + '/profile', {
         target: config.target, library: true,
       });
       if (!currentProfile()) return;
@@ -168,11 +180,11 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
   }
 
   const number = (
-    k: string,
+    k: NumericConfigKey,
     label: string,
     min: number,
     max: number,
-    step: any = 1,
+    step: number | 'any' = 1,
     invalid = false,
   ) => (
     <label>
@@ -204,7 +216,7 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
             e.preventDefault();
             if (emptySelection || loadingColumns) return;
             act(async () => {
-              const j = await api('/exploration', { ...config, features });
+              const j = await api<ExplorationRun>('/exploration', { ...config, features });
               if (current()) selectRun(j.id, j);
             });
           }}
@@ -235,7 +247,7 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
             {t('Cột nhãn cần loại bỏ')}
             <input value={config.target} onChange={(e) => {
               const target = e.target.value;
-              setConfig((c: any) => ({
+              setConfig((c) => ({
                 ...c, target, features: c.features?.filter((col: string) => col !== target) ?? null,
               }));
             }} />
@@ -244,7 +256,7 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
           <div className="spaced">
             <div className="section-head">
               <strong>{txt('Chọn đặc trưng', 'Select features')}</strong>
-              {!builtinColumns[config.dataset_id] && (
+              {!BUILTIN_EXPLORATION_COLUMNS[config.dataset_id] && (
                 <button type="button" className="text-btn" disabled={busy || loadingColumns} onClick={loadColumns}>
                   {txt('Đọc danh sách cột', 'Load columns')}
                 </button>
@@ -286,7 +298,10 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
 
           <label>
             {t('Thuật toán')}
-            <select value={config.method} onChange={(e) => update('method', e.target.value)}>
+            <select
+              value={config.method}
+              onChange={(e) => update('method', e.target.value as ExplorationMethod)}
+            >
               <option value="kmeans">KMeans</option>
               <option value="dbscan">DBSCAN</option>
               <option value="agglomerative">Agglomerative</option>
@@ -302,7 +317,10 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
           )}
           <label>
             {t('Phép chiếu')}
-            <select value={config.projection} onChange={(e) => update('projection', e.target.value)}>
+            <select
+              value={config.projection}
+              onChange={(e) => update('projection', e.target.value as ExplorationProjection)}
+            >
               <option value="pca">PCA</option>
               <option value="tsne">t-SNE</option>
               <option value="umap" disabled={tabularOnly}>
@@ -380,8 +398,7 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
                       <YAxis type="number" dataKey="y" name="y" />
                       <Tooltip cursor={{ strokeDasharray: '3 3' }} />
                       <Legend />
-                      {clusters.map((c: number, index: number) => {
-                        const groupPoints = result.points.filter((p: any) => p.cluster === c);
+                      {clusterGroups.map(({ cluster: c, points: groupPoints }, index: number) => {
                         const label =
                           c === -1
                             ? txt(`Nhiễu (${groupPoints.length})`, `Noise (${groupPoints.length})`)
@@ -419,12 +436,7 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
                     const name = pair ? txt(pair[0], pair[1]) : k;
                     return (
                       <p key={k}>
-                        <strong>{name}</strong>:{' '}
-                        {typeof v === 'number'
-                          ? Number.isInteger(v)
-                            ? String(v)
-                            : Number(v.toFixed(4))
-                          : String(v)}
+                        <strong>{name}</strong>: {formatExplorationMetricValue(v)}
                       </p>
                     );
                   })}
@@ -443,7 +455,7 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
                     disabled={busy || offline || (!!exportJob && !terminal.includes(exportJob.state))}
                     onClick={() =>
                       act(async () => {
-                        const job = await api('/exploration/' + run.id + '/export', {});
+                        const job = await api<StudioRunBase>('/exploration/' + run.id + '/export', {});
                         if (!current()) return;
                         if (job.parent_id !== run.id) throw Error('RUN_ID_MISMATCH');
                         selectExport(job.id, job);
