@@ -46,9 +46,12 @@ export function useRunEvents({
     let reportedFailure = false;
     let resumeTimer: number | undefined;
     let source: EventSource | undefined;
+    let pending: AbortController | undefined;
 
     const stop = () => {
       generation++;
+      pending?.abort();
+      pending = undefined;
       window.clearTimeout(resumeTimer);
       source?.close();
       source = undefined;
@@ -75,7 +78,8 @@ export function useRunEvents({
         if (current()) onError(error);
       };
       if (!current()) return;
-      const old = await api<RunEvent[]>('/runs/' + runId + '/events').catch((error) => {
+      pending = new AbortController();
+      const old = await api<RunEvent[]>('/runs/' + runId + '/events', undefined, 'GET', pending.signal).catch((error) => {
         if (!current()) return;
         if (error instanceof WorkspaceError && error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status)) {
           onError(error);
@@ -88,6 +92,7 @@ export function useRunEvents({
         retry();
       });
       if (!old || !current()) return;
+      pending = undefined;
       reportedFailure = false;
       setEvents(old);
       const last = old.at(-1);
@@ -108,7 +113,8 @@ export function useRunEvents({
           completeHistory.current = runId;
           stream.close();
           source = undefined;
-          api<RunDetail>('/runs/' + runId)
+          pending = new AbortController();
+          api<RunDetail>('/runs/' + runId, undefined, 'GET', pending.signal)
             .then((detail) => {
               if (current() && detail.id === runId) setRun(detail);
             })

@@ -113,6 +113,9 @@ def switch_with_draft(page, url):
     nav(peer, "Huấn luyện")
     peer.get_by_role("button", name="Bắt đầu huấn luyện").click()
     expect(peer.locator(".run-status .pill")).to_have_text("Hoàn tất", timeout=60000)
+    expect(peer.locator(".training-main details pre").first).to_contain_text(
+        '"state":"COMPLETED"', timeout=15000
+    )
     nav(peer, "Dự án của tôi")
     peer.locator(".open-project").filter(has_text=original["project"]["name"]).click()
     rename(peer, "Phiên bản tab hai")
@@ -437,9 +440,10 @@ def main():
             viewport=DESKTOP, accept_downloads=True, locale="vi-VN"
         )
         errors = []
+        stage = "startup"
 
         def observe(tab):
-            tab.on("pageerror", lambda error: errors.append(str(error)))
+            tab.on("pageerror", lambda error: errors.append((stage, str(error))))
             tab.on(
                 "response",
                 lambda res: errors.append(res.status) if res.status >= 500 else None,
@@ -456,17 +460,27 @@ def main():
         with studio(python, root, free_port(), local=True) as url:
             verify_assets(url)
             page.goto(url)
+            stage = "drafts"
             drafts(page, url)
+            stage = "switch_with_draft"
             switch_with_draft(page, url)
+            stage = "duplicate_after_failed_save"
             duplicate_after_failed_save(page)
+            stage = "interrupted_recovery"
             interrupted_recovery(page, url)
+            stage = "storage_conflict"
             storage_conflict(page, url)
             if args.offline_zip:
+                stage = "offline_bundle"
                 offline_bundle(page, url, args.offline_zip)
             page.goto("about:blank")
+        stage = "edit_during_duplicate"
         edit_during_duplicate(page, python, Path(temp).resolve())
+        stage = "edit_during_recovery"
         edit_during_recovery(page, python, Path(temp).resolve())
+        stage = "csv_import_checks"
         csv_import_checks(page, python, Path(temp).resolve())
+        stage = "csv_roundtrip"
         csv_roundtrip(page, python, Path(temp).resolve())
         assert not errors, errors
         context.close()

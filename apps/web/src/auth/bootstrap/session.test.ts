@@ -181,3 +181,22 @@ test('mail requests stay disabled without a configured server', async () => {
   await assert.rejects(emailRequest(browser,fetchImpl,'forgot-password',{},new AbortController().signal),/EMAIL_DISABLED/);
   assert.equal(calls.length,1);
 });
+
+test('changing runs cancels only the old history request, leaving session cancellation intact', async () => {
+  const { calls, fetchImpl } = setup(Response.json({ ...first, accounts: false }), Response.json([]), Response.json([]));
+  const browser = await bootstrap(fetchImpl);
+  const session = new AbortController();
+  const api = workspaceApi(browser, fetchImpl, session.signal, assert.fail);
+  const old = new AbortController();
+  const next = new AbortController();
+  const requests = [
+    api('/runs/a/events', undefined, 'GET', old.signal),
+    api('/runs/b/events', undefined, 'GET', next.signal),
+  ];
+  old.abort();
+  assert.equal(calls[1].init?.signal?.aborted, true);
+  assert.equal(calls[2].init?.signal?.aborted, false);
+  session.abort();
+  assert.equal(calls[2].init?.signal?.aborted, true);
+  await Promise.all(requests);
+});

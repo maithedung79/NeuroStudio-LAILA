@@ -10,7 +10,7 @@ export type BrowserSession = {
   expired: boolean;
 };
 
-export type StudioApi = <T = unknown>(path: string, body?: unknown, method?: string) => Promise<T>;
+export type StudioApi = <T = unknown>(path: string, body?: unknown, method?: string, requestSignal?: AbortSignal) => Promise<T>;
 
 export type WorkspaceSession = {
   user: AuthUser | null;
@@ -123,6 +123,7 @@ export function workspaceApi(
     path: string,
     body?: unknown,
     method: string = body === undefined ? 'GET' : 'POST',
+    requestSignal?: AbortSignal,
   ): Promise<T> => {
     const form = body instanceof FormData;
     const headers = new Headers();
@@ -132,7 +133,7 @@ export function workspaceApi(
     const response = await fetchImpl('/api/v1' + path, {
       method,
       headers,
-      signal,
+      signal: requestSignal ? AbortSignal.any([signal, requestSignal]) : signal,
       credentials: 'same-origin',
       cache: 'no-store',
       redirect: 'error',
