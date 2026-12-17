@@ -2,10 +2,13 @@
 
 import argparse
 from contextlib import contextmanager
+import hashlib
+import json
 import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
 import time
@@ -114,12 +117,38 @@ def main():
     parser.add_argument(
         "--bundle", type=Path, help="Offline ZIP or its extracted directory"
     )
+    parser.add_argument("--sha256", help="Expected digest of the downloaded ZIP")
+    parser.add_argument(
+        "--loopback-only",
+        action="store_true",
+        help="Require an isolated Linux network namespace",
+    )
     args = parser.parse_args()
+    if args.loopback_only:
+        interfaces = {name for _, name in socket.if_nameindex()}
+        if interfaces != {"lo"}:
+            raise RuntimeError("Expected only a loopback interface")
+        print("PASS network isolation (loopback only)")
+    if args.sha256 and not (args.bundle and args.bundle.is_file()):
+        parser.error("--sha256 requires a ZIP file")
+    expected_build = None
+    profile = None
     with tempfile.TemporaryDirectory() as tmp:
         data = Path(tmp) / "Kho dữ liệu"
         folder = Path(tmp) / "LAILA thử"
         if args.bundle and args.bundle.is_file():
+            with args.bundle.open("rb") as stream:
+                actual = hashlib.file_digest(stream, "sha256").hexdigest()
+            if args.sha256 and actual != args.sha256.lower():
+                raise ValueError("Offline ZIP SHA-256 mismatch")
             with ZipFile(args.bundle) as archive:
+                manifest = json.loads(archive.read("OFFLINE_MANIFEST.json"))
+                expected_build = (manifest.get("build") or {}).get("build_id")
+                profile = manifest.get("profile")
+                print(
+                    f"ZIP {manifest['platform']} {manifest.get('architecture')} "
+                    f"{manifest.get('profile')} sha256={actual} build={expected_build}"
+                )
                 archive.extractall(folder)
             assert not (folder / ".venv").exists()
         elif args.bundle:
@@ -144,6 +173,22 @@ def main():
         t0 = time.monotonic()
         with launch(folder, data, offline=bool(args.bundle), repeat=False) as client:
             boot_seconds = time.monotonic() - t0
+            if expected_build:
+                status = client.get("system/status").raise_for_status().json()
+                assert status["build"]["build_id"] == expected_build
+            if profile in {"analysis", "cpu"}:
+                engine = folder / (
+                    ".venv/Scripts/python.exe"
+                    if os.name == "nt"
+                    else ".venv/bin/python"
+                )
+                smoke = {
+                    "analysis": "import umap; print('UMAP', umap.__version__)",
+                    "cpu": "import torch; print('PyTorch', torch.__version__); assert torch.ones(2).sum().item() == 2",
+                }
+                subprocess.run(
+                    [str(engine), "-I", "-c", smoke[profile]], check=True, timeout=120
+                )
             for path in existing_files:
                 assert path.is_file() and path.read_bytes() == b"keep this file", path
             demo = client.get("templates").raise_for_status().json()["iris"]
@@ -171,7 +216,13 @@ def main():
             imp = (
                 client.post(
                     "datasets/import",
-                    files={"file": ("du_lieu.csv", csv_body.encode("utf-8-sig"), "text/csv")},
+                    files={
+                        "file": (
+                            "du_lieu.csv",
+                            csv_body.encode("utf-8-sig"),
+                            "text/csv",
+                        )
+                    },
                 )
                 .raise_for_status()
                 .json()
@@ -181,9 +232,11 @@ def main():
                 imp_detail = client.get("runs/" + imp["id"]).raise_for_status().json()
                 if imp_detail["state"] == "COMPLETED":
                     break
-                assert imp_detail["state"] not in {"FAILED", "CANCELLED", "INTERRUPTED"}, (
-                    imp_detail.get("error")
-                )
+                assert imp_detail["state"] not in {
+                    "FAILED",
+                    "CANCELLED",
+                    "INTERRUPTED",
+                }, imp_detail.get("error")
                 time.sleep(0.2)
             else:
                 raise TimeoutError("CSV import did not finish")
@@ -194,23 +247,32 @@ def main():
             csv_cfg["data"]["target"] = "nhãn_loài"
             csv_cfg["data"]["features"] = []
             csv_cfg["classes"] = 2
-            csv_project = client.post("projects", json=csv_cfg).raise_for_status().json()
+            csv_project = (
+                client.post("projects", json=csv_cfg).raise_for_status().json()
+            )
             csv_job = (
                 client.post(
                     "runs",
-                    json={"project_id": csv_project["id"], "revision": csv_project["revision"]},
+                    json={
+                        "project_id": csv_project["id"],
+                        "revision": csv_project["revision"],
+                    },
                 )
                 .raise_for_status()
                 .json()
             )
             deadline = time.monotonic() + 90
             while time.monotonic() < deadline:
-                csv_detail = client.get("runs/" + csv_job["id"]).raise_for_status().json()
+                csv_detail = (
+                    client.get("runs/" + csv_job["id"]).raise_for_status().json()
+                )
                 if csv_detail["state"] == "COMPLETED":
                     break
-                assert csv_detail["state"] not in {"FAILED", "CANCELLED", "INTERRUPTED"}, (
-                    csv_detail.get("error")
-                )
+                assert csv_detail["state"] not in {
+                    "FAILED",
+                    "CANCELLED",
+                    "INTERRUPTED",
+                }, csv_detail.get("error")
                 time.sleep(0.3)
             else:
                 raise TimeoutError("CSV training did not finish")
@@ -221,6 +283,9 @@ def main():
                 f"bundle={bundle_mb}, startup={boot_seconds:.1f}s) and real Iris + CSV training"
             )
         with launch(folder, data, offline=bool(args.bundle), repeat=True) as client:
+            if expected_build:
+                status = client.get("system/status").raise_for_status().json()
+                assert status["build"]["build_id"] == expected_build
             projects_by_id = {
                 p["id"]: p for p in client.get("projects").raise_for_status().json()
             }
@@ -232,7 +297,9 @@ def main():
                 saved = client.get("runs/" + run_id).raise_for_status().json()
                 assert saved["state"] == "COMPLETED"
                 assert saved["evaluation"] == expected["evaluation"]
-            print("PASS offline restart, saved Iris + CSV projects and training history")
+            print(
+                "PASS offline restart, saved Iris + CSV projects and training history"
+            )
 
 
 if __name__ == "__main__":

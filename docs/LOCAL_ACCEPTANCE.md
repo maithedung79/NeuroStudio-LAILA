@@ -1,5 +1,24 @@
 # Ma trận nghiệm thu bản cục bộ (Local Mode Acceptance Matrix · `#49`–`#68`, `#76`–`#90`)
 
+## Kiểm tra ZIP trong Linux cách ly mạng · 17/12/2026
+
+Trên Debian 13 x86-64, dựng ba ZIP từ wheel tại `a5286c7`, build `0.0.1b1+b7791b9b25c0`. Mỗi lượt dùng một thư mục tạm mới và chỉ có giao diện mạng `lo`. Cả ba đều cài từ ZIP, trả đúng mã bản dựng, huấn luyện Iris và CSV tiếng Việt, giữ cả hai dự án cùng lịch sử sau khi khởi động lại. Đây là thời gian khởi động lần đầu của từng lượt, chưa phải số liệu hiệu năng đại diện.
+
+| Gói | MiB | Giây | Kiểm tra bổ sung | SHA-256 của ZIP đã thử |
+|---|---:|---:|---|---|
+| tabular | 168,5 | 3,8 | Từ chối mã băm sai trước khi giải nén | `fa231499a4c85f9876500dab5bd9da54d86d65cb91e009787396f8c83a167799` |
+| analysis | 212,3 | 6,0 | Nạp UMAP 0.5.7 | `646a1e2bfe6b036f40a266ca2062ba12cf18e77a8b848a93bc674657de5a48b3` |
+| cpu | 351,7 | 10,4 | Cộng tensor bằng PyTorch 2.8.0+cpu | `2c8886686db0f060345ee66d08b7e77db7678ea89e078c16b2612aab0441ff7e` |
+
+Để chạy lại trên Linux, cài Bubblewrap với quyền tạo user namespace, chuẩn bị ZIP và lấy SHA-256 tương ứng từ bên phát hành. Mã băm trong bảng chỉ áp dụng cho ba tệp đã thử. Chạy từ gốc kho với đủ RAM cho cả bản giải nén và môi trường cài đặt.
+
+```bash
+uv sync --locked --extra engine --extra dev
+bash tests/ops/offline_linux.sh "$BUNDLE" "$EXPECTED_SHA256"
+```
+
+Vẫn cần thử máy Windows và Ubuntu sạch ngắt mạng (#56), Safari và điện thoại thật (#66), [quan sát người mới](NOVICE_USABILITY_SCRIPT.md) (#67) và xác nhận nghiệm thu (#49, #68, #76). Các bảng sau ghi lại kết quả ở các bản trước.
+
 **Bổ sung ngày 16/12/2026** · Xem [kiểm thử ở `40ed883`](WEB_TEST_REPORT.md#kiểm-thử-40ed883) và [bàn giao PR #91](HANDOFF.md). Các bảng phía dưới giữ kết quả theo commit đã ghi. [Issue #105](https://github.com/maithedung79/NeuroStudio-LAILA/issues/105) theo dõi trường hợp danh sách trống khi có 200 tác vụ mới hơn.
 
 - **Nhánh tích hợp hiện tại:** `fix/local-issues` (kế thừa trực tiếp từ `feat/49-thedung-local-complete@88e8501` / PR `#75`, tách từ `main@13c8305`; đã mở PR mới từ `fix/local-issues` → `main` để review — **tuyệt đối không tự merge, không tự đóng PR `#75` hay các issue `#49`–`#90`**)

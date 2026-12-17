@@ -117,6 +117,13 @@ jobs:
             exit 1
           fi
 
+      - name: Check Windows keyboard navigation, VI/EN and narrow screens
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          uv run --no-project --python 3.12 --with playwright==1.62.0 python -u tests/browser/local_a11y_and_help.py \
+            --python "$WHEEL_PYTHON" --browser chromium
+
       - name: Start the downloaded ZIP with a fresh cache, train Iris and restart offline
         run: uv run --no-sync python tests/ops/local_launch.py --bundle dist/laila-local.zip
 
@@ -347,6 +354,15 @@ jobs:
       - name: Sync dev dependencies
         run: uv sync --extra engine --extra dev --locked
 
+      - name: Validate maintenance services and timers with the CI installation
+        shell: bash
+        run: |
+          units=$(mktemp -d)
+          for unit in docs/deploy/neurostudio-{ops-check,backup}.{service,timer}; do
+            sed "s|/opt/laila/venv|$PWD/.venv|g" "$unit" > "$units/$(basename "$unit")"
+          done
+          systemd-analyze verify "$units"/*
+
       - name: Build isolated CPU Docker worker image
         run: |
           uv venv --python 3.12 --seed .venv-packaging
@@ -358,10 +374,11 @@ jobs:
         run: |
           mkdir -p /tmp/laila-ci-broker reports
           chmod 750 /tmp/laila-ci-broker
-          uv run --no-sync neurostudio-broker --socket /tmp/laila-ci-broker/worker.sock --image neurostudio-worker:cpu &
+          uv run --no-sync neurostudio-broker --socket /tmp/laila-ci-broker/worker.sock --image neurostudio-worker:cpu --require-limits &
           broker_pid=$!
           trap 'kill "$broker_pid" 2>/dev/null || true; rm -rf /tmp/laila-ci-broker' EXIT
-          for _ in $(seq 1 30); do
+          for _ in $(seq 1 180); do
+            kill -0 "$broker_pid" || exit 1
             [[ -S /tmp/laila-ci-broker/worker.sock ]] && break
             sleep 0.5
           done
@@ -374,3 +391,15 @@ jobs:
             tests/test_broker_recovery.py \
             tests/test_web2_exploration_worker.py
           uv run --no-sync python -c "import xml.etree.ElementTree as ET; s = ET.parse('reports/docker-worker-junit.xml').find('.//testsuite'); assert int(s.attrib['tests']) > 0 and int(s.attrib['skipped']) == 0, s.attrib"
+
+      - name: Verify two accounts in isolated PyTorch CPU workers
+        if: >-
+          github.event_name == 'schedule' ||
+          (github.event_name == 'workflow_dispatch' && inputs.run_torch_cpu) ||
+          (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci:torch-cpu'))
+        env:
+          NEUROSTUDIO_TEST_TORCH_IMAGE: neurostudio-worker:torch-cpu
+        run: |
+          PATH="$PWD/.venv-packaging/bin:$PATH" bash packaging/worker/build.sh torch-cpu
+          uv run --no-sync pytest -v -rs --junitxml=reports/torch-worker-junit.xml tests/test_web4_torch_worker_contract.py
+          uv run --no-sync python -c "import xml.etree.ElementTree as ET; s = ET.parse('reports/torch-worker-junit.xml').find('.//testsuite'); assert int(s.attrib['tests']) > 0 and int(s.attrib['skipped']) == 0, s.attrib"

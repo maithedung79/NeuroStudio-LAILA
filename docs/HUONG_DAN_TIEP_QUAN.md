@@ -2,31 +2,24 @@
 
 ## Bắt đầu trong một phút
 
-1. Mở [PR #91](https://github.com/maithedung79/NeuroStudio-LAILA/pull/91) và xác nhận nhánh nguồn là [`fix/local-issues`](https://github.com/maithedung79/NeuroStudio-LAILA/tree/fix/local-issues). Có thể sao chép khối trong [NEXT_AGENT_PROMPT.md](NEXT_AGENT_PROMPT.md) vào phiên mới có kết nối GitHub.
-2. Đọc [bàn giao](HANDOFF.md), [việc nhóm](TEAM_ISSUES.md) và [kế hoạch](MASTERPLAN.md). Đối chiếu [#75](https://github.com/maithedung79/NeuroStudio-LAILA/pull/75), [#91](https://github.com/maithedung79/NeuroStudio-LAILA/pull/91) và `main`. Khi tiếp tục review #91, giữ các commit đã có trên `fix/local-issues`.
-3. Kiểm tra CI của đúng SHA đầu nhánh và [báo cáo kiểm thử](WEB_TEST_REPORT.md). Nếu #91 đã đóng hoặc gộp, đối chiếu mã trên `main` và phạm vi việc được giao trước khi chọn nhánh làm tiếp.
-
-## Lấy mã nguồn
-
-Lần đầu trong thư mục mới, dùng Git đã kết nối với đúng tài khoản có quyền đọc kho.
+Đọc [bàn giao](HANDOFF.md) và kiểm tra [PR đang mở](https://github.com/maithedung79/NeuroStudio-LAILA/pulls). Xác nhận nhánh nguồn và SHA của PR cần sửa. Với việc mới, tạo nhánh riêng từ main đã cập nhật.
 
 ```bash
-git clone --branch fix/local-issues https://github.com/maithedung79/NeuroStudio-LAILA.git
+git clone https://github.com/maithedung79/NeuroStudio-LAILA.git
 cd NeuroStudio-LAILA
 ```
 
-Nếu đã có thư mục dự án, kiểm tra trước khi đổi nhánh hoặc đồng bộ.
+Nếu đã có bản sao, kiểm tra trước khi đồng bộ.
 
 ```bash
 git status -sb
 git worktree list
-git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main refs/heads/fix/local-issues:refs/remotes/origin/fix/local-issues
+git fetch --no-tags origin 'refs/heads/*:refs/remotes/origin/*'
 git log -6 --oneline --decorate
-git rev-list --left-right --count HEAD...origin/fix/local-issues
-git log --oneline origin/main..origin/fix/local-issues
+git rev-list --left-right --count HEAD...origin/main
 ```
 
-Hai số của `rev-list` cho biết số commit riêng của HEAD và của nhánh từ xa. Nếu đang ở nhánh khác, giữ nguyên mọi thay đổi dở dang và chọn đúng thư mục làm việc của `fix/local-issues`. Khi thư mục sạch, đang ở `fix/local-issues` và chỉ thiếu commit mới, dùng `git merge --ff-only origin/fix/local-issues`. Khi hai phía đều có commit riêng, đọc diff, bảo toàn thay đổi từng bên và kiểm tra lại sau khi tích hợp.
+Giữ mọi thay đổi dở dang. Chỉ dùng `git merge --ff-only origin/main` khi đang ở main sạch và chỉ thiếu commit mới.
 
 ## Mở website trên máy cá nhân
 
@@ -76,17 +69,7 @@ Bộ thử mặc định có thể bỏ qua bài cần Docker. Xem [lệnh đầ
 
 1. Ghi vào đầu [HANDOFF.md](HANDOFF.md) mục tiêu hiện tại, thay đổi, commit mã nguồn, lệnh đã chạy, kết quả, lỗi còn lại và bước cụ thể đầu tiên cho người tiếp nhận. Nếu chưa thử xong, ghi rõ bài nào đang chạy hoặc cần chạy lại. Cập nhật [TEAM_ISSUES.md](TEAM_ISSUES.md), [WEB_TEST_REPORT.md](WEB_TEST_REPORT.md) và [NEXT_AGENT_PROMPT.md](NEXT_AGENT_PROMPT.md) theo kết quả.
 2. Dùng `git add -- <đường-dẫn>` cho từng tệp đã kiểm tra, gồm tệp tạo hoặc xóa trong `src/neurostudio/static/` khi đổi giao diện. Bỏ qua DB, khóa, mật khẩu, tệp người dùng, môi trường ảo và log. Kiểm tra `git diff --cached --stat` và `git diff --cached --check`. Commit theo từng nhóm có liên quan.
-3. Với công việc của PR #91, commit và push từng phần đã hoàn tất. Chuỗi lệnh dưới kiểm tra nhánh và lịch sử từ xa trước khi đẩy.
-
-```bash
-test "$(git branch --show-current)" = "fix/local-issues" &&
-git fetch --no-tags origin refs/heads/fix/local-issues:refs/remotes/origin/fix/local-issues &&
-git merge-base --is-ancestor origin/fix/local-issues HEAD &&
-git push origin HEAD:refs/heads/fix/local-issues
-git rev-parse HEAD
-git ls-remote --heads origin refs/heads/fix/local-issues
-git status -sb
-```
+3. Kiểm tra nhánh bằng `git branch --show-current` và `git remote -v`. Xác nhận đúng nhánh công việc trước khi dùng `git push origin HEAD:refs/heads/<nhánh-công-việc>`. Ghi lại SHA từ `git rev-parse HEAD`.
 
 4. Xác minh SHA từ xa khớp HEAD. Nếu nhánh trên GitHub tiến trước, đọc thay đổi rồi tích hợp và thử lại. Theo dõi GitHub Actions trên PR bản cá nhân. Không tự gộp main, đóng issue, thay người phụ trách hoặc ghi đè nhánh cá nhân.
 5. Trả lời bằng tiếng Việt, gửi SHA, link PR, link ghi chú trên nhánh Codex, kết quả thực tế, điểm cần xác nhận và prompt sao chép. Nếu chưa thể push, nêu rõ commit nào còn ở máy và cách tiếp tục từ bản đã lưu.
