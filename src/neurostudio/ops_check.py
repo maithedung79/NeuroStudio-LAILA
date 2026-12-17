@@ -6,7 +6,7 @@ modifies SQLite databases or workspace files.
 
 from __future__ import annotations
 
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
@@ -22,7 +22,7 @@ import time
 import zipfile
 
 from . import broker_client
-from .backup import FORMAT as BACKUP_FORMAT
+from .backup import FORMAT as BACKUP_FORMAT, backup_lock
 from .util import file_hash
 
 _SHA256_RE = re.compile(r"([a-f0-9]{64})")
@@ -308,14 +308,17 @@ def _read_wal_metrics(
 
 
 def _sidecar_sha256_matches(archive: Path, actual_sha256: str) -> bool | None:
-    for candidate in (Path(str(archive) + ".sha256"), archive.with_suffix(".sha256")):
-        if candidate.is_file() and not candidate.is_symlink():
+    found = False
+    for candidate in _sidecar_paths(archive):
+        if candidate.is_symlink() or (candidate.exists() and not candidate.is_file()):
+            return False
+        if candidate.is_file():
+            found = True
             text = candidate.read_text(encoding="utf-8", errors="replace").lower()
             match = _SHA256_RE.search(text)
-            if not match:
+            if not match or match.group(1) != actual_sha256:
                 return False
-            return match.group(1) == actual_sha256
-    return None
+    return True if found else None
 
 
 def inspect_workspace(
@@ -571,6 +574,18 @@ def _sidecar_paths(archive: Path) -> tuple[Path, ...]:
     return (Path(str(archive) + ".sha256"), archive.with_suffix(".sha256"))
 
 
+def _identity(path):
+    try:
+        st = path.lstat()
+    except FileNotFoundError:
+        return None
+    return st.st_dev, st.st_ino, st.st_mode, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+def _backup_identity(path):
+    return tuple(_identity(p) for p in (path, *_sidecar_paths(path)))
+
+
 def prune_backups(
     backup_dir: Path,
     *,
@@ -585,9 +600,16 @@ def prune_backups(
     if isinstance(min_keep, bool) or not isinstance(min_keep, int) or min_keep < 1:
         raise ValueError("PRUNE_INVALID_MIN_KEEP: min-keep must be >= 1.")
     bdir = Path(backup_dir)
-    if bdir.is_symlink() or not bdir.exists() or not bdir.is_dir():
+    if bdir.is_symlink() or bdir.is_junction() or not bdir.exists() or not bdir.is_dir():
         raise ValueError(f"BACKUP_DIR_INVALID: Invalid backup directory: {backup_dir}")
     resolved_dir = bdir.resolve(strict=True)
+    with nullcontext() if dry_run else backup_lock(resolved_dir):
+        return _prune(resolved_dir, keep_days, min_keep, dry_run, now)
+
+
+def _prune(bdir, keep_days, min_keep, dry_run, now):
+    resolved_dir = bdir
+    identities = {}
     now_ts = time.time() if now is None else float(now)
     skew = OpsThresholds.from_env().max_backup_clock_skew_seconds
     cutoff_ts = now_ts - keep_days * 86400.0
@@ -609,6 +631,7 @@ def prune_backups(
             skipped.append({"file": entry.name, "reason": "UNRESOLVABLE_PATH"})
             continue
 
+        identity = _backup_identity(entry)
         archive_sha = file_hash(entry)
         sidecar_ok = _sidecar_sha256_matches(entry, archive_sha)
         if sidecar_ok is False:
@@ -629,6 +652,9 @@ def prune_backups(
             reason = timestamp_source if captured_ts is None else "BACKUP_TIMESTAMP_MISSING"
             skipped.append({"file": entry.name, "reason": reason})
             continue
+        if _backup_identity(entry) != identity:
+            raise ValueError(f"BACKUP_CHANGED: {entry.name}")
+        identities[entry] = identity
         size_bytes = entry.stat().st_size
         valid_archives.append(
             (entry, captured_ts, created_at_iso, timestamp_source, archive_sha, size_bytes)
@@ -662,19 +688,24 @@ def prune_backups(
         elif captured_ts >= cutoff_ts:
             kept.append({**record, "reason": "within_keep_days"})
         else:
-            removed_sidecars: list[str] = []
-            for sidecar in _sidecar_paths(entry):
-                if sidecar.exists() and not sidecar.is_symlink() and sidecar.is_file():
-                    try:
-                        if sidecar.resolve(strict=True).parent == resolved_dir:
-                            removed_sidecars.append(sidecar.name)
-                            if not dry_run:
-                                sidecar.unlink(missing_ok=True)
-                    except OSError:
-                        pass
+            sides = _sidecar_paths(entry)
+            candidates = [(p, key) for p, key in zip(sides, identities[entry][1:]) if key]
             if not dry_run:
+                for protected, *_ in valid_archives[:protect_count]:
+                    if _backup_identity(protected) != identities[protected]:
+                        raise ValueError(f"BACKUP_CHANGED: {protected.name}")
+                if _backup_identity(entry) != identities[entry]:
+                    raise ValueError(f"BACKUP_CHANGED: {entry.name}")
+                # Do not touch checksums until removal of the ZIP succeeds.
                 entry.unlink()
-            pruned.append({**record, "sidecars": removed_sidecars})
+                for sidecar, key in candidates:
+                    if _identity(entry) is not None or _identity(sidecar) != key:
+                        raise ValueError(f"BACKUP_CHANGED: {sidecar.name}")
+                    try:
+                        sidecar.unlink()
+                    except OSError as exc:
+                        raise OSError(f"BACKUP_CHECKSUM_LEFT: {sidecar.name}") from exc
+            pruned.append({**record, "sidecars": [p.name for p, _ in candidates]})
 
     return {
         "schema": "neurostudio-backup-prune-v1",

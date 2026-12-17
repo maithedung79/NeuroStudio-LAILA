@@ -10,8 +10,11 @@ class WorkspaceBusy(RuntimeError):
 
 
 @contextmanager
-def workspace_lock(root: Path):
-    with (root / "workspace.lock").open("a+b") as lock:
+def workspace_lock(root: Path, *, filename="workspace.lock"):
+    path = root / filename
+    if path.is_symlink() or path.is_junction():
+        raise WorkspaceBusy("WORKSPACE_BUSY: Invalid lock file.")
+    with path.open("a+b") as lock:
         try:
             if os.name == "nt":
                 import msvcrt

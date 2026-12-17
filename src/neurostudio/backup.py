@@ -1,6 +1,6 @@
 """Checksummed workspace snapshots. Never replace an archive or a workspace."""
 
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -112,7 +112,28 @@ def snapshot_files(root, database):
                     yield path, path.relative_to(root).as_posix()
 
 
-def backup_workspace(root, destination, control=lambda: None):
+@contextmanager
+def backup_lock(directory: Path):
+    """Serialize snapshot publication and retention for cooperating writers."""
+    if os.name == "nt":
+        # Windows cannot flock directory descriptors. Keep the lock file stable.
+        with workspace_lock(directory, filename=".laila-backup.lock"):
+            yield
+        return
+    import fcntl
+
+    fd = os.open(directory, os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise WorkspaceBusy("BACKUP_BUSY: Retry after backup maintenance.") from exc
+        yield
+    finally:
+        os.close(fd)
+
+
+def backup_workspace(root, destination, control=lambda: None, *, write_sha256=False):
     root, destination = Path(root).resolve(), Path(destination)
     if destination.exists() or destination.is_symlink():
         raise ValueError("BACKUP_DESTINATION_EXISTS")
@@ -153,7 +174,14 @@ def backup_workspace(root, destination, control=lambda: None):
         digest = file_hash(pending)
         # Publish only a complete archive. link/open("xb") fails if another operator won the race.
         try:
-            _publish_exclusive(pending, destination)
+            with backup_lock(destination.parent):
+                sidecar = Path(str(destination) + ".sha256")
+                if write_sha256 and (sidecar.exists() or sidecar.is_symlink()):
+                    raise ValueError(f"BACKUP_CHECKSUM_EXISTS: {sidecar.name}")
+                _publish_exclusive(pending, destination)
+                if write_sha256:
+                    with sidecar.open("x", encoding="utf-8") as checksum:
+                        checksum.write(f"{digest}  {destination.name}\n")
         except FileExistsError as exc:
             raise ValueError("BACKUP_DESTINATION_EXISTS") from exc
     finally:
