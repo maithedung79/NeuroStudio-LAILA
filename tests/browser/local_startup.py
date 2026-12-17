@@ -57,6 +57,7 @@ def startup_checks(browser, python, folder):
         nav(page, "Học cùng LAILA")
         page.get_by_role("button", name="Thử lại tiến độ học").click()
         expect(page.locator(".lesson-card").first).to_be_visible()
+        expect(page.locator("#main-content")).to_be_focused()
         assert requests["GET", "/api/v1/runs/" + old_run] == 0
         assert requests["GET", "/api/v1/learning"] == 2
         assert requests["GET", "/api/v1/curriculum"] == 1
@@ -64,14 +65,18 @@ def startup_checks(browser, python, folder):
         assert requests["POST", "/api/v1/projects"] == 0
         nav(page, "Huấn luyện")
         expect(page.locator(".project-trigger")).to_contain_text("First")
-        page.route(
-            "**/api/v1/projects", lambda r: r.fulfill(status=500, body="{}"), times=1
-        )
-        page.reload()
-        retry = page.get_by_role("button", name="Thử lại", exact=True)
-        expect(retry).to_be_visible()
-        expect(page.locator(".demo-card")).to_have_count(0)
-        retry.click()
-        expect(page.locator(".open-project")).to_have_count(2)
+        for endpoint in ("projects", "local/state", "system/status"):
+            page.route(
+                "**/api/v1/" + endpoint,
+                lambda r: r.fulfill(status=500, body="{}"),
+                times=1,
+            )
+            page.reload()
+            retry = page.get_by_role("button", name="Thử lại", exact=True)
+            expect(retry).to_be_focused()
+            expect(page.locator(".demo-card")).to_have_count(0)
+            retry.press("Enter")
+            expect(page.locator(".open-project")).to_have_count(2)
+            expect(page.locator("#main-content")).to_be_focused()
         assert len(api.get("projects").json()) == 2
     print("PASS #133 delayed curriculum, isolated progress retry and project failure")

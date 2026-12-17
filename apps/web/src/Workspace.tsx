@@ -373,6 +373,18 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
     }
   }, [busy, importing, error, page]);
 
+  useEffect(() => {
+    if (ready && retry > 0 && document.activeElement === document.body) {
+      document.getElementById('main-content')?.focus();
+    }
+  }, [ready, retry]);
+
+  const retryLessonResource = (reload: () => void) => {
+    // The retry button unmounts immediately. Keep focus in the current section.
+    document.getElementById('main-content')?.focus();
+    reload();
+  };
+
   const selectExperiment = useCallback(
     async (id: string) => {
       changeRun(null, id);
@@ -1048,7 +1060,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
         <h2>Neuro Studio</h2>
         <p>{error || t('Đang mở không gian làm việc…')}</p>
         {error && (
-          <button className="primary" onClick={() => setRetry((value) => value + 1)}>
+          <button autoFocus className="primary" onClick={() => setRetry((value) => value + 1)}>
             {txt('Thử lại', 'Try again')}
           </button>
         )}
@@ -1745,13 +1757,13 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
               {lessons.status === 'failed' && (
                 <div role="alert">
                   <p>{txt('Không tải được danh sách bài học.', 'Could not load lessons.')}</p>
-                  <button className="secondary" onClick={lessons.reload}>{txt('Thử lại bài học', 'Retry lessons')}</button>
+                  <button className="secondary" onClick={() => retryLessonResource(lessons.reload)}>{txt('Thử lại bài học', 'Retry lessons')}</button>
                 </div>
               )}
               {progressStatus === 'failed' && (
                 <div role="alert">
                   <p>{txt('Không tải được tiến độ học.', 'Could not load learning progress.')}</p>
-                  <button className="secondary" onClick={reloadProgress}>{txt('Thử lại tiến độ học', 'Retry learning progress')}</button>
+                  <button className="secondary" onClick={() => retryLessonResource(reloadProgress)}>{txt('Thử lại tiến độ học', 'Retry learning progress')}</button>
                 </div>
               )}
             </section>
