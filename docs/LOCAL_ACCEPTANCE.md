@@ -1,5 +1,28 @@
 # Ma trận nghiệm thu bản cục bộ (Local Mode Acceptance Matrix · `#49`–`#68`, `#76`–`#90`)
 
+## Đợt thử #56, #66, #68 · 17/12/2026
+
+Mã ứng dụng `ebad099`, kiểm thử launcher `7600081`, build `0.0.1b1+3b8d1a0528fb`. Linux x86-64, UID 1000, đường dẫn `LAILA thử` và `Kho dữ liệu`. Docker Ubuntu 24.04.5 dùng image `ubuntu:24.04` digest `sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18`. Mỗi lần tạo container mới. Wheel và ZIP chạy với `--network=none`, kiểm tra duy nhất giao diện lo. Trên Debian 13, ZIP chạy trong namespace mạng riêng bằng [offline_linux.sh](../tests/ops/offline_linux.sh).
+
+| Nguồn | MiB | Ubuntu (giây) | Debian (giây) | SHA-256 |
+|---|---:|---:|---:|---|
+| Mã nguồn, có mạng lần đầu | — | 5,2 | 6,8 | Theo commit |
+| Wheel, Python 3.12.14 | 1,02 | 1,74 cài + 1,6 mở | Chạy qua Chromium | `e11012c06b85c37a1300ad3060bc7251ebae4049345b709bab7b10a50d7af0ad` |
+| ZIP bảng | 168,5 | 3,8 | 5,2 | `fed9bb65e665dd0f8b068a5a5cb30d04304a5495f84619cc8eefe786a7bfccdb` |
+| ZIP phân tích | 212,3 | 3,5 | 4,2 | `76b5c9d0cdb0e6c7cb5fd8f7e02ad463ca9d880ac27c910294970d28b5e1b92e` |
+| ZIP CPU | 351,7 | 6,4 | 5,0 | `64f28ba0c9082087e621d6847a414bed31b9f826a7a024b3ae413013629cae7b` |
+
+Thời gian từ lúc chạy launcher đến khi API sẵn sàng, sau giải nén. ZIP dùng Python 3.12.16. Wheel Ubuntu cài từ thư mục wheel có sẵn bằng uv với khóa hàm băm, sau đó gọi `neurostudio --local` qua script tạm. Các ca [local_launch.py](../tests/ops/local_launch.py) đều huấn luyện Iris và CSV tiếng Việt bằng scikit-learn 1.6.1, đóng và mở lại, khớp dự án và kết quả validation của cả hai lượt. Gói phân tích nạp UMAP 0.5.7, gói CPU nạp PyTorch 2.8.0+cpu.
+
+| Luồng trên Chromium 156.0.8078.79, Debian 13 | Kết quả quan sát | Bằng chứng tái chạy |
+|---|---|---|
+| CSV rỗng, CSV lỗi, thử lại | Tab tới nút đóng lỗi, Enter trả tiêu điểm về Nhập CSV. Không tạo Iris, dữ liệu sau sửa đúng SHA-256 | [local_import.py](../tests/browser/local_import.py) |
+| VI/EN, ba giao diện, 320 và 1440 px | Tab trong menu, Escape trả tiêu điểm, Enter tải JSON chẩn đoán ẩn danh | [local_a11y_and_help.py](../tests/browser/local_a11y_and_help.py) |
+| Bản nháp, so sánh, xuất và phục hồi | Tải JSON bằng bàn phím, so sánh cùng tập validation, chạy Python xuất ra, kiểm tra hai kết quả phục hồi và huấn luyện lại | [local_journey.py](../tests/browser/local_journey.py) |
+
+Đợt này chưa có máy Windows ngắt mạng, Ubuntu cài trực tiếp, người mới làm T1–T7 hoặc kiểm tra đủ bốn trạng thái trên mỗi màn hình. Cần đo riêng các ca đó trước khi ký #68.
+
+
 ## Kiểm thử lại tại `172f229` · 17/12/2026
 
 Cả ba gói tạo từ wheel `0.0.1b1+5eca2451d539` đã qua `tests/ops/offline_linux.sh` trên Debian 13 x86-64, chỉ có loopback. Mỗi lần thử dùng thư mục trống, huấn luyện Iris và CSV, đóng ứng dụng rồi đối chiếu dự án và lịch sử sau khi mở lại. Đã nạp UMAP 0.5.7 và PyTorch 2.8.0+cpu ở gói tương ứng. Các số đo này chỉ áp dụng cho môi trường cách ly trên máy thử.
