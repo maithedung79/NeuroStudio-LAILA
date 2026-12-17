@@ -114,6 +114,13 @@ def test_empty_and_broken_csv_leave_no_iris_project(page, python: str, work: Pat
         run_id = run_res.value.json()["id"]
         finished = _wait_job_terminal(page, run_id, timeout=60)
         assert finished["state"] == "COMPLETED", finished
+        # The API can finish before the browser receives the final status event.
+        # Check both UI state and the event log before tearing down the server.
+        expect(page.locator(".run-status h2")).to_have_text(f"Run {run_id[:8]}")
+        expect(page.locator(".run-status .pill")).to_have_text("Hoàn tất", timeout=15000)
+        expect(page.locator(".training-main details pre").first).to_contain_text(
+            '"state":"COMPLETED"', timeout=15000
+        )
         assert finished["manifest"]["dataset_hash"] == expected_hash, (
             finished["manifest"]["dataset_hash"],
             expected_hash,
