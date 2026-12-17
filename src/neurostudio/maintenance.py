@@ -54,6 +54,21 @@ def _run_check(args):
     )
 
 
+def _run_verify_update(args):
+    from pydantic import ValidationError
+    from .update_verify import UpdateError, verify_update
+    try:
+        return verify_update(args.bundle, args.release, args.signature, args.trust,
+                             profile=args.profile, current_sequence=args.current_sequence)
+    except UpdateError as error:
+        code = str(error)
+    except ValidationError:
+        code = "UPDATE_SCHEMA"
+    except (OSError, ValueError, KeyError, BadZipFile):
+        code = "UPDATE_INPUT"
+    return dict(schema_version=1, status="rejected", code=code)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True)
@@ -109,6 +124,14 @@ def main():
             dry_run=args.dry_run,
         )
     )
+    verify = commands.add_parser("verify-update", help="Verify a signed offline package without executing it")
+    verify.add_argument("--bundle", type=Path, required=True)
+    verify.add_argument("--release", type=Path, required=True)
+    verify.add_argument("--signature", type=Path, required=True)
+    verify.add_argument("--trust", type=Path, required=True)
+    verify.add_argument("--profile", choices=["tabular","analysis","cpu"], required=True)
+    verify.add_argument("--current-sequence", type=int, required=True)
+    verify.set_defaults(operation=_run_verify_update, is_verification=True)
     args = parser.parse_args()
     try:
         result = args.operation(args)
@@ -125,6 +148,8 @@ def main():
     ) as error:
         parser.error(str(error))
     print(json.dumps(result, ensure_ascii=False))
+    if getattr(args, "is_verification", False) and result.get("status") == "rejected":
+        sys.exit(2)
     if getattr(args, "is_check", False) and not result.get("ok", False):
         sys.exit(2)
 

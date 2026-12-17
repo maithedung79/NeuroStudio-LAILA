@@ -18,3 +18,5 @@ LAILA's logo is used to identify the developing club. It was supplied through th
 Raw datasets, downloaded model weights, and user workspaces are excluded from source releases. Dataset downloaders record original sources and terms. Follow those terms separately, including research/non-commercial restrictions where applicable. Model weights may have additional license conditions.
 
 Learning pages link original public courses and provide original LAILA activities; they do not redistribute complete courses. Attribution and source links are displayed in each lesson.
+
+Offline update verification uses PyCA cryptography (Apache-2.0 OR BSD-3-Clause), CFFI (MIT) and pycparser (BSD-3-Clause). Their installed distributions include applicable license texts. Versions and package hashes are recorded in uv.lock and core-runtime.lock.
