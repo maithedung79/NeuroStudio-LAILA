@@ -137,7 +137,7 @@ export function EvalLab({
               Metrics CSV
             </a>
             {['md', 'json'].map(ext => (
-              <a key={ext} className="secondary" href={`/api/v1/runs/${run.id}/model-card.${ext}?lang=${getLanguage()}`}>
+              <a key={ext} className="secondary" download={`model-card.${ext}`} href={`/api/v1/runs/${run.id}/model-card.${ext}?lang=${getLanguage()}`}>
                 <Download size={14} /> Model Card · {ext === 'md' ? 'Markdown' : 'JSON'}
               </a>
             ))}

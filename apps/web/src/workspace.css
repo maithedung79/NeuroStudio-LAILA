@@ -245,3 +245,10 @@ body:has(dialog[open]) { overflow: hidden; }
 .multi-run th { white-space:normal; overflow-wrap:anywhere; min-width:8rem }
 .experiments .form-grid > label { min-width:0; overflow-wrap:anywhere }
 .experiments .form-grid select { width:100%; max-width:100% }
+/* WebKit counts long native option text in scrollWidth even when the select
+   itself fits. Keep the overflow inside the picker and reserve focus space. */
+.run-picker select, .experiments select { min-width:0; max-width:100%; text-overflow:ellipsis }
+.run-picker, .experiments .form-grid > label:has(select) {
+  overflow:clip;
+  overflow-clip-margin:5px;
+}
