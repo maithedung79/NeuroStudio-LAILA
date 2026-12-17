@@ -108,6 +108,22 @@ def run_a11y_suite(page, url: str, tmp_dir: Path) -> None:
         _open_nav(page, btn_name)
         expect(page.get_by_role("heading", name=heading).first).to_be_visible(timeout=15000)
 
+    _open_nav(page, "About LAILA")
+    build_id = page.get_by_test_id("build-id").inner_text()
+    assert "+" in build_id
+    page.evaluate("Object.defineProperty(navigator, 'clipboard', {configurable: true, value: undefined})")
+    copy_button = page.get_by_role("button", name="Copy Build ID", exact=True)
+    copy_button.click()
+    expect(page.locator("main")).to_contain_text("Select and copy the Build ID manually")
+    page.evaluate("""Object.defineProperty(navigator, 'clipboard', {
+        configurable: true, value: {writeText: async text => { window.copiedBuildId = text; }}
+    })""")
+    copy_button.click()
+    expect(page.get_by_role("button", name="Copied", exact=True)).to_be_visible()
+    assert page.evaluate("window.copiedBuildId") == build_id
+    page.evaluate("delete navigator.clipboard")
+    _open_nav(page, "My projects")
+
     # 4. Cycle Light / Dark / High-Contrast themes and verify dataset.theme + contrast border rule
     theme_buttons = page.locator(".appearance-switch button")
     assert theme_buttons.count() == 3
@@ -141,6 +157,7 @@ def run_a11y_suite(page, url: str, tmp_dir: Path) -> None:
     assert resp.status == 200
     diag = resp.json()
     assert diag.get("redacted") is True
+    assert diag["build"]["build_id"] == build_id
     diag_text = json.dumps(diag, ensure_ascii=False)
     assert str(Path.home()) not in diag_text
     assert "SECRET_LABEL_XYZ" not in diag_text
