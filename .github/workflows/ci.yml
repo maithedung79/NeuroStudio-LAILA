@@ -205,6 +205,7 @@ jobs:
             tests/browser/web_journey.py \
             tests/browser/queue_journey.py \
             tests/browser/web1_accounts.py \
+            tests/browser/model_cards.py \
             tests/browser/web23_ops_privacy.py \
             tests/browser/web2_compute_ui.py
 

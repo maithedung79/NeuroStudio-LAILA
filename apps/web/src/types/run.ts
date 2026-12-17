@@ -146,6 +146,8 @@ export interface TabularInferenceItem {
 }
 
 export interface ProjectExperimentRun {
+  state: JobState;
+  metrics: string[];
   id: string;
   title: string;
   note: string;

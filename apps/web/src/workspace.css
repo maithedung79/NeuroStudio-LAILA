@@ -233,3 +233,15 @@ body:has(dialog[open]) { overflow: hidden; }
 .dataset-library button, .dataset-reconnect button { white-space:normal; overflow-wrap:anywhere; max-width:100% }
 .dataset-reconnect .reconnect-preview { margin-top:1rem; padding-top:1rem; border-top:1px solid var(--border); display:grid; gap:.75rem }
 .restore-file code,.batch-predict code { overflow-wrap:anywhere;white-space:normal }
+.multi-run { min-width:0; margin-block:1rem; border-block:1px solid var(--border); padding-block:.85rem }
+.multi-run summary { cursor:pointer; font-weight:600; overflow-wrap:anywhere }
+.multi-run[open] summary { margin-bottom:.85rem }
+.comparison-options { max-height:14rem; overflow:auto; margin-block:.5rem }
+.comparison-options label { display:flex; align-items:center; gap:.65rem; padding:.55rem .25rem; overflow-wrap:anywhere }
+.comparison-options input { width:1.1rem; height:1.1rem; flex:none }
+.comparison-chart { min-width:0; margin-top:1rem; font-size:.8rem }
+.multi-run .table-scroll { overflow-x:auto; max-width:100% }
+.multi-run caption { text-align:left; font-weight:600; margin-block:.75rem }
+.multi-run th { white-space:normal; overflow-wrap:anywhere; min-width:8rem }
+.experiments .form-grid > label { min-width:0; overflow-wrap:anywhere }
+.experiments .form-grid select { width:100%; max-width:100% }
