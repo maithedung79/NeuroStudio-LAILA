@@ -898,6 +898,23 @@ def create_app(
         if j['kind']!='train' or j['state']!='COMPLETED':raise Conflict('Chọn run PyTorch hoàn tất.')
         body=await request.json()
         return enqueue(store, 'feature_maps',dict(run_directory=str(supervisor.directory(id)),layer=body.get('layer')),j['project_id'],id)
+    @workspace.get("/api/v1/runs/{id}/model-card.{extension}")
+    def download_model_card(store: CurrentWorkspace, id: str, extension: str, lang: str = "vi"):
+        from fastapi.responses import PlainTextResponse
+        from .model_card import build_card, markdown
+
+        job = store.job(id)
+        if job["kind"] != "train" or job["state"] != "COMPLETED":
+            raise Conflict("Chỉ xuất lần train hoàn tất.")
+        if extension not in ("md", "json") or lang not in ("vi", "en"):
+            raise HTTPException(404)
+        card = build_card(supervisor.directory(id), lang)
+        headers = {"Content-Disposition": f'attachment; filename="model-card.{extension}"',
+                   "Cache-Control": "private, no-store"}
+        if extension == "json":
+            return JSONResponse(card, headers=headers)
+        return PlainTextResponse(markdown(card, lang), media_type="text/markdown", headers=headers)
+
     @workspace.post('/api/v1/runs/{id}/export')
     async def export(store: CurrentWorkspace, id:str):
         j=store.job(id)

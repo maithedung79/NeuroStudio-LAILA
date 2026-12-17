@@ -99,8 +99,11 @@ def export_run(run_dir,destination):
     shutil.copytree(run_dir/"compiled-project",dest,dirs_exist_ok=True)
     artifacts=dest/"artifacts";artifacts.mkdir(exist_ok=True)
     names=["config.json","manifest.json","splits.json","pipeline.joblib","preprocessor.joblib","model.safetensors","evaluation.json","test-evaluation.json","study.json"]
-    if original_manifest.get("input_mode", "image") == "image":
-        names.append("sample.npy")
+    if original_manifest["backend"] == "torch" and original_manifest.get("input_mode", "image") == "image":
+        # Older runs stored a real validation sample. Only retain its dimensions.
+        import numpy as np
+        sample = np.load(run_dir / "sample.npy", allow_pickle=False, mmap_mode="r")
+        np.save(artifacts / "sample.npy", np.zeros(sample.shape, dtype=np.float32))
     for name in names:
         if (run_dir/name).is_file():shutil.copy2(run_dir/name,artifacts/name)
     if not (artifacts/"manifest.json").exists():raise ValueError("RUN_NOT_COMPLETE")
@@ -170,6 +173,11 @@ def test_sample():
     if "value" in result[0]:assert isinstance(result[0]["value"],float)
     else:assert result[0]["label"] and abs(sum(result[0]["scores"])-1)<1e-4
 ''', encoding='utf-8')
+    from .model_card import build_card, markdown
+    (dest / "MODEL_CARD.md").write_text(
+        markdown(build_card(run_dir, "vi"), "vi") + "\n---\n\n" + markdown(build_card(run_dir, "en"), "en"),
+        encoding="utf-8",
+    )
     hashes={p.relative_to(dest).as_posix():file_hash(p) for p in dest.rglob('*') if p.is_file() and p!=dest/'manifest.json' and '__pycache__' not in p.parts}
     atomic_json(dest/"manifest.json",dict(format="neurostudio-export-v1",files=hashes,run=manifest))
     archive=dest.with_suffix('.zip')
