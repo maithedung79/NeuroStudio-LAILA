@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from neurostudio.api import create_app
-from tests.test_account_workspace import API, account, assert_denied, create
+from test_account_workspace import API, account, assert_denied, create
 
 
 def _insert_job(

@@ -19,7 +19,7 @@ from neurostudio.build_info import (
     clear_build_info_cache,
     get_build_info,
 )
-from tests.test_account_workspace import API, account
+from test_account_workspace import API, account
 
 ROOT = Path(__file__).resolve().parents[1]
 

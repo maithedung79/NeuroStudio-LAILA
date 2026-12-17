@@ -153,8 +153,8 @@ def test_two_owners_train_in_disposable_torch_containers(tmp_path):
     from neurostudio.api import create_app
     from neurostudio.core.schema import Project
     from neurostudio.core.validation import resolve
-    from tests.test_account_workspace import account
-    from tests.test_broker_recovery import service
+    from test_account_workspace import account
+    from test_broker_recovery import service
 
     image = os.environ.get("NEUROSTUDIO_TEST_TORCH_IMAGE")
     if not image:
