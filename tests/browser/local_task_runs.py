@@ -99,7 +99,7 @@ def switch_forecasts(page, python, root):
         stale = api.wait_for_job(response.json())
         assert stale["result"]["window"] == 5
         saved.filter(has_text="Series 9").click()
-        expect(results.locator(".section-head")).to_contain_text("Series 9")
+        expect(results.locator(".section-head strong")).to_contain_text("Series 9")
         with page.expect_event("requestfinished", predicate=lambda r: r == held[0].request):
             held[0].fulfill(response=response)
         # Allow both the job list and the completed job details to arrive.
@@ -125,7 +125,7 @@ def switch_forecasts(page, python, root):
         with page.expect_request(path):
             predict.click()
         saved.filter(has_text="Series 9").click()
-        expect(results.locator(".section-head")).to_contain_text("Series 9")
+        expect(results.locator(".section-head strong")).to_contain_text("Series 9")
         response = held[0].fetch()
         failed_id = response.json()["id"]
         held[0].fulfill(response=response)
