@@ -622,6 +622,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
         setJobs(j);
         setBackupJobs(j.filter((x) => x.kind === 'backup'));
         setSystem(s);
+        let selectedChanged = false;
         for (const job of j) {
           if (job.kind === 'inference' || job.kind === 'task_predict') continue; // The requesting panel owns prediction feedback.
           if ((job.state === 'FAILED' || job.state === 'CANCELLED' || job.state === 'INTERRUPTED') && !seen.current.has(job.id)) {
@@ -655,6 +656,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
           }
           clearImportRead(job.id);
           seen.current.add(job.id);
+          if (job.parent_id === selectedRun.current) selectedChanged = true;
           if (job.kind === 'doctor') setDoctor(detail.result as DoctorResult);
           if (job.kind === 'preview') setTransformPreview(detail.result as TransformPreview);
           if (job.kind === 'explain') setExplanation(detail.result as ExplanationResult);
@@ -689,7 +691,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
         }
         const viewed = latestRun.current;
         const summary = j.find(job => job.id === selectedRun.current);
-        if (selectedRun.current && (!viewed || !terminal.includes(viewed.state) || (summary && (summary.updated !== viewed.updated || summary.state !== viewed.state)))) {
+        if (selectedRun.current && (selectedChanged || !viewed || !terminal.includes(viewed.state) || (summary && (summary.updated !== viewed.updated || summary.state !== viewed.state)))) {
           const request = runRequest.current;
           try {
             const detail = await api<RunDetail>('/runs/' + selectedRun.current);
@@ -712,6 +714,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
     pollRefresh.current = refresh;
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('online', refresh);
+    window.addEventListener('neurostudio-job-submitted', refresh);
     const wake = () => { unloading = false; scheduler.resume(); refresh(); };
     const hide = () => { unloading = true; scheduler.stop(); };
     window.addEventListener('pageshow', wake);
@@ -721,6 +724,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
       scheduler.stop();
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('online', refresh);
+      window.removeEventListener('neurostudio-job-submitted', refresh);
       window.removeEventListener('pageshow', wake);
       pollRefresh.current = () => {};
     };
