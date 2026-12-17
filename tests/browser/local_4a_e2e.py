@@ -207,6 +207,23 @@ def exploration_features(page, python: str, root: Path) -> None:
         page.wait_for_event("response", predicate=lambda r: r.url.endswith("/api/v1/runs"))
         expect(checks.get_by_label("sepal width (cm)")).to_be_checked()
         expect(checks.get_by_label("z", exact=True)).to_have_count(0)
+        # A cached CSV profile must stay readable through a broker outage.
+        datasets.select_option(dataset_id)
+        expect(checks.get_by_label("z", exact=True)).to_be_visible()
+        status = "**/api/v1/system/status"
+
+        def disconnected(route):
+            response = route.fetch()
+            route.fulfill(response=response, json={**response.json(), "worker_mode": "docker-cpu", "engine_ready": False})
+
+        read = form.get_by_role("button", name="Đọc danh sách cột")
+        expect(read).to_be_enabled()
+        page.route(status, disconnected)
+        expect(start).to_be_disabled(timeout=15000)
+        expect(read).to_be_disabled()
+        page.unroute(status, disconnected)
+        expect(read).to_be_enabled(timeout=15000)
+        expect(start).to_be_enabled()
         page.goto("about:blank")
     print("PASS #58 feature selection follows the current CSV, target and profile")
 

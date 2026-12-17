@@ -163,7 +163,7 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
   }
 
   async function loadColumns() {
-    if (!config.dataset_id || loadingColumns) return;
+    if (offline || !config.dataset_id || loadingColumns) return;
     setRequestingProfile(true);
     try {
       const job = await api<ProfileRun>('/datasets/' + config.dataset_id + '/profile', {
@@ -214,7 +214,7 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
           className="card task-config"
           onSubmit={(e) => {
             e.preventDefault();
-            if (emptySelection || loadingColumns) return;
+            if (offline || emptySelection || loadingColumns) return;
             act(async () => {
               const j = await api<ExplorationRun>('/exploration', { ...config, features });
               if (current()) selectRun(j.id, j);
@@ -257,7 +257,7 @@ export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initi
             <div className="section-head">
               <strong>{txt('Chọn đặc trưng', 'Select features')}</strong>
               {!BUILTIN_EXPLORATION_COLUMNS[config.dataset_id] && (
-                <button type="button" className="text-btn" disabled={busy || loadingColumns} onClick={loadColumns}>
+                <button type="button" className="text-btn" disabled={busy || offline || loadingColumns} onClick={loadColumns}>
                   {txt('Đọc danh sách cột', 'Load columns')}
                 </button>
               )}
