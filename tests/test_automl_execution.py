@@ -86,6 +86,7 @@ def test_jobs_recompute_plan_and_idempotency(tmp_path):
         body = dict(**intent.model_dump(),plan_hash=task['plan']['plan_hash'],idempotency_key='same-intent')
         first = client.post('/api/v1/local/automl/jobs',json=body)
         assert first.status_code==200,first.text
+        assert (tmp_path/'runs'/first.json()['id']/'ready').is_file()
         second = client.post('/api/v1/local/automl/jobs',json=body)
         assert second.json()['id']==first.json()['id']
         body['budget_seconds']=30
