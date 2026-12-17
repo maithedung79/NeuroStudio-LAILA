@@ -80,7 +80,9 @@ def stream_hash(stream):
     return hasher.hexdigest()
 
 
-def safe_members(archive):
+def safe_members(archive, *, case_sensitive=None):
+    if case_sensitive is None:
+        case_sensitive = os.name != "nt"
     members = archive.infolist()
     if not members or len(members)>100000 or sum(item.file_size for item in members)>MAX_EXPANDED:
         raise UpdateError('UPDATE_EXPANDED_LIMIT')
@@ -89,7 +91,9 @@ def safe_members(archive):
     for item in members:
         name = item.filename
         parts = PurePosixPath(name).parts
-        normal = unicodedata.normalize('NFC',name).casefold()
+        normal = unicodedata.normalize('NFC',name)
+        if not case_sensitive:
+            normal = normal.casefold()
         if (not parts or name.startswith('/') or '\\' in name or len(name)>1024 or any(ord(char)<32 for char in name)
             or any(part in {'','..','.'} or ':' in part or part.endswith((' ','.')) or PureWindowsPath(part).is_reserved() for part in name.split('/'))
             or normal in seen or item.is_dir() or stat.S_ISLNK(item.external_attr>>16)
@@ -143,7 +147,7 @@ def verify_update(bundle, release_file, signature_file, trust_file, *, profile, 
             raise UpdateError('UPDATE_CHECKSUM')
         stream.seek(0)
         with zipfile.ZipFile(stream) as archive:
-            members = safe_members(archive)
+            members = safe_members(archive, case_sensitive=release.platform!='win32')
             info = archive.getinfo('OFFLINE_MANIFEST.json')
             if info.file_size>16*1024**2:
                 raise UpdateError('UPDATE_INNER_MANIFEST')

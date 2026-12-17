@@ -200,3 +200,17 @@ def test_cli_rejects_missing_inputs_with_redacted_json(tmp_path):
     assert response.returncode == 2
     assert json.loads(response.stdout)["code"] == "UPDATE_INPUT"
     assert str(tmp_path) not in response.stdout + response.stderr
+
+
+@pytest.mark.parametrize("platform", ["linux", "win32"])
+def test_case_distinct_runtime_files_follow_target_filesystem(tmp_path, platform):
+    item = package(
+        tmp_path,
+        platform=platform,
+        extra={"tools/data/A": b"one", "tools/data/a": b"two"},
+    )
+    if platform == "win32":
+        with pytest.raises(UpdateError, match="UPDATE_ARCHIVE_ENTRY"):
+            verify(item, host_platform=platform)
+    else:
+        assert verify(item, host_platform=platform)["status"] == "verified"
