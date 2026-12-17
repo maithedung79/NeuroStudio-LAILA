@@ -52,7 +52,12 @@ def test_run_browser_suite_redacts_secrets_and_propagates_failures(tmp_path, mon
 
     ok_script = tmp_path / "ok_script.py"
     fail_script = tmp_path / "fail_script.py"
-    ok_script.write_text("print('PASS smoke ok')\n", encoding="utf-8")
+    ok_script.write_text(
+        "import sys, pathlib\n"
+        "target = pathlib.Path(sys.argv[sys.argv.index('--python') + 1])\n"
+        "assert target.is_absolute() and target.parent.name == 'venv-bin'\n"
+        "print('PASS smoke ok')\n", encoding="utf-8",
+    )
     fail_script.write_text(
         "import sys\n"
         "print('cookie neuro_session=topsecretvalue token=leakme user@example.org C:\\\\Users\\\\alice\\\\data')\n"
@@ -67,7 +72,7 @@ def test_run_browser_suite_redacts_secrets_and_propagates_failures(tmp_path, mon
 
     rc = rbs.run_suite(
         argparse.Namespace(
-            python=sys.executable,
+            python="venv-bin/python",
             browser="chromium",
             chromium=None,
             suite="unit-check",

@@ -115,14 +115,16 @@ def run_suite(args: argparse.Namespace) -> int:
 
     browser_version = probe_browser_version(args.browser, args.chromium)
     commit_sha = resolve_commit_sha()
-    build_id = resolve_build_id(args.python)
+    # Studios change cwd to a temporary workspace. Preserve the venv symlink.
+    python_exe = os.path.abspath(ROOT / args.python)
+    build_id = resolve_build_id(python_exe)
     suite_start = time.monotonic()
     results: list[dict] = []
 
     env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
     for script_str in args.scripts:
         script_path = ROOT / script_str
-        cmd = [sys.executable, "-u", str(script_path), "--python", args.python, "--browser", args.browser]
+        cmd = [sys.executable, "-u", str(script_path), "--python", python_exe, "--browser", args.browser]
         if args.chromium and args.browser == "chromium":
             cmd.extend(["--chromium", args.chromium])
 
@@ -168,8 +170,8 @@ def run_suite(args: argparse.Namespace) -> int:
                 )
         except subprocess.TimeoutExpired as exc:
             duration = round(time.monotonic() - started, 2)
-            out_txt = exc.stdout if isinstance(exc.stdout, str) else ""
-            err_txt = exc.stderr if isinstance(exc.stderr, str) else ""
+            out_txt = exc.stdout.decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else exc.stdout or ""
+            err_txt = exc.stderr.decode("utf-8", "replace") if isinstance(exc.stderr, bytes) else exc.stderr or ""
             tail = _tail_lines(out_txt + "\n" + err_txt)
             tail.append(f"TIMEOUT after {args.timeout}s")
             results.append(
