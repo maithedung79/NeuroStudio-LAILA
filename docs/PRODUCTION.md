@@ -191,3 +191,5 @@ WantedBy=timers.target
 - Kiểm tra hai UID riêng, quyền socket, Docker cgroup v2, hạn mức ổ đĩa và kết quả `--require-limits` trên máy thật. Kiểm tra journal, probe và khởi động lại sau reboot. Máy web không được có đường điều khiển Docker ngoài giao thức broker.
 - Đặt ngưỡng cảnh báo, thời hạn lưu dữ liệu, thời gian có thể gián đoạn và lượng dữ liệu có thể mất. Đo tải với kích thước tệp, số người dùng và phần cứng thực tế trong môi trường thử được phép. Diễn tập sự cố broker, thiếu đĩa, quay lui, phục hồi và kiểm tra quyền. Kết quả với Iris trên loopback không dự báo năng lực máy chủ thật.
 - Kiểm tra giao diện trên thiết bị thật, trình duyệt mục tiêu và đường mạng dự kiến. Hoàn tất rà soát vận hành và quyền riêng tư trước khi tiếp nhận dữ liệu thực.
+
+Khi xoay vòng, chỉ ZIP đã kiểm tra với `created_at` có múi giờ và không vượt quá giờ kiểm tra 5 phút mới được tính vào `min_keep`. ZIP thiếu ngày, sai ngày hoặc vượt ngưỡng được giữ nguyên cùng tệp SHA-256. Kiểm tra vận hành áp dụng cùng ngưỡng, chỉ ước tính từ mtime của ZIP cũ thiếu ngày khi không có ngày manifest dùng được.

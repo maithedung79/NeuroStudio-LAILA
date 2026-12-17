@@ -23,7 +23,7 @@ def _make_dated_backup(
     source_ws: Path,
     dest_zip: Path,
     *,
-    created_dt: datetime,
+    created_dt: datetime | str | None,
     with_sidecar: bool = True,
 ) -> Path:
     info = snapshot(source_ws, dest_zip)
@@ -34,7 +34,12 @@ def _make_dated_backup(
             data = src.read(name)
             if name == "BACKUP_MANIFEST.json":
                 manifest = json.loads(data)
-                manifest["created_at"] = created_dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+                if created_dt is None:
+                    manifest.pop("created_at", None)
+                elif isinstance(created_dt, str):
+                    manifest["created_at"] = created_dt
+                else:
+                    manifest["created_at"] = created_dt.isoformat()
                 data = json.dumps(manifest).encode("utf-8")
             dst.writestr(name, data)
     os.replace(temp_zip, dest_zip)
@@ -101,7 +106,7 @@ def test_prune_rejects_bad_arguments_and_cli_works(tmp_path):
     backups = tmp_path / "backups"
     backups.mkdir()
     create_app(ws, accounts=False, start_worker=False)
-    now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc)
     _make_dated_backup(ws, backups / "fresh.zip", created_dt=now)
 
     with pytest.raises(ValueError, match="PRUNE_INVALID_KEEP_DAYS"):
@@ -152,3 +157,47 @@ def test_deploy_systemd_units_and_staging_script_present_and_hardened():
 
     assert "staging" in rehearsal.lower()
     assert "load_rehearsal.py" in rehearsal
+
+
+@pytest.mark.parametrize("minimum", [1, 2])
+def test_untrusted_dates_never_displace_verified_backups(tmp_path, minimum):
+    from neurostudio.ops_check import inspect_workspace
+
+    ws = tmp_path / "ws"
+    backups = tmp_path / "backups"
+    backups.mkdir()
+    create_app(ws, accounts=False, start_worker=False)
+    now = datetime(2026, 12, 16, 12, tzinfo=timezone.utc)
+
+    def prune(dry):
+        return prune_backups(backups, keep_days=14, min_keep=minimum,
+                             dry_run=dry, now=now.timestamp())
+
+    for name, date in [
+        ("future", now + timedelta(days=365)),
+        ("edge", now + timedelta(seconds=301)),
+        ("invalid", "wrong"),
+        ("legacy", None),
+    ]:
+        z = _make_dated_backup(ws, backups / f"{name}.zip", created_dt=date)
+        os.utime(z, (now.timestamp(), now.timestamp()))
+    original = {p: p.read_bytes() for p in backups.iterdir()}
+    for dry in (True, False):
+        report = prune(dry)
+        assert report["valid_count"] == report["pruned_count"] == 0
+        assert len(report["skipped"]) == 4
+    for days in (20, 30):
+        _make_dated_backup(ws, backups / f"{days}.zip", created_dt=now - timedelta(days=days))
+    ops = inspect_workspace(ws, backup_dir=backups, now=now.timestamp())
+    assert ops["backup"]["latest_file"] == "20.zip"
+    assert ops["backup"]["age_hours"] == 480
+    for dry in (True, False):
+        report = prune(dry)
+        assert report["valid_count"] == 2
+        assert report["kept"][0]["file"] == "20.zip"
+        assert report["pruned_count"] == 2 - minimum
+        assert (backups / "30.zip").exists() == (dry or minimum == 2)
+        assert all(p.read_bytes() == data for p, data in original.items())
+    _make_dated_backup(ws, backups / "limit.zip", created_dt=now + timedelta(seconds=300))
+    assert prune(True)["kept"][0]["file"] == "limit.zip"
+    assert inspect_workspace(ws, backup_dir=backups, now=now.timestamp())["backup"]["latest_file"] == "limit.zip"

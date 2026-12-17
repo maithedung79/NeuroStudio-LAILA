@@ -132,23 +132,36 @@ def _parse_manifest_timestamp(raw: object) -> tuple[float, str] | None:
         return None
     if parsed.tzinfo is None:
         return None
-    utc = parsed.astimezone(timezone.utc)
-    return utc.timestamp(), utc.isoformat().replace("+00:00", "Z")
+    try:
+        utc = parsed.astimezone(timezone.utc)
+        return utc.timestamp(), utc.isoformat().replace("+00:00", "Z")
+    except (OverflowError, OSError, ValueError):
+        return None
 
 
-def _read_backup_timestamp(archive: Path) -> tuple[float, str | None, str]:
-    """Prefer UTC created_at recorded in BACKUP_MANIFEST.json over copyable file mtime."""
+MAX_CLOCK_SKEW_SECONDS = 300
+
+
+def _read_backup_timestamp(archive: Path, now: float) -> tuple[float | None, str | None, str]:
+    """Only manifest dates qualify for retention. Legacy mtime is diagnostic only."""
     try:
         with zipfile.ZipFile(archive) as zf:
-            if "BACKUP_MANIFEST.json" in zf.namelist():
-                manifest = json.loads(zf.read("BACKUP_MANIFEST.json"))
-                if isinstance(manifest, dict):
-                    parsed = _parse_manifest_timestamp(manifest.get("created_at"))
-                    if parsed is not None:
-                        return parsed[0], parsed[1], "manifest_utc"
-    except (zipfile.BadZipFile, json.JSONDecodeError, KeyError, OSError, UnicodeError):
-        pass
-    return archive.stat().st_mtime, None, "file_mtime_estimated"
+            manifest = json.loads(zf.read("BACKUP_MANIFEST.json"))
+        if not isinstance(manifest, dict):
+            return None, None, "BACKUP_MANIFEST_INVALID"
+        if "created_at" not in manifest:
+            stamp, iso, source = archive.stat().st_mtime, None, "file_mtime_estimated"
+        else:
+            parsed = _parse_manifest_timestamp(manifest["created_at"])
+            if parsed is None:
+                return None, None, "BACKUP_TIMESTAMP_INVALID"
+            stamp, iso = parsed
+            source = "manifest_utc"
+        if stamp > now + MAX_CLOCK_SKEW_SECONDS:
+            return None, None, "BACKUP_TIMESTAMP_FUTURE"
+        return stamp, iso, source
+    except (zipfile.BadZipFile, ValueError, KeyError, OSError, RuntimeError):
+        return None, None, "BACKUP_ARCHIVE_UNREADABLE"
 
 
 def _has_sqlite_header(db_path: Path) -> bool:
@@ -433,24 +446,24 @@ def inspect_workspace(
     backup_report = None
     if backup_dir is not None:
         bdir = Path(backup_dir)
-        candidates = (
-            [
-                (p, *_read_backup_timestamp(p))
-                for p in bdir.glob("*.zip")
-                if p.is_file() and not p.is_symlink()
-            ]
-            if bdir.is_dir()
-            else []
-        )
+        candidates = []
+        for p in sorted(bdir.glob("*.zip")) if bdir.is_dir() else ():
+            if p.is_symlink() or not p.is_file():
+                continue
+            stamp, iso, source = _read_backup_timestamp(p, now_ts)
+            if stamp is None:
+                add_alert(source, "Backup has no usable timestamp", p.name, "valid UTC timestamp")
+                continue
+            candidates.append((p, stamp, iso, source))
         candidates.sort(
-            key=lambda item: (item[1], 1 if item[3] == "manifest_utc" else 0, item[0].name),
+            key=lambda item: (item[3] == "manifest_utc", item[1], item[0].name),
             reverse=True,
         )
         if not candidates:
             backup_report = {"present": False}
             add_alert(
                 "BACKUP_MISSING",
-                "No backup ZIP archive found in backup directory",
+                "No backup ZIP with usable date found in backup directory",
                 False,
                 True,
             )
@@ -572,7 +585,11 @@ def prune_backups(
                 }
             )
             continue
-        captured_ts, created_at_iso, timestamp_source = _read_backup_timestamp(entry)
+        captured_ts, created_at_iso, timestamp_source = _read_backup_timestamp(entry, now_ts)
+        if captured_ts is None or timestamp_source != "manifest_utc":
+            reason = timestamp_source if captured_ts is None else "BACKUP_TIMESTAMP_MISSING"
+            skipped.append({"file": entry.name, "reason": reason})
+            continue
         size_bytes = entry.stat().st_size
         valid_archives.append(
             (entry, captured_ts, created_at_iso, timestamp_source, archive_sha, size_bytes)
