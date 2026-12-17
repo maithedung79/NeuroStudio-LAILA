@@ -12,6 +12,7 @@ import { LocalDraftRecovery } from './projects/LocalDraft';
 import { draftStorageKey } from './projects/draftStorage';
 import './workspace.css';
 import { ExplorationStudio } from './ExplorationStudio';
+import { useLessonResource } from './workspace/hooks/useLessonResource';
 import { LearningStudio } from './LearningStudio';
 import { TaskStudio } from './TaskStudio';
 import { ProjectSwitcher } from './ProjectSwitcher';
@@ -139,8 +140,9 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
   const [run, setRun] = useState<RunDetail | null>(null);
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [busy, setBusy] = useState(false);
-  const [curriculum, setCurriculum] = useState<Curriculum | null>(null);
-  const [progress, setProgress] = useState<LearningProgressMap>({});
+  const lessons = useLessonResource<Curriculum | null>(api, '/curriculum', null);
+  const { value: progress, setValue: setProgress, status: progressStatus, reload: reloadProgress } =
+    useLessonResource<LearningProgressMap>(api, '/learning', {});
   const [lessonPath, setLessonPath] = useState('all');
   const [compare, setCompare] = useState<RunDetail | null>(null);
   const [transformPreview, setTransformPreview] = useState<TransformPreview | null>(null);
@@ -242,16 +244,15 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
   const trainHistoryRefreshRef = useRef<() => Promise<void>>(async () => {});
 
   const refreshLibrary = useCallback(async () => {
-    const [entries, trash, lessons, list, historyList] = await Promise.all([
+    const [entries, trash, list, historyList] = await Promise.all([
       api<SavedProjectRecord[]>('/projects'),
       api<TrashedProjectItem[]>('/project-trash'),
-      api<LearningProgressMap>('/learning'),
       api<DatasetDescriptor[]>('/datasets'),
       api<RunSummary[]>('/runs'),
     ]);
     setProjects(entries);
     setTrashed(trash);
-    setProgress(lessons);
+    reloadProgress();
     setDatasets(list);
     setJobs(historyList);
     void trainHistoryRefreshRef.current();
@@ -262,7 +263,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
         changeRun(null);
       }
     }
-  }, [api, changeRun]);
+  }, [api, changeRun, reloadProgress]);
 
   const onResetRun = useCallback(() => changeRun(null), [changeRun]);
   const onResetProfile = useCallback(() => setProfile(null), []);
@@ -410,19 +411,23 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
 
   useEffect(() => {
     setError('');
+    const controller = new AbortController();
+    const { signal } = controller;
+    const read = <T,>(path: string) => api<T>(path, undefined, 'GET', signal);
     (async () => {
       try {
-        const [p, tpls, r, d, s, c, pr, j] = await Promise.all([
-          api<SavedProjectRecord[]>('/projects'),
-          api<TemplateMap>('/templates'),
-          api<BlockSpec[]>('/catalog/blocks'),
-          api<DatasetDescriptor[]>('/datasets'),
-          api<SystemStatus>('/system/status'),
-          api<Curriculum>('/curriculum'),
-          api<LearningProgressMap>('/learning'),
-          api<RunSummary[]>('/runs'),
+        const [p, tpls, r, d, s, j, localState] = await Promise.all([
+          read<SavedProjectRecord[]>('/projects'),
+          read<TemplateMap>('/templates'),
+          read<BlockSpec[]>('/catalog/blocks'),
+          read<DatasetDescriptor[]>('/datasets'),
+          read<SystemStatus>('/system/status'),
+          read<RunSummary[]>('/runs'),
+          user ? Promise.resolve<LocalUiState>({}) : read<LocalUiState>('/local/state'),
         ]);
-        const localState: LocalUiState = !user ? await api<LocalUiState>('/local/state').catch(() => ({})) : {};
+        if (signal.aborted) return;
+        const scope = user?.id || s.data_directory;
+        if (!scope) throw Error(langTxt('Không xác định được kho dữ liệu.', 'Cannot identify the workspace.'));
         if (localState.project_labs && typeof localState.project_labs === 'object') {
           projectLabsRef.current = { ...localState.project_labs };
         }
@@ -430,7 +435,6 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
           projectId: typeof localState.last_project_id === 'string' ? localState.last_project_id : '',
           labs: { ...projectLabsRef.current },
         };
-        const scope = user?.id || s.data_directory || 'local';
         const savedLesson = localState.last_lesson_id || readStepStore<{ id?: string }>('neurostudio-lesson:' + scope)?.id;
         if (typeof savedLesson === 'string' && savedLesson) setLessonPath(savedLesson);
         setProjects(p);
@@ -440,8 +444,6 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
         setSystem(s);
         api<TrashedProjectItem[]>('/project-trash').then(setTrashed).catch(() => {});
         api<HardwareInfo>('/system/hardware').then(setHardware).catch(() => {});
-        setCurriculum(c);
-        setProgress(pr);
         setJobs(j);
         setBackupJobs(j.filter((x) => x.kind === 'backup'));
         seen.current = new Set(j.filter((x) => terminal.includes(x.state)).map((x) => x.id));
@@ -461,17 +463,20 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
           const recent = activeTrain || j.find((x) => x.kind === 'train' && x.project_id === initial.id);
           let initialRunId = recent?.id;
           if (!initialRunId) {
-            const fallback = await api<RunHistoryPage>(
+            const selection = runRequest.current;
+            const fallback = await read<RunHistoryPage>(
               `/runs/history?kind=train&project_id=${encodeURIComponent(initial.id)}&limit=1`,
             ).catch(() => null);
+            if (signal.aborted || selection !== runRequest.current || recordRef.current?.id !== initial.id) return;
             initialRunId = fallback?.items?.[0]?.id;
           }
           if (initialRunId) await selectExperiment(initialRunId);
         }
       } catch (err) {
-        alertError(err);
+        if (!signal.aborted) alertError(err);
       }
     })();
+    return () => controller.abort();
   }, [retry]);
 
   useEffect(() => {
@@ -766,9 +771,11 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
       open(loaded, nextLab);
       let recentId = targetRunId || activeTrain?.id || jobs.find((j) => j.kind === 'train' && j.project_id === id)?.id;
       if (!recentId) {
+        const selection = runRequest.current;
         const fallback = await api<RunHistoryPage>(
           `/runs/history?kind=train&project_id=${encodeURIComponent(id)}&limit=1`,
         ).catch(() => null);
+        if (selection !== runRequest.current || recordRef.current?.id !== id) return loaded;
         recentId = fallback?.items?.[0]?.id;
       }
       if (recentId) await selectExperiment(recentId);
@@ -1729,7 +1736,27 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
               alertError={alertError}
             />
           )}
-          {page === 'learn' && (
+          {page === 'learn' && (lessons.status !== 'ready' || progressStatus !== 'ready') && (
+            <section className="content">
+              <h1>{t('Học cùng LAILA')}</h1>
+              {(lessons.status === 'loading' || progressStatus === 'loading') && (
+                <p role="status">{txt('Đang tải bài học…', 'Loading lessons…')}</p>
+              )}
+              {lessons.status === 'failed' && (
+                <div role="alert">
+                  <p>{txt('Không tải được danh sách bài học.', 'Could not load lessons.')}</p>
+                  <button className="secondary" onClick={lessons.reload}>{txt('Thử lại bài học', 'Retry lessons')}</button>
+                </div>
+              )}
+              {progressStatus === 'failed' && (
+                <div role="alert">
+                  <p>{txt('Không tải được tiến độ học.', 'Could not load learning progress.')}</p>
+                  <button className="secondary" onClick={reloadProgress}>{txt('Thử lại tiến độ học', 'Retry learning progress')}</button>
+                </div>
+              )}
+            </section>
+          )}
+          {page === 'learn' && lessons.status === 'ready' && progressStatus === 'ready' && (
             <LearningStudio
               onCheck={
                 user
@@ -1739,7 +1766,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
                       navigate('setup');
                     }
               }
-              curriculum={curriculum}
+              curriculum={lessons.value}
               progress={progress}
               path={lessonPath}
               setPath={updateLessonPath}

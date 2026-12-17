@@ -11,6 +11,7 @@ from local_api import LocalApi
 from local_csv import csv_roundtrip
 from local_import import csv_import_checks
 from local_offline import offline_bundle
+from local_startup import startup_checks
 from web_journey import (
     API,
     DESKTOP,
@@ -446,6 +447,7 @@ def main():
     with TemporaryDirectory(prefix="laila-personal-") as temp, sync_playwright() as pw:
         root = Path(temp) / "Kho cá nhân"
         browser = launch_browser(pw, args)
+        startup_checks(browser, python, Path(temp))
         context = browser.new_context(
             viewport=DESKTOP, accept_downloads=True, locale="vi-VN"
         )
