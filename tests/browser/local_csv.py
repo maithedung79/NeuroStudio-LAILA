@@ -71,31 +71,46 @@ def prediction_switch(page, runs):
     submit = card.locator("button[type=submit]")
     a, b = [run["id"] for run in runs]
     for outcome in ("COMPLETED", "FAILED"):
-        held = []
         job = {"id": "pending-test", "parent_id": b, "state": "QUEUED"}
-        page.route(f"**/runs/{b}/inference", lambda route: route.fulfill(json=job))
-        page.route("**/runs/pending-test", lambda route: held.append(route))
+        # Keep the network stack intact while switching runs. Removing global
+        # Playwright routes in WebKit can also abort unrelated /events requests.
+        page.evaluate(
+            """job => {
+                const original = window.fetch;
+                const gate = window.predictionGate = {};
+                const pending = new Promise(resolve => { gate.release = resolve; });
+                window.fetch = async function(input, init) {
+                    const request = new Request(input, init);
+                    const path = new URL(request.url).pathname;
+                    if (path === '/api/v1/runs/' + job.parent_id + '/inference' && request.method === 'POST')
+                        return Response.json(job);
+                    if (path === '/api/v1/runs/' + job.id && request.method === 'GET') {
+                        gate.waiting = true;
+                        window.fetch = original;
+                        return Response.json(await pending);
+                    }
+                    return original.call(window, input, init);
+                };
+            }""",
+            job,
+        )
         submit.click()
         expect(card).to_contain_text("Đang chờ trong hàng đợi")
-        for _ in range(50):
-            if held:
-                break
-            page.wait_for_timeout(100)
+        page.wait_for_function("() => window.predictionGate.waiting")
         picker.select_option(a)
         expect(card).to_have_attribute("data-run", a)
         expect(submit).to_be_enabled()
         picker.select_option(b)
         expect(card).to_have_attribute("data-run", b)
-        held[0].fulfill(
-            json={
+        page.evaluate(
+            "result => window.predictionGate.release(result)",
+            {
                 **job,
                 "state": outcome,
                 "error": "stale error",
                 "result": [{"label": "stale label", "scores": [0, 1]}],
-            }
+            },
         )
-        page.unroute(f"**/runs/{b}/inference")
-        page.unroute("**/runs/pending-test")
         expect(card).not_to_contain_text("stale")
         expect(submit).to_be_enabled()
     submit.click()

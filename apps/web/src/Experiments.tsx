@@ -1,3 +1,4 @@
+import {MultiRunComparison} from './MultiRunComparison';
 import {useEffect, useRef, useState} from 'react';
 import {ExperimentReport} from './ExperimentReport';
 import {getLanguage} from './i18n';
@@ -125,6 +126,7 @@ export function Experiments({api,project,run,compare,select,copy,blocked,notes}:
           <option key={r.id} value={r.id}>{r.id===history.chosen?'★ ':''}{r.title||r.id.slice(0,8)} · {r.model} · {r.dataset} · v{r.project_revision??'?'}</option>)}
       </select></label>
     </div>
+    <MultiRunComparison api={api} history={history.runs} project={project} comparable={comparable}/>
     {current&&draft&&<>
       <label>{tr('Tên lượt chạy','Run title')}<input maxLength={80} disabled={busy} value={draft.title} onChange={e=>edit({...draft,title:e.target.value})}/></label>
       <label>{tr('Ghi chú','Notes')}<textarea maxLength={4000} disabled={busy} value={draft.note} onChange={e=>edit({...draft,note:e.target.value})}/></label>

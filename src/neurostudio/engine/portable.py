@@ -510,6 +510,11 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
     for name in ["numpy","pandas","scikit-learn","torch","torchvision","scipy","joblib","threadpoolctl","safetensors","pillow"]:
         try:manifest["versions"][name]=metadata.version(name)
         except metadata.PackageNotFoundError:pass
+    manifest["dataset_kind"] = descriptor["kind"]
+    if descriptor["kind"] in ("iris", "diabetes"):
+        # The built-in descriptor is a version label, not a content hash.
+        raw = tabular_frame(descriptor).to_csv(index=False, lineterminator="\n").encode("utf-8")
+        manifest["dataset_sha256"] = hashlib.sha256(raw).hexdigest()
     if spec.get('task')=='regression':manifest['metric_spec']={'name':'regression-v1','metrics':['rmse','mae','r2']}
     emit("status",dict(state="PREPARING"))
     if spec["backend"]=="sklearn":
@@ -557,6 +562,13 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
             if descriptor["kind"]!="cifar10":
                 paths=[p for p,_ in ds.samples]
                 audit_duplicate_splits([hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in paths],splits)
+            else:
+                hasher = hashlib.sha256()
+                for part in ds.datasets:
+                    for start in range(0, len(part.data), 512):
+                        hasher.update(part.data[start:start+512].tobytes())
+                    hasher.update(bytes(part.targets))
+                manifest["dataset_sha256"] = hasher.hexdigest()
             train_ds=Subset(train_ds_raw,splits["train"])
             val_ds=Subset(ds,splits["validation"])
         else:
@@ -721,9 +733,13 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
         from safetensors.torch import save_file
         save_file({k:v.cpu().contiguous() for k,v in model.state_dict().items()},str(out/"model.safetensors"))
         result=tensor_evaluate(model,val_ds,splits["validation"],labels,device,t["batch_size"],control,config=t,task=task_name)
-        sample=val_ds[0][0].numpy();np.save(out/"sample.npy",sample)
+        # A demo input travels with the model. Never ship a validation image.
+        if mode == "image":
+            np.save(out/"sample.npy", np.zeros(in_shape[1:], dtype=np.float32))
     result["split"]="validation";result["split_hash"]=manifest["split_hash"];result["metric_spec"]=manifest["metric_spec"]
     emit("status",dict(state="EVALUATING"));dump(out/"evaluation.json",result)
+    if descriptor["kind"] != "cifar10":
+        manifest["duplicate_check_passed"] = True
     manifest["duration_seconds"]=time.monotonic()-started;manifest["completed"]=True;dump(out/"manifest.json",manifest)
     return result
 

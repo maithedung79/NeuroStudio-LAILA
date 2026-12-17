@@ -1,6 +1,6 @@
 import React from 'react';
 import type { Dispatch, SetStateAction } from 'react';
-import { t } from '../i18n';
+import { getLanguage, t } from '../i18n';
 import { statusNames } from '../jobLabels';
 import type { AuthUser } from '../auth/client/types';
 import type { StudioApi } from '../auth/bootstrap/session';
@@ -136,6 +136,11 @@ export function EvalLab({
               <Download size={14} />
               Metrics CSV
             </a>
+            {['md', 'json'].map(ext => (
+              <a key={ext} className="secondary" download={`model-card.${ext}`} href={`/api/v1/runs/${run.id}/model-card.${ext}?lang=${getLanguage()}`}>
+                <Download size={14} /> Model Card · {ext === 'md' ? 'Markdown' : 'JSON'}
+              </a>
+            ))}
             <button
               className="secondary"
               onClick={() =>

@@ -68,6 +68,8 @@ def experiments(project: str, store: CurrentWorkspace):
                 dict(
                     id=row["id"],
                     state=row["state"],
+                    metrics=(["r2", "mae", "rmse"] if config.get("task") == "regression"
+                             else ["accuracy", "macro_f1"]) + (["loss"] if config.get("backend") == "torch" else []),
                     title=row["title"] or "",
                     note=row["note"] or "",
                     revision=row["revision"] or 0,
