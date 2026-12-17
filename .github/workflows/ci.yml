@@ -347,7 +347,8 @@ jobs:
 
       - name: Build isolated CPU Docker worker image
         run: |
-          python3.12 -m pip --version || (sudo apt-get update && sudo apt-get install -y python3-pip)
+          uv venv --python 3.12 --seed .venv-packaging
+          export PATH="$PWD/.venv-packaging/bin:$PATH"
           bash packaging/worker/build.sh
 
       - name: Start Linux broker and run Docker worker integration suite
