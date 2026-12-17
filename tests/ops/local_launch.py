@@ -57,11 +57,13 @@ def launch(folder, data, *, offline, repeat):
         for k, v in os.environ.items()
         if not k.startswith(("NEUROSTUDIO_", "PYTHONPATH", "VIRTUAL_ENV"))
     }
+    # Keep the cache empty on first launch and reuse only this installation's files.
+    env["UV_CACHE_DIR"] = str(data.parent / "uv-cache")
     if offline or repeat:
         env.update(UV_OFFLINE="1", UV_PYTHON_DOWNLOADS="never")
     if offline:
         # A pre-warmed CI cache must not supply a wheel missing from the ZIP.
-        env.update(UV_CACHE_DIR=str(data.parent / "uv-cache"), UV_NO_INDEX="1")
+        env["UV_NO_INDEX"] = "1"
     log = data.parent / "launch.log"
     with log.open("wb") as out:
         proc = subprocess.Popen(

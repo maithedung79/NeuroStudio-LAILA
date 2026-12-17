@@ -148,7 +148,19 @@ Ví dụ unit & timer mẫu đi kèm tại [docs/deploy/](deploy/):
 /opt/laila/venv/bin/neurostudio-maintenance prune-backups \
   --backup-dir /var/backups/neurostudio --keep-days 14 --min-keep 3 --dry-run
 ```
-- Checklist diễn tập staging trên Linux: `bash scripts/staging_rehearsal.sh`
+### Diễn tập staging Linux (#110)
+
+Chạy từ thư mục mã nguồn trên máy staging với tài khoản có quyền đọc kho, backup, thông tin tiến trình và truy cập socket broker. Cần systemd, bubblewrap, hai timer đã bật, Nginx và môi trường Python thử có LAILA, engine và httpx cùng phiên bản với triển khai. Đặt mã nguồn và Python ngoài `/mnt` và `/run`.
+
+```bash
+NEUROSTUDIO_STAGING_URL=https://studio.example.org:8443 \
+NEUROSTUDIO_STAGING_PYTHON="$PWD/.venv/bin/python" \
+bash scripts/staging_rehearsal.sh
+```
+
+Thay địa chỉ bằng tên miền trên chứng chỉ. Script kiểm tra PID và UID thực, cờ khởi động, quyền socket, dịch vụ, timer và hai phản hồi HTTPS. Broker chỉ mở socket sau khi kiểm tra giới hạn trong container. Phần ENOSPC dùng tmpfs riêng. Phép đo tải cuối chạy trên loopback với hộp thư giả.
+
+Để kiểm tra SMTP thật qua Nginx, dùng tài khoản thử và hộp thư do nhóm vận hành kiểm soát. Yêu cầu đặt lại mật khẩu, đo thời gian đến khi nhận thư, kiểm tra đúng nguồn HTTPS và dùng liên kết một lần. Xác nhận lần dùng lại bị từ chối. Ghi SHA, phiên bản, thời gian, trạng thái và lỗi đã ẩn danh vào WEB_TEST_REPORT.md. Loại địa chỉ thư, token và URL khôi phục khỏi báo cáo.
 
 ```ini
 # /etc/systemd/system/neurostudio-ops-check.timer

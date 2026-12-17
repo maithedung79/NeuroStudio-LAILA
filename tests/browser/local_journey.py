@@ -48,7 +48,7 @@ def lose_write(page, name, handler=reject_save):
 
 def download_draft(page, container):
     with page.expect_download() as download:
-        container.get_by_role("button", name="Tải JSON").click()
+        container.get_by_role("button", name="Tải JSON").press("Enter")
     return json.loads(download.value.path().read_text(encoding="utf-8"))
 
 

@@ -152,6 +152,8 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
   const [cell, setCell] = useState<[number, number] | null>(null);
   const [reconnectCandidate, setReconnectCandidate] = useState<{ projectId: string; datasetId: string } | null>(null);
 
+  const importTrigger = useRef<HTMLElement | null>(null);
+  const errorBanner = useRef<HTMLDivElement>(null);
   const importRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
   const projectImport = useRef<HTMLInputElement>(null);
@@ -359,6 +361,16 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
     openStudioDataLab,
     onReconnectCandidate,
   });
+
+  useEffect(() => {
+    // Disabling the upload button can leave keyboard users stranded on the body.
+    if (busy || importing) return;
+    if (!error || !importTrigger.current?.isConnected) {
+      importTrigger.current = null;
+    } else if (document.activeElement === document.body) {
+      errorBanner.current?.focus();
+    }
+  }, [busy, importing, error, page]);
 
   const selectExperiment = useCallback(
     async (id: string) => {
@@ -1169,10 +1181,17 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
             <Environment system={{ ...system, torch_version: system.torch_version ?? undefined }} />
           )}
           {error && !deleteTarget && !conflict && !(draftScopeKey && dirty && saveFailed) && (
-            <div className="banner error" role="alert">
+            <div ref={errorBanner} className="banner error" role="alert" tabIndex={-1}>
               <AlertCircle size={18} />
               <span>{error}</span>
-              <button onClick={() => setError('')} aria-label={t('Đóng lỗi')}>
+              <button
+                onClick={() => {
+                  setError('');
+                  importTrigger.current?.focus();
+                  importTrigger.current = null;
+                }}
+                aria-label={t('Đóng lỗi')}
+              >
                 <X size={16} />
               </button>
             </div>
@@ -1768,6 +1787,9 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
             onChange={(e) => {
               const file = e.target.files?.[0];
               e.target.value = '';
+              importTrigger.current = file && document.activeElement instanceof HTMLButtonElement
+                ? document.activeElement
+                : null;
               // Importing into a project with a missing CSV must not replace its target silently.
               if (page === 'studio' && tabularProject && !selectedDataset) uploadForReconnect(file);
               else upload(file);

@@ -76,6 +76,14 @@ def run_a11y_suite(page, url: str, tmp_dir: Path) -> None:
     # Verify breadcrumb on setup in VI local mode says "Cài đặt cục bộ" and check Local 8 setup panels
     _open_nav(page, "Máy & cài đặt")
     expect(page.locator(".breadcrumb")).to_contain_text("Cài đặt cục bộ")
+    with page.expect_download() as downloaded:
+        page.get_by_role("button", name="Xuất chẩn đoán (không có dataset)", exact=True).press("Enter")
+    report = downloaded.value
+    assert report.suggested_filename == "neurostudio-diagnostics.json"
+    contents = json.loads(report.path().read_text(encoding="utf-8"))
+    assert contents["redacted"] is True
+    assert str(tmp_dir) not in json.dumps(contents, ensure_ascii=False)
+
     readiness = page.locator(".offline-readiness")
     expect(readiness).to_be_visible()
     expect(readiness).to_contain_text("Dùng khi ngắt mạng")
@@ -167,9 +175,16 @@ def run_a11y_suite(page, url: str, tmp_dir: Path) -> None:
     page.set_viewport_size({"width": 320, "height": 568})
     menu_btn = page.locator("button.open-drawer")
     expect(menu_btn).to_be_visible()
-    menu_btn.click()
+    menu_btn.press("Enter")
     drawer = page.locator("dialog.nav-drawer")
     expect(drawer).to_be_visible()
+    expect(drawer.locator(".close-drawer")).to_be_focused()
+    page.keyboard.press("Tab")
+    navigation = drawer.get_by_role("navigation")
+    # Firefox includes the scrollable navigation region in the Tab order.
+    if navigation.evaluate("element => element === document.activeElement"):
+        page.keyboard.press("Tab")
+    expect(navigation.get_by_role("button").first).to_be_focused()
     page.keyboard.press("Escape")
     expect(drawer).to_be_hidden()
     focused_cls = page.evaluate("() => document.activeElement?.className || ''")

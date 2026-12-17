@@ -1,5 +1,14 @@
 # Kết quả kiểm thử web
 
+## Diễn tập Linux #110 · 17/12/2026
+
+Debian 13 x86-64, Python 3.12.14, mã ứng dụng `ebad099`. Bốn unit backup và ops-check qua `systemd-analyze verify` với venv gắn ở `/opt/laila/venv` trong namespace tạm. [disk_full.py](../tests/ops/disk_full.py) trên tmpfs 16 MiB và 1 MiB gây ENOSPC thật khi sao lưu và phục hồi. Cả hai lần thư mục đích sạch, đầu vào nguyên vẹn và lần thử lại khớp từng byte.
+
+[load_rehearsal.py](../tests/ops/load_rehearsal.py) chạy loopback 3 tài khoản × 2 vòng trong 9,92 giây, 6 lần lưu, 21 sự kiện SSE, 0 HTTP 5xx. Độ trễ lưu p50/p95 là 35,06/56,68 ms, chờ hàng đợi 2,552/3,615 giây. Mất broker được mô phỏng, quay lui trên cùng bản dựng.
+
+**Broker từ chối khởi động đúng thiết kế.** Docker báo cgroup v2. Container yêu cầu 2 CPU, 2 GiB RAM, 0 swap, 128 PID nhưng đọc được `cpu.max=400000 100000`, `memory.max=17179869184`, `memory.swap.max=max`, `pids.max=max`. Probe trả mã 1 và broker với `--require-limits` trả mã 2 trước khi mở socket. Cần máy staging có phân quyền cgroup v2 để kiểm tra lại, chạy [quy trình staging](PRODUCTION.md#diễn-tập-staging-linux-110) với hai UID, timer đang chạy, Nginx và thư SMTP thật.
+
+
 ## Kiểm tra #120 · 17/12/2026
 
 Trên Debian 13, Chromium 156 chạy `tests/browser/local_upgrade.py` với hai wheel `9adb00b` và `172f229`. Khi nâng cấp và quay lui, cả hai phiên bản dự án, lịch sử và khả năng huấn luyện lại đều được giữ. Cả năm kịch bản của `tests/browser/local_import.py` đạt.

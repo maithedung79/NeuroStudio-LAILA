@@ -41,7 +41,7 @@ Bạn có thể chạy nhiều workspace độc lập bằng cách trỏ `--data
 
 ### Cách C: Chạy từ gói ngoại tuyến (Offline Bundle ZIP)
 1. Trên máy có Internet (cùng hệ điều hành và kiến trúc x86-64), mở **Máy & cài đặt** → **Tạo gói ngoại tuyến** (`tabular`, `analysis`, hoặc `cpu`).
-2. Sao chép tệp ZIP cùng mã SHA-256 sang máy đích.
+2. Giữ mã SHA-256 từ lúc tạo gói ở nơi riêng. Sau khi chép ZIP sang máy đích, chạy `Get-FileHash ".\LAILA.zip" -Algorithm SHA256` trong PowerShell hoặc `sha256sum "LAILA.zip"` trên Linux, thay tên tệp cho đúng. Nếu 64 ký tự khác mã đã lưu (bỏ qua hoa thường), dừng và chép lại.
 3. Giải nén toàn bộ ZIP vào một thư mục có quyền ghi của người dùng (tránh `C:\Program Files` hoặc thư mục chỉ đọc).
 4. Chạy `Start Local.cmd` (Windows) hoặc `bash "Start Local.sh"` (Linux). Bộ khởi chạy tự kiểm tra hệ điều hành, kiến trúc CPU, SHA-256 của từng tệp, quyền ghi và dung lượng trống trước khi khởi tạo `.venv` hoàn toàn offline (`UV_OFFLINE=1`).
 
@@ -53,6 +53,7 @@ Bạn có thể chạy nhiều workspace độc lập bằng cách trỏ `--data
 
 1. **Dự án bảng (Iris / Diabetes / CSV tùy chỉnh):**
    - Nhập CSV (hỗ trợ UTF-8 BOM từ Excel, tiếng Việt có dấu, cột nhãn ở bất kỳ vị trí nào) hoặc nhập 3 tệp `train / validation / test` tách biệt.
+   - Thử với [tệp điểm mẫu](fixtures/diem_thi_mau.csv). Trước khi huấn luyện, kiểm tra nguồn là tệp vừa nhập, có 60 dòng và nhãn là cột thứ hai `kết_quả`. Cột cuối `buổi` là đặc trưng. Nếu nhập lỗi, đóng thông báo, sửa tệp và nhập lại. Nếu màn hình vẫn hiện Iris, hãy mở đúng dự án CSV trước khi chạy.
    - Kiểm tra cảnh báo thiếu dữ liệu, dòng trùng lặp và rò rỉ dữ liệu giữa các tập.
    - Chỉnh đồ thị DataGraph / ModelGraph (lỗi được đánh dấu trực tiếp tới từng block).
    - Huấn luyện, so sánh nhiều lượt chạy trên validation (kèm cảnh báo khi dataset/split/metric khác nhau), đánh giá một lần trên test độc lập, dự đoán mẫu mới trực tiếp trên UI và xuất gói Python độc lập (`inference.py`, `evaluate.py`, `train.py`).
@@ -78,6 +79,7 @@ Bạn có thể chạy nhiều workspace độc lập bằng cách trỏ `--data
   ```powershell
   python -m neurostudio.maintenance restore --archive backup.zip --destination "D:\KhoiPhuc_Moi" --sha256 <SHA256>
   ```
+- **Mở kho vừa khôi phục trên giao diện**. Trong **Máy & cài đặt → Khôi phục từ tệp**, chọn ZIP sao lưu toàn kho, nhập SHA-256 đã lưu và tên thư mục mới. Chọn **Kiểm tra ZIP**, đối chiếu đường dẫn rồi **Xác nhận khôi phục**. Khi hoàn tất, dừng ứng dụng và chạy lại lệnh ở Cách B với đường dẫn mới hiện trên màn hình. Trên Linux dùng `bash start-local.sh --data-dir "/đường/dẫn/kho mới"` hoặc `bash "Start Local.sh" --data-dir "/đường/dẫn/kho mới"` nếu dùng gói ngoại tuyến. Đối chiếu hai lượt chạy và nhãn CSV trong kho mới trước khi tiếp tục.
 - **Nâng cấp phiên bản:** Tạo backup → dừng hẳn launcher đang chạy (tránh lỗi `WORKSPACE_BUSY`) → cập nhật mã nguồn / gói cài đặt → khởi động lại với cùng `--data-dir`. Toàn bộ dự án, dataset và lịch sử chạy được giữ nguyên.
 - **Đối chiếu Build ID khi nâng cấp / quay lại bản cũ:** Cùng một số phiên bản (`0.0.1b1`), mỗi bản dựng khác nhau ở mã Python hoặc giao diện web đều có **Build ID** riêng (`<version>+<content_sha256[:12]>`). Xem và sao chép trực tiếp tại trang **Về LAILA** (*About LAILA*), trong `GET /api/v1/system/status` (`build.build_id`), tệp chẩn đoán `neurostudio-diagnostics.json`, hoặc trường `build` của `OFFLINE_MANIFEST.json`.
 
