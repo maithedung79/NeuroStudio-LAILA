@@ -12,12 +12,9 @@
 
 Các bộ Python đầy đủ chạy trên Linux với PyTorch CPU, UMAP và Docker. Công việc trên [#105](https://github.com/maithedung79/NeuroStudio-LAILA/issues/105), [#106](https://github.com/maithedung79/NeuroStudio-LAILA/issues/106) và [#107](https://github.com/maithedung79/NeuroStudio-LAILA/issues/107) được mô tả trong [kế hoạch của nhánh Local](https://github.com/maithedung79/NeuroStudio-LAILA/blob/88d4085adf71a32edf4b622f7356ba11d0291055/docs/MASTERPLAN.md).
 
-## Lưu ý khi tích hợp
+## Cập nhật ngày 17/12/2026
 
-- Hai PR vẫn mở. [PR #75](https://github.com/maithedung79/NeuroStudio-LAILA/pull/75) đã nhận riêng các bản sửa và có chung lịch sử với [PR #91](https://github.com/maithedung79/NeuroStudio-LAILA/pull/91) đến [`6123c4e`](https://github.com/maithedung79/NeuroStudio-LAILA/commit/6123c4e6dab372a49ab2f311af0e8c7bd45ebe4b). Khi đối chiếu hai đầu nhánh, Git báo xung đột mã nguồn ở `apps/web/src/Workspace.tsx` và `src/neurostudio/api.py`. [`3d3fec6`](https://github.com/maithedung79/NeuroStudio-LAILA/commit/3d3fec68c3804a105704a549ba37a45adac53a6e) chỉ chuẩn hóa xuống dòng trong API.
-- Khi đưa thay đổi của [PR #91](https://github.com/maithedung79/NeuroStudio-LAILA/pull/91) vào Web, giữ cả phần khôi phục kiểu CSV cũ và kích thước dự báo trong `run_manifest.py`. Đối chiếu [`40ed883`](https://github.com/maithedung79/NeuroStudio-LAILA/commit/40ed8838859658817f1952b5f44b12a5548d4ac4) với [`c2ffe2d`](https://github.com/maithedung79/NeuroStudio-LAILA/commit/c2ffe2d35cacfadfdf96a61a62f0dfb117a20b03). Chạy lại `tests/browser/local_task_runs.py` và `tests/browser/phase2_modelgraph_ui.py` với PyTorch CPU.
-- `feat/108-phase3` tại [`52c3e4f`](https://github.com/maithedung79/NeuroStudio-LAILA/commit/52c3e4f3508b81f66b651b92ecb8b21e109861ed) tách từ [`e18785d`](https://github.com/maithedung79/NeuroStudio-LAILA/commit/e18785dcad6e2cd680e17ef2f7587a77c81f2130). Các bản sửa Web sau mốc đó chưa nằm trong lịch sử nhánh này. Git báo xung đột ở `src/neurostudio/api.py` khi so với [`8764362`](https://github.com/maithedung79/NeuroStudio-LAILA/commit/8764362b59861a768f88d378d8b3e2ff457b3ff6).
-- Danh sách xung đột lấy từ `git merge-tree` trên các mốc đã ghi, chưa gộp nhánh. Khi có thay đổi giao diện, chạy `npm run build --prefix apps/web` để tạo lại `src/neurostudio/static` từ mã nguồn đã thống nhất.
+Các số liệu trên ghi lại thời điểm trước khi tích hợp. #75 và #91 đã vào main ở `14df85c`. #116 đã tích hợp cả khôi phục kiểu CSV cũ và kích thước dự báo. Xem [bàn giao](HANDOFF.md) cho các bước tiếp theo.
 
 ## [PR #75](https://github.com/maithedung79/NeuroStudio-LAILA/pull/75)
 

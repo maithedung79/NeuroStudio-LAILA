@@ -1,8 +1,6 @@
-# Bàn giao công việc nhóm LAILA · 16/12/2026
+# Bàn giao công việc nhóm LAILA · 17/12/2026
 
-**Đang review** · [#91](https://github.com/maithedung79/NeuroStudio-LAILA/pull/91) trên `fix/local-issues` bao gồm các thay đổi của [#75](https://github.com/maithedung79/NeuroStudio-LAILA/pull/75) đến `88e8501`. Xem [bàn giao](HANDOFF.md) và [hướng dẫn tiếp quản](HUONG_DAN_TIEP_QUAN.md) trước khi sửa.
-
-**Đợt tiếp theo** · [Kế hoạch](MASTERPLAN.md) nối lộ trình [#92](https://github.com/maithedung79/NeuroStudio-LAILA/issues/92) với ba việc mới. Ưu tiên tìm lại lịch sử [#105](https://github.com/maithedung79/NeuroStudio-LAILA/issues/105) và mở rộng CI [#106](https://github.com/maithedung79/NeuroStudio-LAILA/issues/106) song song, rồi nhận diện bản dựng [#107](https://github.com/maithedung79/NeuroStudio-LAILA/issues/107) khi đóng gói. Các mục bên dưới ghi lại lịch sử của nhóm.
+Xem [bàn giao](HANDOFF.md) và [hướng dẫn tiếp quản](HUONG_DAN_TIEP_QUAN.md). Đã gộp các thay đổi Local và Web của #76, #92 cùng #105–#107. Đối chiếu các mục cần nghiệm thu thực tế của #49 và #108 trước khi đóng. Các mục tiếp theo ghi lại lịch sử công việc.
 
 ## Review PR #47
 

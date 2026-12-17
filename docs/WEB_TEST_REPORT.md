@@ -1,5 +1,9 @@
 # Kết quả kiểm thử web
 
+## Kiểm tra #119 · 17/12/2026
+
+Tại `2e095b5` trên Linux, bộ Python cơ bản đạt 311 bài và bỏ qua 24 bài cần thành phần tùy chọn. Ruff đạt. Chromium 156 tái hiện nút đọc cột vẫn bật khi Docker CPU mất kết nối. Tại `b63cc12`, ca `exploration_features` kiểm tra nút bị khóa khi mất kết nối và bật lại sau phục hồi đã đạt. Cả 77 bài Node, kiểm tra kiểu và Vite đều đạt.
+
 ## Kiểm tra Linux cục bộ · 17/12/2026 (#110)
 
 - Trên Debian 13 x86-64, 28 bài thử Docker CPU và broker đạt trong 120,99 giây. Chạy lại bài [đầy đĩa](PRODUCTION.md) với wheel tại `a5286c7` và hai tmpfs 16 MiB, 1 MiB. Cả sao lưu và phục hồi đều trả `ENOSPC`, dọn sạch đích và giữ nguyên mã băm đầu vào. Lần thử lại trên ổ lớn phục hồi đúng từng byte.

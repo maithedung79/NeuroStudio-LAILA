@@ -1,10 +1,22 @@
-# Bàn giao Neuro Studio · 16/12/2026
+# Bàn giao Neuro Studio · 17/12/2026
 
 [Tiếp quản](HUONG_DAN_TIEP_QUAN.md) · [Kế hoạch](MASTERPLAN.md) · [Nghiệm thu Local 1–8](LOCAL_ACCEPTANCE.md) · [Báo cáo kiểm thử](WEB_TEST_REPORT.md) · [Việc nhóm](TEAM_ISSUES.md) · [Cài đặt](LOCAL.md) · [Thử với người mới](NOVICE_USABILITY_SCRIPT.md)
 
-## Tiếp tục review PR #91
+## Bàn giao ngày 17/12/2026
 
-**Bước đầu tiên** là đối chiếu đầu nhánh `fix/local-issues` với [#91](https://github.com/maithedung79/NeuroStudio-LAILA/pull/91) và xem CI cùng các nhận xét mới. Lúc bàn giao, `main` ở `13c8305` và [#75](https://github.com/maithedung79/NeuroStudio-LAILA/pull/75) ở `88e8501` đã nằm trong lịch sử #91. Đã đối chiếu 10 luồng nhận xét của mỗi PR với mã ở `40ed883`. Các sửa đổi có trên #91. Trạng thái thảo luận trên GitHub vẫn để người review quyết định.
+Bắt đầu từ `origin/main` và kiểm tra [PR #119](https://github.com/maithedung79/NeuroStudio-LAILA/pull/119) cùng CI của SHA mới nhất. Nếu tiếp tục sửa PR đang mở, dùng đúng nhánh nguồn của PR đó.
+
+| Mốc tích hợp | Nội dung |
+|---|---|
+| [#75](https://github.com/maithedung79/NeuroStudio-LAILA/pull/75) và [#91](https://github.com/maithedung79/NeuroStudio-LAILA/pull/91) · `14df85c` | Local 1–8, [CI Windows và Ubuntu](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49937309879) |
+| [#116](https://github.com/maithedung79/NeuroStudio-LAILA/pull/116) · `7f9d0c8` | Web 1–3 và Phase 2, gồm các [bản sửa review](REVIEW_HANDOFF.md) |
+| [#117](https://github.com/maithedung79/NeuroStudio-LAILA/pull/117) · `d1b2cf6` | Lịch sử phân trang, nhận diện bản dựng, bảo vệ bản sao lưu, PyTorch và TypeScript |
+| [#118](https://github.com/maithedung79/NeuroStudio-LAILA/pull/118) · `1d9ae49` | So sánh lượt chạy, Model Card, [8 nhóm CI](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49974559994) |
+| [#119](https://github.com/maithedung79/NeuroStudio-LAILA/pull/119) | Thử ZIP, worker cô lập, giao diện Windows và mất kết nối khi đọc cột CSV (`b63cc12`) |
+
+**Chưa đủ bằng chứng nghiệm thu #68.** Cần máy sạch ngắt mạng (#56), Safari và điện thoại thật (#66), [thử với người mới](NOVICE_USABILITY_SCRIPT.md) (#67). Với #110 cần môi trường staging hai UID, HTTPS và SMTP theo [sổ tay vận hành](PRODUCTION.md). Xem [ma trận đã thử](LOCAL_ACCEPTANCE.md) và [kết quả theo bản dựng](WEB_TEST_REPORT.md).
+
+## Lịch sử ngày 16/12/2026
 
 ### Các thay đổi sau `fdd1ae9`
 
