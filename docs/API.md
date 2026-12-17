@@ -167,6 +167,8 @@
   - `GET /api/v1/project-trash`
   - `GET /api/v1/runs`, `GET /api/v1/runs/{id}` (lọc theo quyền sở hữu)
 - **Nhóm ghi (`write_routes`):**
+  - `POST /api/v1/projects?import_job={id}` liên kết dự án đầu tiên với tác vụ nhập hoàn tất của người dùng. Mã bộ dữ liệu phải khớp tác vụ, kể cả khi nhập các tập đã chia sẵn. Gửi lại cùng mã tác vụ trả về dự án hiện có và giữ các thay đổi đã lưu. Tác vụ chưa hoàn tất hoặc sai bộ dữ liệu trả 409. Tác vụ thuộc tài khoản khác trả 403.
+    Khi mất phản hồi, đọc `project_id` của `GET /api/v1/runs/{id}` để xác định dự án. Nhiều dự án có thể dùng chung một CSV. Bỏ tham số `import_job` khi chủ động tạo dự án độc lập.
   - `POST /api/v1/projects` (tự gán `owner_id = current_user.id`, bỏ qua mọi `owner_id` từ client)
   - `PUT /api/v1/projects/{id}`
   - `DELETE /api/v1/projects/{id}`

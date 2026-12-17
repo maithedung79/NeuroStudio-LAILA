@@ -1,5 +1,15 @@
 # Ma trận nghiệm thu bản cục bộ (Local Mode Acceptance Matrix · `#49`–`#68`, `#76`–`#90`)
 
+## Kiểm thử lại tại `172f229` · 17/12/2026
+
+Cả ba gói tạo từ wheel `0.0.1b1+5eca2451d539` đã qua `tests/ops/offline_linux.sh` trên Debian 13 x86-64, chỉ có loopback. Mỗi lần thử dùng thư mục trống, huấn luyện Iris và CSV, đóng ứng dụng rồi đối chiếu dự án và lịch sử sau khi mở lại. Đã nạp UMAP 0.5.7 và PyTorch 2.8.0+cpu ở gói tương ứng. Các số đo này chỉ áp dụng cho môi trường cách ly trên máy thử.
+
+| Gói | MiB | Giây khởi động | SHA-256 |
+|---|---:|---:|---|
+| tabular | 168.5 | 2.3 | `d81167c424e1e55a067001db144a9ccad60c7909c09d0e4ed5a9159afeea22f0` |
+| analysis | 212.3 | 2.3 | `9185059c429e39a895d03227c30bc4d691597f6d8c93c339d6e0d412d5883695` |
+| cpu | 351.7 | 3.7 | `0b3e74c832084409ef379c2ef328342dc0e82407c4a2e953de9d19f44b749695` |
+
 ## Kiểm tra ZIP trong Linux cách ly mạng · 17/12/2026
 
 Trên Debian 13 x86-64, dựng ba ZIP từ wheel tại `a5286c7`, build `0.0.1b1+b7791b9b25c0`. Mỗi lượt dùng một thư mục tạm mới và chỉ có giao diện mạng `lo`. Cả ba đều cài từ ZIP, trả đúng mã bản dựng, huấn luyện Iris và CSV tiếng Việt, giữ cả hai dự án cùng lịch sử sau khi khởi động lại. Đây là thời gian khởi động lần đầu của từng lượt, chưa phải số liệu hiệu năng đại diện.
@@ -17,7 +27,7 @@ uv sync --locked --extra engine --extra dev
 bash tests/ops/offline_linux.sh "$BUNDLE" "$EXPECTED_SHA256"
 ```
 
-Vẫn cần thử máy Windows và Ubuntu sạch ngắt mạng (#56), Safari và điện thoại thật (#66), [quan sát người mới](NOVICE_USABILITY_SCRIPT.md) (#67) và xác nhận nghiệm thu (#49, #68, #76). Các bảng sau ghi lại kết quả ở các bản trước.
+Vẫn cần thử máy Windows và Ubuntu sạch ngắt mạng (#56), Safari và điện thoại thật (#66), [quan sát người mới](NOVICE_USABILITY_SCRIPT.md) (#67) và xác nhận nghiệm thu (#49, #68). Các bảng sau ghi lại kết quả ở các bản trước.
 
 **Bổ sung ngày 16/12/2026** · Xem [kiểm thử ở `40ed883`](WEB_TEST_REPORT.md#kiểm-thử-40ed883) và [bàn giao PR #91](HANDOFF.md). Các bảng phía dưới giữ kết quả theo commit đã ghi. [Issue #105](https://github.com/maithedung79/NeuroStudio-LAILA/issues/105) theo dõi trường hợp danh sách trống khi có 200 tác vụ mới hơn.
 
@@ -128,4 +138,4 @@ Các mục dưới đây được tách riêng để người review nắm rõ t
 2. **Thử nghiệm chuyển máy thứ hai thật sự ngắt mạng (`#56`):** Đã kiểm chứng logic kiểm tra checksum/OS/disk/bootstrap, `UV_OFFLINE=1`, và khởi động lại offline từ ZIP `115.2 MB` trên cùng máy Windows; chưa chép sang một máy vật lý thứ hai hoàn toàn tách mạng.
 3. **Điện thoại vật lý & trình duyệt Safari thật trên macOS/iOS (`#66`):** Đã kiểm thử bằng **WebKit 26.5** trên Windows và viewport **320×568** (**0 `pageerror`**); chưa thử cảm ứng trên thiết bị thật hoặc Apple Safari trên phần cứng Apple.
 4. **Buổi thử nghiệm người dùng mới thật (`#67`):** Kịch bản T1–T7, phiếu quan sát tách riêng và bộ CSV tiếng Việt đã kiểm thử nằm tại [docs/NOVICE_USABILITY_SCRIPT.md](NOVICE_USABILITY_SCRIPT.md) và [docs/fixtures/diem_thi_mau.csv](fixtures/diem_thi_mau.csv); chưa có lượt thử từ người dùng thật.
-5. **Review PR, quyết định hợp nhất và sign-off phát hành (`#68`):** Giữ nguyên trạng thái mở cho PR `#75`, PR của `fix/local-issues` và toàn bộ issue `#49`–`#68`, `#76`–`#90`, **không tự merge hay đóng issue**.
+5. **Nghiệm thu phát hành (#68)** · #75 và #91 đã gộp. Ghi nhận kết quả thực địa trước khi ký nghiệm thu.
