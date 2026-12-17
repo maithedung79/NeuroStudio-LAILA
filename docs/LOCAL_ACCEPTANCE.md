@@ -20,6 +20,8 @@ Thời gian từ lúc chạy launcher đến khi API sẵn sàng, sau giải né
 | VI/EN, ba giao diện, 320 và 1440 px | Tab trong menu, Escape trả tiêu điểm, Enter tải JSON chẩn đoán ẩn danh | [local_a11y_and_help.py](../tests/browser/local_a11y_and_help.py) |
 | Bản nháp, so sánh, xuất và phục hồi | Tải JSON bằng bàn phím, so sánh cùng tập validation, chạy Python xuất ra, kiểm tra hai kết quả phục hồi và huấn luyện lại | [local_journey.py](../tests/browser/local_journey.py) |
 
+Chạy thêm trên Firefox 153.0 và WebKit 26.5 ở Debian 13 với cùng wheel. Cả hai đạt `local_a11y_and_help.py` và ca CSV rỗng, tệp hỏng, sửa, nhập lại và huấn luyện trong `local_import.py`. Firefox cho phép Tab tới vùng cuộn của menu trước khi tới nút đầu tiên. Chromium và WebKit chuyển thẳng tới nút.
+
 Đợt này chưa có máy Windows ngắt mạng, Ubuntu cài trực tiếp, người mới làm T1–T7 hoặc kiểm tra đủ bốn trạng thái trên mỗi màn hình. Cần đo riêng các ca đó trước khi ký #68.
 
 

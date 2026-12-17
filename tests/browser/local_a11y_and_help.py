@@ -180,7 +180,11 @@ def run_a11y_suite(page, url: str, tmp_dir: Path) -> None:
     expect(drawer).to_be_visible()
     expect(drawer.locator(".close-drawer")).to_be_focused()
     page.keyboard.press("Tab")
-    expect(drawer.get_by_role("navigation").get_by_role("button").first).to_be_focused()
+    navigation = drawer.get_by_role("navigation")
+    # Firefox includes the scrollable navigation region in the Tab order.
+    if navigation.evaluate("element => element === document.activeElement"):
+        page.keyboard.press("Tab")
+    expect(navigation.get_by_role("button").first).to_be_focused()
     page.keyboard.press("Escape")
     expect(drawer).to_be_hidden()
     focused_cls = page.evaluate("() => document.activeElement?.className || ''")
