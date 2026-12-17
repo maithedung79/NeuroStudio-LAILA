@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { StudioApi } from './auth/bootstrap/session';
 import { getLanguage } from './i18n';
 import type { RunHistoryPage, RunSummary } from './types';
@@ -70,22 +70,11 @@ export function useRunHistory({
   const ticketRef = useRef(0);
   const unloadingRef = useRef(false);
 
-  useEffect(() => {
-    const onUnload = () => {
-      unloadingRef.current = true;
-      ticketRef.current++;
-    };
-    window.addEventListener('pagehide', onUnload);
-    return () => {
-      window.removeEventListener('pagehide', onUnload);
-      ticketRef.current++;
-    };
-  }, []);
-
   const fetchFirstPage = useCallback(async () => {
-    if (!enabled) return;
+    if (!enabled || unloadingRef.current) return;
     const ticket = ++ticketRef.current;
     setLoading(true);
+    setLoadingMore(false);
     setError('');
     try {
       const path = buildRunHistoryPath({
@@ -110,19 +99,33 @@ export function useRunHistory({
     }
   }, [api, enabled, limit, projectId, stableKinds, state]);
 
-  useEffect(() => {
-    if (!enabled) {
-      setFetched([]);
-      setTotal(0);
-      setHasMore(false);
-      setNextCursor(null);
-      setError('');
-      setLoading(false);
-      setLoadingMore(false);
-      return;
-    }
+  useLayoutEffect(() => {
+    // Never render a previous project/filter's rows or cursor during a new request.
+    setFetched([]);
+    setTotal(0);
+    setHasMore(false);
+    setNextCursor(null);
+    setError('');
+    setLoading(false);
+    setLoadingMore(false);
+    const onHide = () => {
+      unloadingRef.current = true;
+      ticketRef.current++;
+    };
+    const onShow = () => {
+      if (!unloadingRef.current) return;
+      unloadingRef.current = false;
+      void fetchFirstPage();
+    };
+    window.addEventListener('pagehide', onHide);
+    window.addEventListener('pageshow', onShow);
     void fetchFirstPage();
-  }, [enabled, fetchFirstPage]);
+    return () => {
+      window.removeEventListener('pagehide', onHide);
+      window.removeEventListener('pageshow', onShow);
+      ticketRef.current++;
+    };
+  }, [fetchFirstPage]);
 
   const loadMore = useCallback(async () => {
     if (!enabled || !hasMore || !nextCursor || loading || loadingMore) return;

@@ -140,6 +140,19 @@ def run_history_e2e(args: argparse.Namespace) -> None:
                         len(history_requests),
                         history_requests,
                     )
+                    # A restored page must resume history queries after pagehide.
+                    with page.expect_response("**/runs/history?*") as resumed:
+                        page.evaluate("""() => {
+                          for (const name of ['pagehide', 'pageshow']) {
+                            window.dispatchEvent(new PageTransitionEvent(name, {persisted: true}));
+                          }
+                        }""")
+                    assert resumed.value.ok
+                    # SessionGate rechecks identity and opens the home screen on restore.
+                    page.locator(".open-project").first.click()
+                    expect(page.locator(".run-status")).to_contain_text(old_train_code, timeout=15000)
+                    page.get_by_role("button", name="Khám phá dữ liệu", exact=True).click()
+                    expect(exp_btn).to_be_visible()
                     assert not page_errors, page_errors
             finally:
                 browser.close()
