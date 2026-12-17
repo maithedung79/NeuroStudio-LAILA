@@ -94,3 +94,13 @@ def test_run_browser_suite_redacts_secrets_and_propagates_failures(tmp_path, mon
     for leaked in ("topsecretvalue", "leakme", "user@example.org", "Users\\alice"):
         assert leaked not in raw
     assert "<redacted>" in raw and "<email>" in raw and "<home>" in raw
+
+
+def test_failure_keeps_browser_step_without_dumping_accessibility_tree():
+    output = '  File "/home/dev/tests/browser/local_4a_e2e.py", line 71, in reload\n'
+    output += "internal frame\n" * 40 + "AssertionError: missing run\n"
+    output += "Aria snapshot:\n" + "private page data\n" * 50
+    lines = rbs._tail_lines(output)
+    assert "local_4a_e2e.py" in lines[0] and "/home/dev" not in lines[0]
+    assert lines[-1] == "AssertionError: missing run"
+    assert len(lines) <= 25

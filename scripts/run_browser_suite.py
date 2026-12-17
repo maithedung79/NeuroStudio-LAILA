@@ -79,8 +79,13 @@ def resolve_build_id(python_exe: str) -> str:
 
 
 def _tail_lines(output: str, max_lines: int = 25) -> list[str]:
+    # A long accessibility snapshot can hide the assertion and expose page contents.
+    output = output.partition("Aria snapshot:")[0]
     lines = [redact_text(line.rstrip()) for line in output.splitlines() if line.strip()]
-    return lines[-max_lines:]
+    if len(lines) <= max_lines:
+        return lines
+    frames = [line for line in lines if 'File "' in line and "tests/browser/" in line.replace("\\", "/")]
+    return frames[-3:] + lines[-(max_lines - 3):] if frames else lines[-max_lines:]
 
 
 def format_markdown_summary(report: dict) -> str:
