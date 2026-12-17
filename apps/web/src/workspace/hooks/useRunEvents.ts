@@ -68,6 +68,13 @@ export function useRunEvents({
       resumeTimer = window.setTimeout(load, 3000);
     };
 
+    const visibility = () => {
+      stop();
+      if (document.visibilityState !== 'hidden') void load();
+    };
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('pageshow', visibility);
+    window.addEventListener('online', visibility);
     window.addEventListener('beforeunload', pauseForUnload);
     window.addEventListener('pagehide', stop);
 
@@ -130,6 +137,9 @@ export function useRunEvents({
 
     void load();
     return () => {
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('pageshow', visibility);
+      window.removeEventListener('online', visibility);
       window.removeEventListener('beforeunload', pauseForUnload);
       window.removeEventListener('pagehide', stop);
       stop();

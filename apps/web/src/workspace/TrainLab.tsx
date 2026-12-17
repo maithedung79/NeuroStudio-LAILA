@@ -141,7 +141,7 @@ export function TrainLab({
               label={t('ETA · ƯỚC TÍNH')}
               value={
                 active && lastMetric?.epoch_seconds
-                  ? ((draft.training.epochs - lastMetric.epoch) * lastMetric.epoch_seconds).toFixed(0) + ' s'
+                  ? (Math.max(0, (run?.spec.project?.training.epochs ?? lastMetric.epoch) - lastMetric.epoch) * lastMetric.epoch_seconds).toFixed(0) + ' s'
                   : '-'
               }
             />
