@@ -1,5 +1,15 @@
 # Kết quả kiểm thử web
 
+## Phase 4 · kiểm tra cục bộ cho #110
+
+Trên Debian 13 x86-64, thử wheel tích hợp `0.0.1b1+b467e7a845ed` và wheel trước `0.0.1b1+9c7437ec05b1`, Python 3.12.14 với httpx 0.28.1 trong hai môi trường thử. [Kịch bản tải](../tests/ops/load_rehearsal.py) dùng loopback, dữ liệu tổng hợp và hộp thư bộ nhớ.
+
+- Với 3 tài khoản × 2 vòng, hoàn tất trong 9,2 giây, 6 lượt lưu, 21 sự kiện SSE và 0 HTTP 5xx. Độ trễ lưu trung vị 16,49 ms, tối đa 47,38 ms. Thời gian chờ trung vị 3,187 giây, tối đa 4,252 giây.
+- Mô phỏng mất broker vẫn đọc và lưu được dự án. Tính toán mới nhận 503, số lần chuyển sang chạy trên web bằng 0. Readiness trở lại 200. Quay lui qua hai wheel khôi phục đúng hai phiên bản và vô hiệu phiên đăng nhập cũ.
+- [Bài đầy đĩa](../tests/ops/disk_full.py) trong hai tmpfs 16 MiB và 1 MiB nhận ENOSPC cho cả sao lưu và khôi phục, dọn sạch đầu ra, giữ nguyên đầu vào và khôi phục đúng từng byte khi thử lại.
+
+**Chưa chốt vận hành web.** Đo lại trên staging theo [PRODUCTION.md](PRODUCTION.md), gồm hai UID tách biệt, HTTPS, SMTP, lịch chạy timer thực tế, cgroup v2, gián đoạn được phép và thời gian phục hồi. Giữ #110 và #108 mở đến khi có bằng chứng.
+
 ## Diễn tập Linux #110 · 17/12/2026
 
 Debian 13 x86-64, Python 3.12.14, mã ứng dụng `ebad099`. Bốn unit backup và ops-check qua `systemd-analyze verify` với venv gắn ở `/opt/laila/venv` trong namespace tạm. [disk_full.py](../tests/ops/disk_full.py) trên tmpfs 16 MiB và 1 MiB gây ENOSPC thật khi sao lưu và phục hồi. Cả hai lần thư mục đích sạch, đầu vào nguyên vẹn và lần thử lại khớp từng byte.

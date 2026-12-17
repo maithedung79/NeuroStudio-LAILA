@@ -4,7 +4,7 @@
 
 ## Bàn giao ngày 17/12/2026
 
-Bắt đầu từ `origin/main` và kiểm tra [PR #119](https://github.com/maithedung79/NeuroStudio-LAILA/pull/119) cùng CI của SHA mới nhất. Nếu tiếp tục sửa PR đang mở, dùng đúng nhánh nguồn của PR đó.
+Bắt đầu từ `origin/main`. #119 đã gộp tại `7764751`, [#120](https://github.com/maithedung79/NeuroStudio-LAILA/pull/120) tại `fc73e3f` và [#121](https://github.com/maithedung79/NeuroStudio-LAILA/pull/121) tại `209a354`. Xem [Phase 4](MASTERPLAN.md) để đối chiếu bốn PR kỹ thuật và hai luồng nghiệm thu.
 
 | Mốc tích hợp | Nội dung |
 |---|---|
@@ -18,7 +18,7 @@ Bắt đầu từ `origin/main` và kiểm tra [PR #119](https://github.com/mait
 
 ### [PR #120](https://github.com/maithedung79/NeuroStudio-LAILA/pull/120) · Khôi phục dự án nhập CSV
 
-Sau #119, kiểm tra SHA và CI của #120. Bản sửa `c173a27` tích hợp lại `7c17197` từ nhánh bàn giao #83. Tại `172f229`, Chromium 156 đã qua [ca mất phản hồi khi hai dự án dùng chung CSV](../tests/browser/local_import.py). Kiểm tra hai tài khoản xác nhận mã 403 khi dùng tác vụ của người khác, 409 khi chọn sai dữ liệu và chỉ có một dự án khi gửi lại yêu cầu hợp lệ. Xem [hợp đồng API](API.md) và [thử nghiệm nâng cấp](WEB_TEST_REPORT.md).
+Bản sửa `c173a27` tích hợp lại `7c17197` từ nhánh bàn giao #83. Tại `172f229`, Chromium 156 đã qua [ca mất phản hồi khi hai dự án dùng chung CSV](../tests/browser/local_import.py). Kiểm tra hai tài khoản xác nhận mã 403 khi dùng tác vụ của người khác, 409 khi chọn sai dữ liệu và chỉ có một dự án khi gửi lại yêu cầu hợp lệ. Xem [hợp đồng API](API.md) và [thử nghiệm nâng cấp](WEB_TEST_REPORT.md).
 
 ## Lịch sử ngày 16/12/2026
 

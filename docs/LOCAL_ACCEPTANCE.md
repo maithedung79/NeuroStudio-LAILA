@@ -1,5 +1,27 @@
 # Ma trận nghiệm thu bản cục bộ (Local Mode Acceptance Matrix · `#49`–`#68`, `#76`–`#90`)
 
+## Phase 4 · kiểm tra trước khi chốt SHA phát hành
+
+Trên Debian 13 x86-64, Python 3.12, dùng kho tạm, dữ liệu tổng hợp. Bản tích hợp thử ghép các thay đổi của [#127](https://github.com/maithedung79/NeuroStudio-LAILA/pull/127), [#128](https://github.com/maithedung79/NeuroStudio-LAILA/pull/128), [#130](https://github.com/maithedung79/NeuroStudio-LAILA/pull/130) và [#131](https://github.com/maithedung79/NeuroStudio-LAILA/pull/131) trên nền `209a354`. Build ID xác định nội dung đã thử. Khi chốt ứng viên, ghi lại SHA của main và đối chiếu Build ID trước khi dùng kết quả này.
+
+| Ca | Quan sát | Kết luận |
+|---|---|---|
+| #56 · tải và chuyển ZIP | Dựng wheel tại `5f28f5e`. Chromium 156 tải ZIP bảng 168,5 MiB ở 320 px, SHA-256 `64926ebf8ab32fb63a320115b2b6d0c5546021e540f74b040fd90d4c99e4c8c5` khớp kết quả job. Cùng ZIP chạy với Python 3.12.16 trong Bubblewrap chỉ có lo. API mở sau 3,4 giây, build `0.0.1b1+aa77ff2e98b7`. Sau khi mở lại, hai dự án và đánh giá Iris, CSV có nhãn tiếng Việt ở cột giữa khớp | Đạt trong namespace Linux |
+| #56 · nâng cấp và quay lui | [local_upgrade.py](../tests/browser/local_upgrade.py) từ `0.0.1b1+9c7437ec05b1` sang bản tích hợp `0.0.1b1+b467e7a845ed`, sau đó khôi phục vào thư mục mới với bản trước. Hai phiên bản dự án, hai lượt CSV, tiến độ học, mã băm nguồn, dự đoán và huấn luyện lại khớp | Đạt trên Chromium 156 |
+| #66 · bàn phím, giao diện và chẩn đoán | [local_a11y_and_help.py](../tests/browser/local_a11y_and_help.py) đạt trên Chromium 156, Firefox 153 và WebKit 26.5 với bản tích hợp. Kiểm tra mẫu VI/EN, ba chủ đề, Tab, Enter, Escape, khôi phục tiêu điểm, tải chẩn đoán và tràn ngang ở 320/1440 px | Đạt các ca mẫu trên viewport giả lập |
+| #67 · người mới | [Kịch bản T1–T7 và phiếu quan sát](NOVICE_USABILITY_SCRIPT.md) đã có. Chưa có người thử trong đợt này | Chưa chạy |
+| #68 và #49 · phát hành cá nhân | Cần máy sạch Windows x64 và Ubuntu x86-64 ngắt mạng cho từng profile, đủ trạng thái từng màn hình, Safari, điện thoại thật và kết quả #67 | Chưa đủ bằng chứng |
+
+Để tái hiện #125, dùng một đường dẫn mới cho cả ZIP và tệp SHA-256, đồng thời bảo đảm ổ chứa kho thử còn trống ít nhất 3 GiB. Từ gốc kho với Playwright và biến `WHEEL_PYTHON` trỏ tới Python đã cài wheel tương ứng, chạy các lệnh sau trên Linux.
+
+```bash
+python tests/browser/local_journey.py --python "$WHEEL_PYTHON" --offline-zip dist/laila-local.zip
+digest=$(cat dist/laila-local.zip.sha256)
+bash tests/ops/offline_linux.sh dist/laila-local.zip "$digest"
+```
+
+Tệp SHA-256 dùng cho thử nghiệm toàn vẹn nội bộ. Khi chuyển bản cài ra máy khác, lấy mã băm từ kênh tin cậy của bên phát hành.
+
 ## Đợt thử #56, #66, #68 · 17/12/2026
 
 Mã ứng dụng `ebad099`, kiểm thử launcher `7600081`, build `0.0.1b1+3b8d1a0528fb`. Linux x86-64, UID 1000, đường dẫn `LAILA thử` và `Kho dữ liệu`. Docker Ubuntu 24.04.5 dùng image `ubuntu:24.04` digest `sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18`. Mỗi lần tạo container mới. Wheel và ZIP chạy với `--network=none`, kiểm tra duy nhất giao diện lo. Trên Debian 13, ZIP chạy trong namespace mạng riêng bằng [offline_linux.sh](../tests/ops/offline_linux.sh).

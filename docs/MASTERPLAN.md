@@ -4,7 +4,26 @@
 
 Người mới có thể tự nhập dữ liệu, kiểm tra nhãn, huấn luyện hai mô hình, chọn mô hình phù hợp và dự đoán từ trình duyệt. Khi đổi máy, họ chạy được mã Python đã xuất và khôi phục được dự án. Nếu có lỗi, họ biết dữ liệu nào đã lưu và có thể thử lại an toàn.
 
-## Kế hoạch sau PR #91
+## Phase 4 · LAILA Beta 2
+
+[Milestone](https://github.com/maithedung79/NeuroStudio-LAILA/milestone/1) · [Kế hoạch và tiêu chí #126](https://github.com/maithedung79/NeuroStudio-LAILA/issues/126) · [Nghiệm thu cá nhân](LOCAL_ACCEPTANCE.md) · [Nghiệm thu web](WEB_TEST_REPORT.md)
+
+Mốc đối chiếu là `209a354`, sau khi tích hợp #116–#121. Mỗi dòng có nhánh kiểm thử riêng. Xác nhận SHA ở thẻ Checks trước khi dùng kết quả cho bản ứng viên.
+
+| Việc | PR và kiểm tra | Phụ thuộc |
+|---|---|---|
+| #122 · Bảo vệ thư mục đích, bộ cài đã có và tệp tạm | [#127](https://github.com/maithedung79/NeuroStudio-LAILA/pull/127) · [Kiểm tra](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/50018537168) | Trước #125 |
+| #123 · Giữ checksum khi xóa ZIP lỗi, chặn dọn đồng thời | [#128](https://github.com/maithedung79/NeuroStudio-LAILA/pull/128) · [Kiểm tra](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/50018934155) | Trước diễn tập #110 |
+| #124 · Chọn −RMSE trong kiểm tra chéo và kiểm tra đầu vào | [#130](https://github.com/maithedung79/NeuroStudio-LAILA/pull/130) · [Kiểm tra](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/50019546460) | Trước rà soát #66 |
+| #125 · Đối chiếu SHA-256 khi tải, cài và mở lại ZIP | [#131](https://github.com/maithedung79/NeuroStudio-LAILA/pull/131) · [Kiểm tra](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/50019568593) | Sau #122, trước #56 |
+
+**Bản cá nhân chưa đủ bằng chứng phát hành.** Chọn một SHA của main sau khi tích hợp, ghi Build ID và SHA-256 của từng gói theo hệ điều hành. Thử cài trên máy sạch ngắt mạng (#56), kiểm tra bàn phím và thiết bị thật (#66), tổ chức [T1–T7 với người mới](NOVICE_USABILITY_SCRIPT.md) (#67). Tổng hợp riêng từng cấu hình ở #68 trước khi quyết định #49.
+
+**Web chưa đủ bằng chứng vận hành.** Kiểm tra hai UID, HTTPS, SMTP TLS, timer, sao lưu và diễn tập mất broker trên staging được cấp phép theo [sổ tay](PRODUCTION.md). Ghi RTO, RPO, tải thực và kết quả quay lui ở #110 trước khi quyết định #108. Mốc Beta 2 chưa xác định phiên bản phát hành.
+
+[Lộ trình Local sau Beta 2](https://github.com/maithedung79/NeuroStudio-LAILA/issues/129) bắt đầu bằng đo hiệu năng kho mẫu A0. Giữ các phép đo này tách khỏi quyết định phát hành trên.
+
+## Lịch sử kế hoạch sau PR #91 · `14df85c`
 
 **Cập nhật ngày 16/12/2026.** Theo dõi bản cá nhân ở [#49](https://github.com/maithedung79/NeuroStudio-LAILA/issues/49) và [#76](https://github.com/maithedung79/NeuroStudio-LAILA/issues/76), giai đoạn nhiều người dùng ở [#92](https://github.com/maithedung79/NeuroStudio-LAILA/issues/92). Nhánh [#91](https://github.com/maithedung79/NeuroStudio-LAILA/pull/91) đã chứa toàn bộ [#75](https://github.com/maithedung79/NeuroStudio-LAILA/pull/75) đến `88e8501`. Khi tích hợp vào `main`, chỉ lấy mỗi thay đổi một lần. Đối chiếu [bàn giao](HANDOFF.md) và [ma trận nghiệm thu](LOCAL_ACCEPTANCE.md) trước khi chốt bản cài.
 
