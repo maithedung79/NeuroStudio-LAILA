@@ -8,7 +8,10 @@ import { Welcome } from './Welcome';
 import { EmailFlow } from './EmailFlow';
 import { bootstrap, confirmSession, emailLink, workspaceApi, WorkspaceError } from './session';
 import type { BrowserSession, WorkspaceSession } from './session';
-import { clearAccountDrafts, clearOtherAccountDrafts, defaultSessionStorage } from '../../projects/draftStorage';
+import {
+  clearAccountDrafts, clearOtherAccountDrafts, defaultSessionStorage, draftStorageKey,
+  pruneExpiredAccountDrafts,
+} from '../../projects/draftStorage';
 
 export type Preferences = {
   language: Language;
@@ -70,8 +73,8 @@ export function SessionGate({ children }: { children: (props: WorkspaceSession &
     try {
       const session = await bootstrap(fetch);
       if (generation.current !== request) return;
-      if (session.current) clearOtherAccountDrafts(defaultSessionStorage(), session.current.user.id);
-      else if (session.accounts) clearAccountDrafts(defaultSessionStorage());
+      if (session.current) clearOtherAccountDrafts(defaultSessionStorage(), session.current);
+      else clearAccountDrafts();
       setBrowser(session);
       if (session.current || !session.accounts) setMessage(null);
       else if (session.expired) setMessage('expired');
@@ -102,11 +105,33 @@ export function SessionGate({ children }: { children: (props: WorkspaceSession &
   }, [sync]);
 
   useEffect(() => {
-    if (!browser?.current) return;
-    const remaining = browser.current.expires_at * 1000 - Date.now();
-    const timer = window.setTimeout(() => void sync(), Math.min(2147483647, Math.max(1000, remaining + 100)));
+    if (!browser?.current) {
+      let timer: number | undefined;
+      const prune = () => {
+        const next = pruneExpiredAccountDrafts();
+        if (next !== undefined) {
+          timer = window.setTimeout(prune, Math.min(2147483647, Math.max(1, next - Date.now())));
+        }
+      };
+      prune();
+      return () => window.clearTimeout(timer);
+    }
+    const deadline = browser.current.expires_at * 1000;
+    let timer: number;
+    function checkExpiry() {
+      const remaining = deadline - Date.now();
+      if (remaining > 0) {
+        timer = window.setTimeout(checkExpiry, Math.min(2147483647, remaining + 100));
+        return;
+      }
+      clearAccountDrafts();
+      void sync();
+    }
+    timer = window.setTimeout(checkExpiry, Math.min(2147483647, Math.max(1000, deadline - Date.now() + 100)));
     function onVisible() {
-      if (document.visibilityState === 'visible') void sync(false);
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() >= deadline) checkExpiry();
+      else void sync(false);
     }
     document.addEventListener('visibilitychange', onVisible);
     return () => {
@@ -137,12 +162,11 @@ export function SessionGate({ children }: { children: (props: WorkspaceSession &
         retry={() => void sync()}
         onAuthenticated={async ({ user }) => {
           if (!browser) return;
-          clearOtherAccountDrafts(defaultSessionStorage(), user.id);
+          clearAccountDrafts();
           const request = ++generation.current;
           try {
             const current = await confirmSession(browser, user.id);
             if (generation.current !== request) return;
-            clearOtherAccountDrafts(defaultSessionStorage(), current.user.id);
             setBrowser({ ...browser, current, expired: false });
             setMessage(null);
             announce('account');
@@ -231,7 +255,10 @@ function BoundWorkspace({
         parentSignal?.removeEventListener('abort', onParentAbort);
       });
     };
-    const request = workspaceApi(session, trackedFetch, controller.signal, () => void sync());
+    const request = workspaceApi(session, trackedFetch, controller.signal, ended => {
+      if (ended) clearAccountDrafts();
+      void sync();
+    });
     return async (path: string, body?: unknown, method?: string) => {
       try {
         const data = await request(path, body, method);
@@ -245,6 +272,7 @@ function BoundWorkspace({
   return children({
     api,
     user: session.current?.user ?? null,
+    accountDraftKey: session.current ? draftStorageKey({ kind: 'account', session: session.current }) : undefined,
     updateProfile: (profile) => {
       if (!controller.signal.aborted) onProfile(profile);
     },
@@ -257,11 +285,10 @@ function BoundWorkspace({
     logout: async () => {
       try {
         await session.client.logout();
-        clearAccountDrafts(defaultSessionStorage());
         if (!controller.signal.aborted) onExit('logout');
       } catch (error) {
         if (error instanceof AuthClientError && (error.status === 401 || error.code === 'CSRF_REJECTED')) {
-          clearAccountDrafts(defaultSessionStorage());
+          if (error.status === 401 && error.code !== 'SESSION_REQUIRED') clearAccountDrafts();
           await sync();
         } else throw error;
       }

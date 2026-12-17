@@ -32,6 +32,16 @@ def test_multi_account_load_rehearsal_and_fault_drills(tmp_path):
     assert rollback_report["rollback_verified_revisions"] == [1, 2]
     assert rollback_report["rollback_session_invalidated"] is True
     assert rollback_report["cross_wheel_verified"] is False
+    assert rollback_report["external_python_used"] is False
+
+
+def test_same_interpreter_is_not_a_cross_wheel_rollback(tmp_path):
+    report = run_disk_full_and_rollback_rehearsal(tmp_path, legacy_python=sys.executable)
+    assert report["rollback_verified_revisions"] == [1, 2]
+    assert report["cross_wheel_verified"] is False
+    assert report["external_python_used"] is True
+    assert report["cross_build_verified"] is False
+    assert report["legacy_build_sha256"] == report["current_build_sha256"]
 
 
 def test_rollback_verification_detects_missing_v1_in_versions_table_and_supports_external_python(tmp_path):

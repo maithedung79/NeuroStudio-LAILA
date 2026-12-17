@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 
 root = Path(__file__).resolve().parents[1]
 if not (root / "src/neurostudio/static/index.html").exists():
@@ -16,10 +17,9 @@ uv = os.environ.get("NEUROSTUDIO_UV", "uv")
 venv = root / ".venv"
 python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 if not python.exists():
-    probe = root / ".laila-write-probe"
     try:
-        probe.write_text("ok", encoding="utf-8")
-        probe.unlink(missing_ok=True)
+        with tempfile.NamedTemporaryFile(dir=root, prefix=".laila-write-") as probe:
+            probe.write(b"ok")
     except OSError as exc:
         raise SystemExit(
             f"WRITE_PERMISSION_DENIED: Không có quyền ghi vào '{root}'. Hãy giải nén LAILA sang thư mục người dùng có quyền ghi rồi thử lại. ({exc})"

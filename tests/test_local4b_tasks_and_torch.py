@@ -109,6 +109,48 @@ def test_60_layers_negative_reduce_dims_and_graph_validation() -> None:
     assert rep["ok"] is True
 
 
+@pytest.mark.parametrize("variant", ["unicode", "spacing"])
+def test_63_equivalent_vietnamese_text_cannot_cross_splits(tmp_path: Path, variant: str) -> None:
+    def equivalent(text):
+        if variant == "unicode":
+            return unicodedata.normalize("NFD", text)
+        return text.replace("!", " !")
+
+    csv = tmp_path / "text.csv"
+    lines = ["text,label"]
+    for label in ("tốt", "kém"):
+        for i in range(10):
+            line = f"Tiếng Việt {label} {i}!,{label}"
+            lines.extend([line, equivalent(line)])
+    csv.write_text("\n".join(lines), encoding="utf-8")
+    manifest = task_datasets.create_text_csv(csv, tmp_path / "import", seed=42)
+    data = tasks.load_dataset(manifest)
+    assert data["labels"] == ["kém", "tốt"]
+    assert data["deduplication"]["removed"] == 20
+    assert sum(data["counts"].values()) == 20
+    seen = set()
+    for rows in data["splits"].values():
+        for row in rows:
+            key = tuple(tasks.tokens(row["text"]))
+            assert key not in seen
+            seen.add(key)
+
+    # A manually supplied manifest bypasses CSV import. Check it independently.
+    raw = json.loads(manifest.read_text(encoding="utf-8"))
+    original = raw["splits"]["train"][0]["text"]
+    raw["splits"]["test"][0]["text"] = equivalent(original)
+    for task in ("text_classification", "text_generation"):
+        raw["task"] = task
+        manifest.write_text(json.dumps(raw), encoding="utf-8")
+        with pytest.raises(ValueError, match="DATASET_LEAKAGE"):
+            tasks.load_dataset(manifest)
+
+    lines[2] = lines[2].rsplit(",", 1)[0] + ",kém"
+    csv.write_text("\n".join(lines), encoding="utf-8")
+    with pytest.raises(ValueError, match="LABEL_CONFLICT"):
+        task_datasets.create_text_csv(csv, tmp_path / "conflict")
+
+
 def test_61_to_65_dataset_contracts_and_rejections(tmp_path: Path) -> None:
     # 1. Text CSV with UTF-8 BOM + mixed NFC/NFD Vietnamese + stripped labels
     nfc = unicodedata.normalize("NFC", "tiếng Việt rất hay")
@@ -419,6 +461,57 @@ def test_60_to_65_api_torch_fallback_and_resume_guards(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _cpu_image_project(tmp_path):
+    # Synthetic 2-class image folder for PyTorch CNN train -> stop/resume -> export parity
+    img_root = tmp_path / "img_cls"
+    for cls_idx, (cname, rgb) in enumerate([("red", (180, 20, 20)), ("blue", (20, 20, 180))]):
+        for j in range(6):
+            _write_png(img_root / cname / f"{cls_idx}_{j}.png", (32, 32), (rgb[0] + j * 5, rgb[1] + j * 3, rgb[2]))
+    desc = {"id": "custom_imgs", "kind": "images", "name": "imgs", "path": str(img_root), "hash": "custom-img-v1"}
+
+    proj = template("cifar10")
+    proj.classes = 2
+    proj.data.dataset_id = "custom_imgs"
+    mg = next(g for g in proj.graphs if g.kind == "model")
+    next(n for n in mg.nodes if n.type == "Linear").params["out_features"] = 2
+    proj.training.epochs = 2
+    proj.training.batch_size = 4
+    proj.training.device = "cpu"
+    return proj, desc
+
+
+@pytest.mark.parametrize(("epochs", "min_lr"), [(3, 0.0), (5, 0.0001)])
+def test_60_resume_completed_cosine_recomputes_lr_and_updates_weights(tmp_path, epochs, min_lr):
+    torch = pytest.importorskip("torch")
+    project, desc = _cpu_image_project(tmp_path)
+    project.training.scheduler = "CosineAnnealingLR"
+    project.training.min_lr = min_lr
+    first = tmp_path / "first"
+    portable.train(compile_project(project, first / "compiled"), desc, first)
+    previous = torch.load(first / "last.pt", map_location="cpu", weights_only=False)
+    assert previous["optimizer"]["param_groups"][0]["lr"] == pytest.approx(min_lr)
+
+    project.training.epochs = epochs
+    resumed = tmp_path / "resumed"
+    rates = []
+    portable.train(
+        compile_project(project, resumed / "compiled"),
+        desc,
+        resumed,
+        resume=first / "last.pt",
+        emit=lambda kind, row: rates.append(row["lr"]) if kind == "metric" else None,
+    )
+    expected = [
+        min_lr + (project.training.learning_rate - min_lr) * (1 + math.cos(math.pi * i / epochs)) / 2
+        for i in range(previous["epoch"], epochs)
+    ]
+    assert rates == pytest.approx(expected)
+    checkpoint = torch.load(resumed / "last.pt", map_location="cpu", weights_only=False)
+    assert checkpoint["scheduler"]["T_max"] == checkpoint["scheduler"]["last_epoch"] == epochs
+    assert checkpoint["optimizer"]["param_groups"][0]["lr"] == pytest.approx(min_lr)
+    assert any(not torch.equal(weight, checkpoint["model"][k]) for k, weight in previous["model"].items())
+
+
 def test_60_torch_graph_layers_resume_and_export(tmp_path: Path, monkeypatch) -> None:
     torch = pytest.importorskip("torch")
     from neurostudio.engine.layers import make_layer
@@ -438,21 +531,7 @@ def test_60_torch_graph_layers_resume_and_export(tmp_path: Path, monkeypatch) ->
         assert ["B", *out.shape[1:]] == expected_shape
         assert sum(p.numel() for p in mod.parameters() if p.requires_grad) == expected_count, name
 
-    # Synthetic 2-class image folder for PyTorch CNN train -> stop/resume -> export parity
-    img_root = tmp_path / "img_cls"
-    for cls_idx, (cname, rgb) in enumerate([("red", (180, 20, 20)), ("blue", (20, 20, 180))]):
-        for j in range(6):
-            _write_png(img_root / cname / f"{cls_idx}_{j}.png", (32, 32), (rgb[0] + j * 5, rgb[1] + j * 3, rgb[2]))
-    desc = {"id": "custom_imgs", "kind": "images", "name": "imgs", "path": str(img_root), "hash": "custom-img-v1"}
-
-    proj = template("cifar10")
-    proj.classes = 2
-    proj.data.dataset_id = "custom_imgs"
-    mg = next(g for g in proj.graphs if g.kind == "model")
-    next(n for n in mg.nodes if n.type == "Linear").params["out_features"] = 2
-    proj.training.epochs = 2
-    proj.training.batch_size = 4
-    proj.training.device = "cpu"
+    proj, desc = _cpu_image_project(tmp_path)
 
     # Interrupt cleanly at epoch 1 so we can resume to epoch 3
     run1 = tmp_path / "run1"
@@ -833,6 +912,30 @@ def test_64_audio_classification_cpu(tmp_path: Path) -> None:
         zf.extractall(aext)
     acli = json.loads(_run_standalone_inference(aext, "--input", str(probe_wav)))
     assert acli["label"] == pred["label"]
+
+
+def test_65_saved_forecast_exposes_only_input_dimensions(tmp_path: Path) -> None:
+    from neurostudio.run_manifest import read_run_manifest
+
+    manifest = {"task": "time_series", "completed": True}
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    job = dict(kind="task_train", state="COMPLETED")
+    assert read_run_manifest(None, job, tmp_path) == manifest
+    config = {"series_scaler": {"window": 4, "horizon": 3, "mean": 12.5, "std": 7.0}}
+    (tmp_path / "config.json").write_text(json.dumps(config), encoding="utf-8")
+    assert read_run_manifest(None, job, tmp_path) == {
+        **manifest, "series_input": {"window": 4, "horizon": 3}
+    }
+    assert read_run_manifest(None, {**job, "state": "RUNNING"}, tmp_path) == manifest
+    assert read_run_manifest(None, {**job, "kind": "task_predict"}, tmp_path) == manifest
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps({"series_scaler": {"window": 4}}), encoding="utf-8")
+    assert read_run_manifest(None, job, tmp_path)["series_input"] == {"window": 4, "horizon": 1}
+    for scaler in (None, [], {"window": True}, {"window": 4, "horizon": -1}, {"window": "4"}):
+        config_path.write_text(json.dumps({"series_scaler": scaler}), encoding="utf-8")
+        assert read_run_manifest(None, job, tmp_path) == manifest
+    (tmp_path / "config.json").write_bytes(b"{")
+    assert read_run_manifest(None, job, tmp_path) == manifest
 
 
 def test_65_time_series_train_only_scaler_and_export_cpu(tmp_path: Path) -> None:

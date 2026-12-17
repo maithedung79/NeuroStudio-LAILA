@@ -252,18 +252,35 @@ def sklearn_model(spec, frame):
 def transform_to_tensor_array(prep, frame, input_shape, mode):
     import numpy as np
     prepared = tabular_inference.categorical_booleans(frame)
-    matrix = prep.transform(prepared)
+    with np.errstate(over="ignore", invalid="ignore"):
+        matrix = prep.transform(prepared)
+    # A high-cardinality column can produce a huge, mostly empty one-hot matrix.
+    width = 1 if matrix.ndim == 1 else matrix.shape[1]
+    expected = math.prod(input_shape[1:])
+    if width != expected:
+        raise ValueError(
+            f"INPUT_SHAPE_MISMATCH: Tiền xử lý tạo {width} đặc trưng nhưng Input cần {input_shape} ({expected} phần tử). Hãy chỉnh shape của block Input."
+        )
     if hasattr(matrix, "toarray"):
-        matrix = matrix.toarray()
-    arr = np.asarray(matrix, dtype=np.float32)
+        try:
+            import psutil
+        except ImportError:
+            pass  # Standalone exports do not require psutil.
+        else:
+            required = matrix.shape[0] * width * np.dtype(np.float32).itemsize
+            if required > psutil.virtual_memory().available * 0.6:
+                raise ValueError("MEMORY_BUDGET: Tensor đầu vào vượt ngân sách RAM. Hãy giảm số dòng hoặc số đặc trưng sau mã hóa.")
+    # Check the converted values explicitly, including overflow from finite float64.
+    with np.errstate(over="ignore", invalid="ignore"):
+        if hasattr(matrix, "toarray"):
+            matrix = matrix.astype(np.float32, copy=False).toarray()
+        arr = np.asarray(matrix, dtype=np.float32)
     if arr.ndim == 1:
         arr = arr[:, None]
     if not np.isfinite(arr).all():
-        raise ValueError("NONFINITE: Dữ liệu còn giá trị thiếu hoặc vô hạn sau tiền xử lý. Hãy thêm block Imputer vào DataGraph.")
-    expected = math.prod(input_shape[1:])
-    if arr.shape[1] != expected:
-        raise ValueError(
-            f"INPUT_SHAPE_MISMATCH: Tiền xử lý tạo {arr.shape[1]} đặc trưng nhưng Input cần {input_shape} ({expected} phần tử). Hãy chỉnh shape của block Input."
+        raise tabular_inference.NumericRangeError(
+            "NONFINITE: Dữ liệu sau tiền xử lý còn giá trị thiếu hoặc vượt giới hạn float32. "
+            "Hãy kiểm tra độ lớn của số và thêm block Imputer nếu có giá trị thiếu."
         )
     if mode == "tabular":
         return np.ascontiguousarray(arr.reshape(-1, input_shape[1]), dtype=np.float32)
@@ -464,6 +481,21 @@ def verify_dataset(descriptor):
             if sha(Path(descriptor['path'])/name)!=expected:raise ValueError('DATASET_CHANGED: Nội dung ảnh đã thay đổi.')
 
 
+def _restore_scheduler(scheduler, saved):
+    from torch.optim.lr_scheduler import CosineAnnealingLR
+
+    if isinstance(scheduler, CosineAnnealingLR) and saved["T_max"] != scheduler.T_max:
+        # Checkpoints follow scheduler.step(). The next epoch must start at
+        # the same position on the new curve, even if the old LR reached zero.
+        factor = (1 + math.cos(math.pi * saved["last_epoch"] / scheduler.T_max)) / 2
+        floor = scheduler.eta_min
+        rates = [floor + (base - floor) * factor for base in saved["base_lrs"]]
+        for group, rate in zip(scheduler.optimizer.param_groups, rates, strict=True):
+            group["lr"] = rate
+        saved = {**saved, "T_max": scheduler.T_max, "_last_lr": rates}
+    scheduler.load_state_dict(saved)
+
+
 def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, stop_requested=lambda:False, resume=None, force_cpu_reason=None):
     import numpy as np
     out=Path(out);out.mkdir(parents=True,exist_ok=True)
@@ -546,7 +578,10 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
                 prep.fit(frame.iloc[splits["train"]],y[splits["train"]])
             tmp_prep=out/"preprocessor.pending";joblib.dump(prep,tmp_prep);os.replace(tmp_prep,out/"preprocessor.joblib")
             if not is_regression and labels and len(np.unique(y[splits['train']])) < len(labels):
-                emit("log", dict(message="Tập huấn luyện thiếu lớp. Xác suất của lớp thiếu sẽ bằng 0. Hãy kiểm tra cách chia tập hoặc bật chia phân tầng."))
+                emit("log", dict(message=(
+                    "Tập huấn luyện thiếu lớp. Mô hình PyTorch vẫn có thể dự đoán lớp chưa có mẫu huấn luyện. "
+                    "Hãy kiểm tra cách chia tập hoặc bật chia phân tầng."
+                )))
             x_train=transform_to_tensor_array(prep,frame.iloc[splits["train"]],in_shape,mode)
             x_val=transform_to_tensor_array(prep,frame.iloc[splits["validation"]],in_shape,mode)
             extra_manifest["transformed_features"]=int(math.prod(x_train.shape[1:]))
@@ -633,7 +668,8 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
                 import shutil
                 shutil.copy2(parent_best,out/'best.pt')
             model.load_state_dict(state["model"]);optimizer.load_state_dict(state["optimizer"])
-            if scheduler:scheduler.load_state_dict(state["scheduler"])
+            if scheduler:
+                _restore_scheduler(scheduler, state["scheduler"])
             if amp and state["scaler"]:scaler.load_state_dict(state["scaler"])
             start_epoch=state["epoch"];best=state["best"];bad=state["bad"]
             if start_epoch >= t["epochs"]:
@@ -775,40 +811,26 @@ def evaluate_holdout(spec,descriptor,out,*,save=True):
 
 
 def _predict_torch_tensor(model, x, labels, *, task="classification"):
+    import numpy as np
     import torch
     with torch.inference_mode():
         raw = model(torch.from_numpy(x).float())
         if task == "regression":
+            if not torch.isfinite(raw).all():
+                raise tabular_inference.NumericRangeError("INFERENCE_NUMERIC_RANGE: Kết quả dự đoán không hữu hạn.")
             return [dict(value=float(v)) for v in raw.reshape(-1).numpy()]
         scores = raw.softmax(1).numpy()
+    if not np.isfinite(scores).all():
+        raise tabular_inference.NumericRangeError("INFERENCE_NUMERIC_RANGE: Kết quả dự đoán không hữu hạn.")
     return [dict(label=labels[int(row.argmax())], scores=[float(v) for v in row]) for row in scores]
 
 
 def _predict_torch_batch(model, prep, rows, expected, dtypes, labels, input_shape, mode, *, task="classification"):
-    import pandas as pd
-    known = {name: set(values) for name, values in tabular_inference.fitted_categories(prep, strict_only=True)}
-    results = []
-    valid = []
-    for row in rows:
-        try:
-            item = tabular_inference.validate_row(row, expected, dtypes)
-        except ValueError as exc:
-            results.append({"error": str(exc)})
-            continue
-        unknown = next((name for name, values in known.items() if item[name] not in values), None)
-        if unknown is not None:
-            results.append({"error": "INFERENCE_UNKNOWN_CATEGORY", "column": unknown})
-        else:
-            valid.append(item)
-            results.append(None)
-    if not valid:
-        return results
-    x = transform_to_tensor_array(prep, pd.DataFrame(valid, columns=expected), input_shape, mode)
-    predictions = _predict_torch_tensor(model, x, labels, task=task)
-    positions = (i for i, result in enumerate(results) if result is None)
-    for i, prediction in zip(positions, predictions, strict=True):
-        results[i] = prediction
-    return results
+    def predict_frame(frame):
+        x = transform_to_tensor_array(prep, frame, input_shape, mode)
+        return _predict_torch_tensor(model, x, labels, task=task)
+
+    return tabular_inference.predict_rows(prep, rows, expected, dtypes, predict_frame)
 
 
 def inference(out, sample=None, *, row_errors=False):

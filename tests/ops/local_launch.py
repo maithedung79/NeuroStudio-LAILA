@@ -125,6 +125,16 @@ def main():
             folder = args.bundle.resolve(strict=True)
         else:
             stage(folder)
+        # Only seed our disposable installs, never a directory supplied by a caller.
+        existing_files = []
+        if not args.bundle or args.bundle.is_file():
+            existing_files.append(folder / ".laila-write-probe")
+            if os.name == "nt" and not args.bundle:
+                existing_files.append(folder / ".tools" / ".write-probe")
+            for path in existing_files:
+                path.parent.mkdir(exist_ok=True)
+                with path.open("xb") as out:
+                    out.write(b"keep this file")
         bundle_mb = (
             f"{args.bundle.stat().st_size / (1024 * 1024):.1f} MB"
             if args.bundle and args.bundle.is_file()
@@ -133,6 +143,8 @@ def main():
         t0 = time.monotonic()
         with launch(folder, data, offline=bool(args.bundle), repeat=False) as client:
             boot_seconds = time.monotonic() - t0
+            for path in existing_files:
+                assert path.is_file() and path.read_bytes() == b"keep this file", path
             demo = client.get("templates").raise_for_status().json()["iris"]
             project = client.post("projects", json=demo).raise_for_status().json()
             spec = {"project_id": project["id"], "revision": project["revision"]}

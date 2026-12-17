@@ -212,9 +212,6 @@ export function TaskStudio({
     }));
   }
 
-  const expectedWindow =
-    run?.spec?.config?.series_scaler?.window ?? run?.spec?.dataset?.source?.window ?? seriesWindow;
-
   if (!loaded) {
     return (
       <div className="content">
@@ -309,7 +306,6 @@ export function TaskStudio({
           childBusy={childBusy}
           completedExport={completedExport}
           message={message}
-          expectedWindow={expectedWindow}
           sample={sample}
           setSample={setSample}
           prediction={prediction}

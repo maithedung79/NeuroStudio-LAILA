@@ -1,10 +1,40 @@
 # LAILA Neuro Studio · Kế hoạch từ bản cá nhân đến website
 
-**Ưu tiên ngày 15/12/2026 — hoàn thiện toàn bộ hành trình trên máy cá nhân trước khi mở dịch vụ nhiều người dùng.** Dùng chung giao diện React, API và lõi huấn luyện Python. Giữ `--local` trên loopback, dùng được mà không cần tài khoản. Các thay đổi chung vẫn phải qua kiểm thử cách ly tài khoản.
+**Ưu tiên hoàn thiện hành trình trên máy cá nhân trước khi mở dịch vụ nhiều người dùng.** Dùng chung giao diện React, API và lõi huấn luyện Python. Giữ `--local` trên loopback, dùng được mà không cần tài khoản. Các thay đổi chung vẫn phải qua kiểm thử cách ly tài khoản.
 
 Người mới có thể tự nhập dữ liệu, kiểm tra nhãn, huấn luyện hai mô hình, chọn mô hình phù hợp và dự đoán từ trình duyệt. Khi đổi máy, họ chạy được mã Python đã xuất và khôi phục được dự án. Nếu có lỗi, họ biết dữ liệu nào đã lưu và có thể thử lại an toàn.
 
+## Kế hoạch sau PR #91
+
+**Cập nhật ngày 16/12/2026.** Theo dõi bản cá nhân ở [#49](https://github.com/maithedung79/NeuroStudio-LAILA/issues/49) và [#76](https://github.com/maithedung79/NeuroStudio-LAILA/issues/76), giai đoạn nhiều người dùng ở [#92](https://github.com/maithedung79/NeuroStudio-LAILA/issues/92). Nhánh [#91](https://github.com/maithedung79/NeuroStudio-LAILA/pull/91) đã chứa toàn bộ [#75](https://github.com/maithedung79/NeuroStudio-LAILA/pull/75) đến `88e8501`. Khi tích hợp vào `main`, chỉ lấy mỗi thay đổi một lần. Đối chiếu [bàn giao](HANDOFF.md) và [ma trận nghiệm thu](LOCAL_ACCEPTANCE.md) trước khi chốt bản cài.
+
+### Ba việc bổ sung
+
+Đề xuất bắt đầu hai việc P1 song song khi bản nền đã vào `main`. Việc P2 có thể làm cùng đợt đóng gói, trước khi bổ sung chẩn đoán cho tài khoản. Đây là thứ tự ưu tiên cho các PR tiếp theo.
+
+| Ưu tiên | Việc cần làm | Cách nghiệm thu |
+|---|---|---|
+| P1 · [#105](https://github.com/maithedung79/NeuroStudio-LAILA/issues/105) | Cho phép tìm lại lượt cũ ngoài 200 tác vụ mới nhất. Tách phân trang lịch sử khỏi việc cập nhật trạng thái. | Với 199, 200 và 500 tác vụ mới, vẫn mở đúng kết quả và ZIP ở từng màn hình. Kiểm tra hai tài khoản, lượt trùng thời điểm và tác vụ mới xen giữa hai trang. |
+| P1 · [#106](https://github.com/maithedung79/NeuroStudio-LAILA/issues/106) | Đưa các bài trình duyệt Local 4–8 còn thiếu vào CI. Tách môi trường chỉ có dữ liệu bảng và môi trường UMAP cùng PyTorch CPU. | Chạy trên wheel của đúng commit, phân biệt rõ đạt, lỗi và bỏ qua. Giữ bài thử thiếu UMAP. Đưa ca lịch sử của [#105](https://github.com/maithedung79/NeuroStudio-LAILA/issues/105) vào nhóm tương ứng khi có. |
+| P2 · [#107](https://github.com/maithedung79/NeuroStudio-LAILA/issues/107) | Phân biệt các bản cài cùng phiên bản, kể cả `0.0.1b1`, khi người dùng gửi báo lỗi. | Đối chiếu mã bản dựng từ mã nguồn, wheel, ZIP và chẩn đoán ngoại tuyến. Thử thay riêng Python, thay riêng giao diện và đọc lại gói cũ. |
+
+### Các đợt triển khai theo [#92](https://github.com/maithedung79/NeuroStudio-LAILA/issues/92)
+
+| Đợt | Việc có thể giao riêng | Kết quả cần kiểm tra |
+|---|---|---|
+| 1 · Web 1 | [#93](https://github.com/maithedung79/NeuroStudio-LAILA/issues/93) → [#95](https://github.com/maithedung79/NeuroStudio-LAILA/issues/95) cho sổ thí nghiệm, báo cáo A4 và dự đoán lô. Song song, [#94](https://github.com/maithedung79/NeuroStudio-LAILA/issues/94) và [#96](https://github.com/maithedung79/NeuroStudio-LAILA/issues/96) cho thư viện, gắn lại CSV, bản nháp và trang chào. | Hai tài khoản đổi phiên giữa hai tab vẫn tách biệt. Chuyển JSON từ máy cá nhân, gắn lại đúng CSV và đối chiếu kết quả xuất. |
+| 1 · Học máy | [#102](https://github.com/maithedung79/NeuroStudio-LAILA/issues/102) độc lập với Web 1. Mở rộng `ModelGraph` cho dữ liệu bảng và chuỗi 1D. | Kiểm tra kích thước tensor, huấn luyện trên CPU và so sánh dự đoán với gói Python đã xuất. |
+| 2 · Web 2 | [#97](https://github.com/maithedung79/NeuroStudio-LAILA/issues/97) → [#98](https://github.com/maithedung79/NeuroStudio-LAILA/issues/98) cho hạn mức CPU và phân tích dữ liệu qua broker. | Đo thời gian tính toán theo tài khoản. Kiểm tra thứ tự chờ và cách ly tác vụ trên worker Docker không có mạng. |
+| 2 · Giao diện | Khi các thay đổi Web 1 đã gộp, tách `Workspace.tsx` ở [#103](https://github.com/maithedung79/NeuroStudio-LAILA/issues/103), rồi `TaskStudio.tsx` ở [#104](https://github.com/maithedung79/NeuroStudio-LAILA/issues/104). | Kiểm tra kiểu TypeScript, chạy bộ thử Node, hành trình trình duyệt và kiểm tra trợ năng. |
+| 3 · Diễn tập và Web 3 | [#99](https://github.com/maithedung79/NeuroStudio-LAILA/issues/99) sau các luồng tài khoản và hạn mức CPU. [#100](https://github.com/maithedung79/NeuroStudio-LAILA/issues/100) sau sổ thí nghiệm và bản nháp. [#101](https://github.com/maithedung79/NeuroStudio-LAILA/issues/101) sau diễn tập. | Thử tải, mất broker, đầy đĩa và quay lui trên kho tạm. Kiểm tra chẩn đoán đã loại dữ liệu riêng, tuổi bản sao lưu, thời gian phục hồi và mức mất dữ liệu cho phép. |
+
+**Nghiệm thu thực địa** tiếp tục song song. Ghi riêng kết quả máy thứ hai ngắt mạng ở [#56](https://github.com/maithedung79/NeuroStudio-LAILA/issues/56), GPU ở [#60](https://github.com/maithedung79/NeuroStudio-LAILA/issues/60), thiết bị di động và Safari thật ở [#66](https://github.com/maithedung79/NeuroStudio-LAILA/issues/66), người dùng mới ở [#67](https://github.com/maithedung79/NeuroStudio-LAILA/issues/67). Tổng hợp bằng chứng Windows và Ubuntu theo [#68](https://github.com/maithedung79/NeuroStudio-LAILA/issues/68). Trước khi tăng số người dùng, đối chiếu [quy trình vận hành](PRODUCTION.md) và quyết định của chủ dự án.
+
+---
+
 ## Điểm xuất phát
+
+Phần dưới ghi lại kế hoạch Local và Web ngày 15/12/2026. Các ô đánh dấu lưu yêu cầu ban đầu. Xem [bàn giao](HANDOFF.md) để biết kết quả mới nhất.
 
 | Đã có bằng chứng | Việc còn phải chứng minh |
 |---|---|

@@ -12,7 +12,6 @@ export interface TaskPredictPanelProps {
   run: TaskRunDetail;
   busy: boolean;
   childBusy: boolean;
-  expectedWindow: number;
   sample: string;
   setSample: (value: string) => void;
   prediction: TaskPredictionResult | null;
@@ -71,7 +70,7 @@ function TimeSeriesPredictSection({
   en,
   busy,
   childBusy,
-  expectedWindow,
+  series,
   sample,
   setSample,
   clearPrediction,
@@ -80,15 +79,21 @@ function TimeSeriesPredictSection({
   en: boolean;
   busy: boolean;
   childBusy: boolean;
-  expectedWindow: number;
+  series?: { window?: number; horizon?: number } | null;
   sample: string;
   setSample: (value: string) => void;
   clearPrediction: () => void;
   onSubmit: (text: string) => void;
 }) {
-  const label = en
-    ? `Input window (JSON array of ${expectedWindow} numbers)`
-    : `Cửa sổ đầu vào (mảng JSON gồm ${expectedWindow} số)`;
+  const label = series?.window
+    ? en
+      ? `Input window (JSON array of ${series.window} numbers)`
+      : `Cửa sổ đầu vào (mảng JSON gồm ${series.window} số)`
+    : en ? 'Input window (JSON array)' : 'Cửa sổ đầu vào (mảng JSON)';
+  const horizon = series?.horizon ?? 1;
+  const forecast = horizon > 1
+    ? en ? `Forecast value ${horizon} steps ahead` : `Dự báo giá trị sau ${horizon} bước`
+    : en ? 'Forecast next value' : 'Dự báo giá trị tiếp theo';
   return (
     <>
       <label>
@@ -109,7 +114,7 @@ function TimeSeriesPredictSection({
         disabled={busy || childBusy || !sample.trim()}
         onClick={() => onSubmit(sample)}
       >
-        {en ? 'Forecast next value' : 'Dự báo giá trị tiếp theo'}
+        {forecast}
       </button>
     </>
   );
@@ -294,7 +299,6 @@ export function TaskPredictPanel({
   run,
   busy,
   childBusy,
-  expectedWindow,
   sample,
   setSample,
   prediction,
@@ -327,7 +331,7 @@ export function TaskPredictPanel({
           en={en}
           busy={busy}
           childBusy={childBusy}
-          expectedWindow={expectedWindow}
+          series={run.manifest?.series_input ?? run.spec?.config?.series_scaler ?? run.spec?.dataset?.source}
           sample={sample}
           setSample={setSample}
           clearPrediction={clearPrediction}

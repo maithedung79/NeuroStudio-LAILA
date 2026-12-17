@@ -103,6 +103,21 @@ def test_52_vietnamese_csv_profile_middle_target_and_bom(tmp_path: Path) -> None
     assert any("dòng trùng" in w for w in prof["warnings"])
 
 
+@pytest.mark.parametrize("missing", [0, 1])
+def test_52_literal_missing_label_is_a_class(tmp_path: Path, missing: int) -> None:
+    path = tmp_path / "labels.csv"
+    rows = [f"{i},{'A' if i % 2 else '(missing)'}" for i in range(80)]
+    if missing:
+        rows.append("80,")
+    path.write_text("x,target\n" + "\n".join(rows), encoding="utf-8")
+    result = profile({"kind": "csv", "path": str(path)})
+    assert result["classes"] == 2
+    assert result["class_counts"] == {"A": 40, "(missing)": 40}
+    assert result["target_missing"] == missing
+    assert not any("CLASS_COUNT" in warning for warning in result["warnings"])
+    assert any("TARGET_MISSING" in warning for warning in result["warnings"]) == bool(missing)
+
+
 def test_52_explicit_splits_classification_regression_and_rejections(tmp_path: Path) -> None:
     # Build clean 3-file classification splits with middle target column.
     def make_split_csv(name: str, start: int, count: int, *, regression: bool = False) -> Path:
@@ -635,6 +650,49 @@ def test_87_float32_overflow_is_local_to_its_row(tmp_path, monkeypatch):
     monkeypatch.setattr(Pipeline, "predict_proba", broken_pipeline)
     with pytest.raises(ValueError, match="broken pipeline"):
         inference(run, [bad, first], row_errors=True)
+
+
+@pytest.mark.parametrize("kind", ["import", "profile", "clean"])
+def test_82_old_csv_web_types_require_the_same_owner_and_dataset(tmp_path, kind):
+    from neurostudio.run_manifest import read_run_manifest
+    from neurostudio.storage import Store
+
+    store = Store(tmp_path)
+    source = {"kind": "csv", "id": "flags", "hash": "same-data"}
+    spec = {
+        "import": {"dataset": {"kind": "csv"}, "split_import": {"dataset_id": "flags"}},
+        "profile": {"dataset": source},
+        "clean": {"dataset": {"id": "older"}, "output_dataset": source},
+    }[kind]
+    job = store.enqueue(kind, spec)
+    store.state(job["id"], "COMPLETED")
+    profile = {
+        "columns": [
+            {"name": "x", "dtype": "int64"},
+            {"name": "member", "dtype": "object"},
+            {"name": "target", "dtype": "bool"},
+        ],
+        "preview": [{"x": 987654321, "member": None}, {"x": 42, "member": True}],
+    }
+    result = profile if kind == "profile" else {"dataset": source, "profile": profile}
+    saved = tmp_path / "runs" / job["id"]
+    saved.mkdir(parents=True)
+    (saved / "result.json").write_text(json.dumps(result), encoding="utf-8")
+    run = dict(kind="train", state="COMPLETED", spec={"dataset": source})
+    manifest = dict(backend="sklearn", features=["x", "member"], dataset_hash="same-data")
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    # No fitted model or sample file is present in the web process.
+    assert read_run_manifest(store, run, tmp_path) == {
+        **manifest, "feature_dtypes": {"x": "numeric", "member": "boolean"}
+    }
+    assert read_run_manifest(store.for_owner("other"), run, tmp_path) == manifest
+    different = dict(run, spec={"dataset": dict(source, hash="different")})
+    manifest["dataset_hash"] = "different"
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    assert read_run_manifest(store, different, tmp_path) == manifest
+    (saved / "result.json").write_bytes(b"{")
+    assert read_run_manifest(store, different, tmp_path) == manifest
 
 
 def test_87_csv_mode_is_opt_in_and_bounded(tmp_path):

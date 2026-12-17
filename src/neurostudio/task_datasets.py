@@ -42,19 +42,19 @@ def extract_bundle(archive,destination):
 
 def create_text_csv(csv_path,destination,text_column='text',target_column='label',seed=42):
     import pandas as pd
-    from .engine.tasks import save_json
+    from .engine.tasks import save_json, text_identity
     try:frame=pd.read_csv(csv_path,encoding='utf-8-sig')
     except (pd.errors.ParserError,pd.errors.EmptyDataError,UnicodeDecodeError,OSError) as e:raise ValueError(f'CSV_FORMAT: Không đọc được CSV văn bản ({e}). Kiểm tra dấu phẩy/dấu nháy và UTF-8.') from e
     if len(frame)>250000 or len(frame.columns)>500:raise ValueError('CSV_LIMIT: Tối đa 250.000 dòng / 500 cột.')
     if text_column not in frame or target_column not in frame:raise ValueError(f'CSV_COLUMNS: Cần cột {text_column!r} và {target_column!r}. Các cột hiện có: '+', '.join(map(str,frame.columns[:30])))
     if frame[[text_column,target_column]].isna().any().any():raise ValueError('CSV_MISSING: Cột văn bản và nhãn cần được điền đầy đủ.')
     raw_texts=frame[text_column].astype(str).str.strip()
-    raw_labels=frame[target_column].astype(str).str.strip()
+    raw_labels = frame[target_column].astype(str).str.strip().str.normalize("NFC")
     if (raw_texts=='').any() or (raw_labels=='').any():raise ValueError('CSV_MISSING: Không để trống nội dung văn bản hoặc nhãn.')
     labels=sorted(raw_labels.unique())
     if not 2<=len(labels)<=1000:raise ValueError('CSV_LABELS: Cần 2–1000 lớp.')
     records=[dict(text=text,label=labels.index(label)) for text,label in zip(raw_texts,raw_labels)]
-    splits,dropped=stratified_task_split(records,lambda row:' '.join(row['text'].split()).lower(),seed)
+    splits, dropped = stratified_task_split(records, lambda row: text_identity(row["text"]), seed)
     destination=Path(destination);destination.mkdir(parents=True,exist_ok=True);path=destination/'manifest.json'
     save_json(path,dict(format='neurostudio.task-dataset.v1',name=Path(csv_path).stem,task='text_classification',labels=labels,splits=splits,source=dict(sha256=file_hash(csv_path),text_column=text_column,target_column=target_column),deduplication=dict(removed=dropped)))
     return path

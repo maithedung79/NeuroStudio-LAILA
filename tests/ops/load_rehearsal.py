@@ -10,6 +10,8 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import errno
+import hashlib
+from importlib.metadata import Distribution
 import io
 import json
 import math
@@ -30,6 +32,7 @@ import zipfile
 from fastapi.testclient import TestClient
 import httpx
 
+import neurostudio
 from neurostudio import broker_client, operations
 from neurostudio.api import create_app
 from neurostudio.auth.mailer import Mailer
@@ -518,6 +521,7 @@ def _seed_pre_upgrade_in_subprocess(live: Path, python_exe: str) -> dict:
 import json, sys
 from pathlib import Path
 from fastapi.testclient import TestClient
+import neurostudio
 from neurostudio.api import create_app
 from neurostudio.core.templates import template
 
@@ -550,6 +554,7 @@ with TestClient(app, base_url="http://localhost") as client:
         for rev in revs
     }
     print(json.dumps({
+        "package_dir": str(Path(neurostudio.__file__).resolve().parent),
         "owner_id": u1,
         "project_id": p1["id"],
         "revisions": revs,
@@ -571,6 +576,25 @@ with TestClient(app, base_url="http://localhost") as client:
     data = json.loads(proc.stdout.strip().splitlines()[-1])
     data["versions"] = {int(k): v for k, v in data["versions"].items()}
     return data
+
+
+def _build_identity(package: Path) -> tuple[str, bool]:
+    """Compare installed application contents, independent of venv paths and version labels."""
+    digest = hashlib.sha256()
+    for path in sorted(package.rglob("*")):
+        relative = path.relative_to(package)
+        if "__pycache__" in relative.parts or path.suffix == ".pyc" or not path.is_file():
+            continue
+        digest.update(relative.as_posix().encode("utf-8") + b"\0")
+        digest.update(bytes.fromhex(file_hash(path)))
+    # An editable install also has WHEEL metadata, but its RECORD points to
+    # the editable loader rather than a packaged neurostudio/__init__.py.
+    installed_wheel = any(
+        (info / "WHEEL").is_file()
+        and any(str(entry) == "neurostudio/__init__.py" for entry in Distribution.at(info).files or ())
+        for info in package.parent.glob("neurostudio-*.dist-info")
+    )
+    return digest.hexdigest(), installed_wheel
 
 
 def run_disk_full_and_rollback_rehearsal(
@@ -611,8 +635,11 @@ def run_disk_full_and_rollback_rehearsal(
 
     # 2. Pre-upgrade snapshot -> mutated workspace -> offline rollback into new directory.
     live = base_dir / "live_ws"
+    current_hash, current_wheel = _build_identity(Path(neurostudio.__file__).resolve().parent)
+    legacy_hash, legacy_wheel = current_hash, current_wheel
     if legacy_python:
         seeded = _seed_pre_upgrade_in_subprocess(live, legacy_python)
+        legacy_hash, legacy_wheel = _build_identity(Path(seeded["package_dir"]))
         u1 = seeded["owner_id"]
         project_id = seeded["project_id"]
         pre_revisions = seeded["revisions"]
@@ -673,7 +700,11 @@ def run_disk_full_and_rollback_rehearsal(
         "rollback_restored_revisions": len(verified_revisions),
         "rollback_verified_revisions": verified_revisions,
         "rollback_session_invalidated": True,
-        "cross_wheel_verified": bool(legacy_python),
+        "external_python_used": bool(legacy_python),
+        "current_build_sha256": current_hash,
+        "legacy_build_sha256": legacy_hash,
+        "cross_build_verified": legacy_hash != current_hash,
+        "cross_wheel_verified": legacy_wheel and current_wheel and legacy_hash != current_hash,
     }
 
 
@@ -683,7 +714,7 @@ def main():
     parser.add_argument(
         "--legacy-python",
         default=None,
-        help="Optional Python executable from an older wheel environment to verify cross-wheel rollback.",
+        help="Python with the older wheel and httpx. Run this script with the newer wheel to verify both installs.",
     )
     parser.add_argument("--accounts", type=int, default=4)
     parser.add_argument("--iterations", type=int, default=3)

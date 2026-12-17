@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -241,8 +244,6 @@ def test_ops_check_queue_pending_disk_inodes_and_broker_thresholds(tmp_path, mon
 
 def test_ops_check_copied_stale_zip_with_fresh_mtime_still_alerts_backup_stale(tmp_path):
     """Regression for #101 review: copying an old ZIP with a fresh mtime must not mask BACKUP_STALE."""
-    import shutil
-
     ws, backups, archive, _, now = _setup_healthy_workspace(tmp_path)
     future_now = now + 30 * 3600.0
 
@@ -276,6 +277,49 @@ def test_ops_check_copied_stale_zip_with_fresh_mtime_still_alerts_backup_stale(t
     assert {a["code"] for a in r_copied["alerts"]} == {"BACKUP_STALE"}
     assert r_copied["backup"]["timestamp_source"] == "manifest_utc"
     assert r_copied["backup"]["age_hours"] >= 29.9
+
+
+def test_backup_time_outliers_do_not_hide_the_latest_usable_backup(tmp_path):
+    ws, backups, archive, _, now = _setup_healthy_workspace(tmp_path)
+    checked_at = now + 30 * 3600
+
+    def check():
+        return ops_check.inspect_workspace(
+            ws, backup_dir=backups, now=checked_at, thresholds=ops_check.OpsThresholds(min_free_mib=1)
+        )
+
+    def write_time(value):
+        with zipfile.ZipFile(archive) as src, zipfile.ZipFile(backups / "clock.zip", "w") as dst:
+            for name in src.namelist():
+                data = src.read(name)
+                if name == "BACKUP_MANIFEST.json":
+                    data = json.dumps({**json.loads(data), "created_at": value}).encode()
+                dst.writestr(name, data)
+
+    write_time(datetime.fromtimestamp(checked_at + 7200, timezone.utc).isoformat())
+    report = check()
+    assert not report["ok"]
+    assert {a["code"] for a in report["alerts"]} == {"BACKUP_TIMESTAMP_FUTURE", "BACKUP_STALE"}
+    assert report["backup"]["latest_file"] == archive.name
+    assert report["backup"]["age_hours"] >= 29.9
+
+    # Small clock differences are tolerated, with an explicit zero-skew option.
+    write_time(datetime.fromtimestamp(checked_at + 5, timezone.utc).isoformat())
+    assert check()["ok"]
+    strict = ops_check.inspect_workspace(
+        ws, backup_dir=backups, now=checked_at,
+        thresholds=ops_check.OpsThresholds(min_free_mib=1, max_backup_clock_skew_seconds=0),
+    )
+    assert {a["code"] for a in strict["alerts"]} == {"BACKUP_TIMESTAMP_FUTURE", "BACKUP_STALE"}
+
+    # An invalid explicit timestamp must not silently fall back to mtime.
+    write_time("0001-01-01T03:00:00+07:00")
+    assert {a["code"] for a in check()["alerts"]} == {"BACKUP_TIMESTAMP_INVALID", "BACKUP_STALE"}
+    archive.unlink()
+    only_invalid = check()
+    assert only_invalid["backup"]["present"]
+    assert only_invalid["backup"]["age_hours"] is None
+    assert {a["code"] for a in only_invalid["alerts"]} == {"BACKUP_TIMESTAMP_INVALID"}
 
 
 def test_ops_check_closed_store_creates_no_wal_shm_and_succeeds_in_readonly_dir(tmp_path):
@@ -341,9 +385,66 @@ def test_ops_check_closed_store_creates_no_wal_shm_and_succeeds_in_readonly_dir(
         os.chmod(closed_ws, orig_mode)
 
 
+def test_ops_check_static_wal_without_shm_never_writes_to_source(tmp_path, monkeypatch):
+    from neurostudio.storage import Store
+
+    live = tmp_path / "live"
+    snapshot_dir = tmp_path / "snapshot"
+    snapshot_dir.mkdir()
+    Store(live)
+    db = sqlite3.connect(live / "studio.db")
+    try:
+        db.execute("PRAGMA wal_autocheckpoint=0")
+        db.execute(
+            "INSERT INTO jobs (id,kind,state,spec,created,updated) "
+            "VALUES ('wal_only','explain','QUEUED','{}',?,?)",
+            (time.time(), time.time()),
+        )
+        db.commit()
+        for name in ("studio.db", "studio.db-wal"):
+            shutil.copyfile(live / name, snapshot_dir / name)
+    finally:
+        db.close()
+
+    def contents():
+        return {p.name: (file_hash(p), p.stat().st_mtime_ns) for p in snapshot_dir.iterdir()}
+
+    expected = contents()
+    try:
+        for mode in (0o755, 0o555):
+            snapshot_dir.chmod(mode)
+            result = subprocess.run(
+                [sys.executable, "-m", "neurostudio.maintenance", "check",
+                 "--data-dir", str(snapshot_dir), "--min-free-mib", "1"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            assert result.returncode == 0, result.stderr + result.stdout
+            report = json.loads(result.stdout)
+            assert report["queue"]["queued"] == 1
+            assert contents() == expected
+            assert report["database"]["read_mode"] == "ro_wal_snapshot"
+    finally:
+        snapshot_dir.chmod(0o755)
+
+    # A writer starting mid-copy must not produce a reassuring but stale report.
+    copyfile = shutil.copyfile
+
+    def writer_started(src, dst):
+        saved = copyfile(src, dst)
+        if src.name == "studio.db-wal":
+            (snapshot_dir / "studio.db-shm").touch()
+        return saved
+
+    monkeypatch.setattr(ops_check.shutil, "copyfile", writer_started)
+    report = ops_check.inspect_workspace(snapshot_dir, thresholds=ops_check.OpsThresholds(min_free_mib=1))
+    assert not report["ok"]
+    assert {a["code"] for a in report["alerts"]} == {"DATABASE_SNAPSHOT_UNAVAILABLE"}
+
+
 def test_ops_check_reads_live_wal_and_distinguishes_shm_permission_from_corruption(tmp_path, monkeypatch):
     """Regression for #101 review: active WAL data must be read, and SHM permission != DB corruption."""
-    import sqlite3
     from neurostudio.storage import Store
 
     live_ws = tmp_path / "live_ws"

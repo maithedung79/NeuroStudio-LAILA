@@ -1,9 +1,11 @@
-"""Check Task Studio against two real CPU forecasts. Requires the PyTorch engine."""
+"""Check Task Studio against CSV and bundled CPU forecasts. Requires the PyTorch engine."""
 
 import argparse
+from io import BytesIO
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -28,6 +30,52 @@ def forecast(api, window):
             epochs=1, batch_size=8,
         ),
     )
+
+
+def bundled_series(page, python, root):
+    """A custom task ZIP may omit source.window, or supply a misleading hint."""
+    with studio(python, root / "bundle-series", free_port(), local=True) as url:
+        api = LocalApi(page, url)
+        splits = {
+            name: [
+                {"label": 0, "values": list(range(i, i + 4)), "target": i + 6}
+                for i in range(start, start + 12)
+            ]
+            for name, start in [("train", 0), ("validation", 20), ("test", 40)]
+        }
+        manifest = dict(
+            format="neurostudio.task-dataset.v1", task="time_series", labels=["forecast"],
+            source={"horizon": 3}, splits=splits,
+        )
+        data = BytesIO()
+        with ZipFile(data, "w") as archive:
+            archive.writestr("manifest.json", json.dumps(manifest))
+        job = api.job("tasks/datasets/import", multipart={"file": {
+            "name": "windows.zip", "mimeType": "application/zip", "buffer": data.getvalue(),
+        }})
+        trained = api.job("tasks/train", data=dict(
+            task="time_series", model="linear_forecaster", device="cpu", name="ZIP forecast",
+            dataset_id=job["result"]["dataset"]["id"], epochs=1, batch_size=4,
+        ))
+        page.goto(url)
+        nav(page, "Bài toán chuyên sâu")
+        results = page.locator(".task-results")
+        results.locator(".task-run").filter(has_text="ZIP forecast").click()
+        input_box = results.locator("textarea")
+        expect(input_box).to_have_accessible_name("Cửa sổ đầu vào (mảng JSON gồm 4 số)")
+        expect(results.get_by_role("button", name="Dự báo giá trị sau 3 bước")).to_be_visible()
+        page.locator("button.language-toggle").click()
+        expect(input_box).to_have_accessible_name("Input window (JSON array of 4 numbers)")
+        expect(results.get_by_role("button", name="Forecast value 3 steps ahead")).to_be_visible()
+        page.locator("button.language-toggle").click()
+        input_box.fill("[1,2,3,4]")
+        with page.expect_response("**/tasks/" + trained["id"] + "/predict") as sent:
+            results.get_by_role("button", name="Dự báo giá trị sau 3 bước").click()
+        result = api.wait_for_job(sent.value.json())["result"]
+        assert result["window"] == 4 and result["horizon"] == 3
+        expect(results.locator(".prediction-result")).to_contain_text("window=4, horizon=3", timeout=30000)
+        page.goto("about:blank")
+    print("PASS #65 custom ZIP uses the trained window and horizon")
 
 
 def switch_forecasts(page, python, root):
@@ -110,6 +158,7 @@ def main():
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         switch_forecasts(page, str(args.python.absolute()), Path(temp))
+        bundled_series(page, str(args.python.absolute()), Path(temp))
         assert not errors, errors
         browser.close()
 

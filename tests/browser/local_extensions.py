@@ -343,6 +343,67 @@ def strict_batch_csv(page, python, root):
     )
 
 
+def legacy_boolean_csv(page, python, root):
+    """Older manifests used 'numeric' for bool, even with a categorical encoder."""
+    import csv
+    import json
+
+    with studio(python, root, free_port(), local=True) as url:
+        api = LocalApi(page, url)
+        source = "n,member,group,target\n" + "".join(
+            f"{i},{bool(i % 2)},{'abc'[i % 3]},{i % 2}\n" for i in range(120)
+        )
+        uploaded = api.job(
+            "datasets/import",
+            multipart={"file": {"name": "old.csv", "mimeType": "text/csv", "buffer": source.encode()}},
+        )
+        config = api.get("templates").json()["iris"]
+        config["classes"] = 2
+        config["data"]["dataset_id"] = uploaded["result"]["dataset"]["id"]
+        run = api.train(api.write("projects", data=config))
+        run_id = run["id"]
+        path = f"runs/{run_id}/inference"
+        samples = [{"n": 3, "member": flag, "group": "a"} for flag in (True, False)]
+        expected = api.job(path, data={"sample": samples})["result"]
+
+        # Recreate the unversioned schema and synthetic sample in this temporary workspace.
+        folder = root / "runs" / run_id
+        manifest = run["manifest"]
+        manifest.pop("feature_dtypes_version")
+        manifest["feature_dtypes"]["member"] = "numeric"
+        original = json.dumps(manifest).encode()
+        (folder / "manifest.json").write_bytes(original)
+        (folder / "sample.json").write_bytes(b'[{"n":0.125,"member":0.125,"group":"example"}]')
+        assert api.job(path, data={"sample": samples})["result"] == expected
+        page.goto(url)
+        page.locator(".open-project").click()
+        nav(page, "Đánh giá")
+        card = page.locator(".tabular-predict")
+        expect(card.get_by_label("member", exact=True)).to_have_value("false")
+        card.get_by_label("member", exact=True).fill("true")
+        card.get_by_label("n", exact=True).fill("3")
+        card.get_by_label("group", exact=True).fill("a")
+        card.locator("button[type=submit]").click()
+        expect(card.locator(".predicted-label")).to_have_text(expected[0]["label"], timeout=30000)
+        batch = page.locator(".batch-predict")
+        batch.locator("summary").click()
+        batch.locator("input[type=file]").set_input_files({
+            "name": "legacy.csv", "mimeType": "text/csv",
+            "buffer": b"n,member,group\n3,True,a\n3,False,a\n3,bad,a\n",
+        })
+        batch.get_by_role("button", name="Dự đoán theo lô").click()
+        expect(batch).to_contain_text("Hoàn tất · 3/3", timeout=30000)
+        with page.expect_download() as download:
+            batch.get_by_role("button", name="Tải kết quả CSV").click()
+        with download.value.path().open(encoding="utf-8-sig", newline="") as file:
+            rows = list(csv.DictReader(file))
+        assert [row["label"] for row in rows[:2]] == [item["label"] for item in expected]
+        assert rows[2]["status"] == "error" and "member" in rows[2]["error"]
+        assert (folder / "manifest.json").read_bytes() == original
+        page.goto("about:blank")
+    print("PASS #82 #87 old boolean schema works in API, fields and CSV without rewriting the run")
+
+
 def numeric_batch_csv(page, python, root):
     import csv
 
@@ -733,6 +794,7 @@ def main():
         dataset_library(page, python, Path(folder) / "Kho dữ liệu")
         run_selection(page, python, Path(folder) / "run selection")
         strict_batch_csv(page, python, Path(folder) / "strict")
+        legacy_boolean_csv(page, python, Path(folder) / "legacy-boolean")
         numeric_batch_csv(page, python, Path(folder) / "range")
         notebook(page, python, Path(folder) / "notebook")
         offline_reports(page, python, Path(folder) / "reports")

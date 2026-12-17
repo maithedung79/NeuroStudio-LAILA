@@ -1,5 +1,7 @@
 # Ma trận nghiệm thu bản cục bộ (Local Mode Acceptance Matrix · `#49`–`#68`, `#76`–`#90`)
 
+**Bổ sung ngày 16/12/2026** · Xem [kiểm thử ở `40ed883`](WEB_TEST_REPORT.md#kiểm-thử-40ed883) và [bàn giao PR #91](HANDOFF.md). Các bảng phía dưới giữ kết quả theo commit đã ghi. [Issue #105](https://github.com/maithedung79/NeuroStudio-LAILA/issues/105) theo dõi trường hợp danh sách trống khi có 200 tác vụ mới hơn.
+
 - **Nhánh tích hợp hiện tại:** `fix/local-issues` (kế thừa trực tiếp từ `feat/49-thedung-local-complete@88e8501` / PR `#75`, tách từ `main@13c8305`; đã mở PR mới từ `fix/local-issues` → `main` để review — **tuyệt đối không tự merge, không tự đóng PR `#75` hay các issue `#49`–`#90`**)
 - **Môi trường kiểm chứng tự động (Windows x64):** Windows 11 x64 (CPU-only, không có GPU NVIDIA), `Python 3.12.10`, `uv 0.7.8`, `Node.js v24.13.1` (`npm test` 42/42), Playwright `1.62.0` (`Chromium 151.0.7922.34`, `Firefox 153.0`, `WebKit 26.5`), và virtualenv tạm cô lập (`torch 2.8.0+cpu`, `torchvision 0.23.0+cpu`, `umap-learn 0.5.7`, `scikit-learn 1.6.1`).
 - **CI đa nền tảng (Ubuntu + Windows):** [Run `49589865671`](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49589865671) **PASS** trên `ubuntu-latest` và `windows-latest` tại `50ba1ff` (và kích hoạt kiểm tra PR trên SHA cuối sau khi cập nhật tài liệu này).

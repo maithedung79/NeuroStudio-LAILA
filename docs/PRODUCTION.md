@@ -121,6 +121,14 @@ Bổ sung cho bài `bwrap` ở trên, bộ [tests/ops/load_rehearsal.py](../test
 | Mất `neurostudio-broker` giữa chừng & phục hồi | `uv run --no-sync python tests/ops/load_rehearsal.py --skip-load --skip-disk-rollback` | Đọc/lưu dự án giữ `200`, tác vụ mới trả `503 WORKER_UNAVAILABLE`, `0` lần fallback `subprocess.Popen` trên web, tự phục hồi về `200` |
 | Giả lập đầy đĩa `ENOSPC` & nâng cấp/quay lui kho tạm | `uv run --no-sync pytest -q tests/test_web2_rehearsal.py tests/test_production.py tests/test_maintenance.py` | Đích lỗi sạch, giữ nguyên nguồn và SHA-256 ZIP, quay lui phiên bản dự án/tiến độ học và vô hiệu hóa cookie cũ |
 
+Để kiểm tra quay lui giữa hai wheel, cài mỗi wheel cùng `httpx==0.28.1` cho `TestClient` trong một môi trường riêng. Đặt `NEW` và `OLD` trỏ tới hai tệp thực thi Python tương ứng rồi chạy trên kho tạm.
+
+```bash
+"$NEW" tests/ops/load_rehearsal.py --skip-load --skip-outage --legacy-python "$OLD"
+```
+
+`external_python_used` ghi nhận việc dùng tiến trình Python cho bước tạo và đọc lại kho cũ. `cross_build_verified` yêu cầu nội dung gói ứng dụng có SHA-256 khác nhau. `cross_wheel_verified` còn yêu cầu cả hai môi trường thực sự chạy mã đã cài từ wheel. Truyền cùng bản cài, kể cả qua hai đường dẫn khác nhau, vẫn kiểm tra khôi phục từng phiên bản dự án.
+
 ## Chỉ số vận hành, ngưỡng cảnh báo, mục tiêu RTO/RPO và sổ tay Game-day
 
 Lệnh `neurostudio-maintenance check` chạy **chỉ đọc hoàn toàn** (dùng SQLite `?mode=ro`, không khóa ghi, không sửa `studio.db`, không mở qua HTTP và không xuất dữ liệu cá nhân/tên dự án/email). Khi bất kỳ ngưỡng nào vượt giới hạn, lệnh in JSON chi tiết ra stdout và trả mã thoát `2` để tích hợp `systemd` timer nội bộ:
@@ -158,9 +166,11 @@ WantedBy=timers.target
 
 ### Bảng ngưỡng cảnh báo mặc định
 
+Khi chọn ZIP mới nhất, lệnh `check` bỏ qua mốc giờ không thể đổi sang UTC (`BACKUP_TIMESTAMP_INVALID`) hoặc đi trước đồng hồ kiểm tra quá 300 giây (`BACKUP_TIMESTAMP_FUTURE`). Điều chỉnh giới hạn bằng `--max-backup-clock-skew-seconds` hoặc `NEUROSTUDIO_OPS_MAX_BACKUP_CLOCK_SKEW_SECONDS`. Kiểm tra đồng bộ giờ trên máy tạo bản sao. Cảnh báo quá hạn vẫn dựa trên bản có thời gian hợp lệ gần nhất. Nếu mọi mốc giờ đều bị loại, `age_hours` là `null`.
+
 | Chỉ số | Cờ CLI / Biến môi trường (`NEUROSTUDIO_OPS_*`) | Ngưỡng mặc định | Mã cảnh báo | Xử lý khuyến nghị |
 |---|---|---|---|---|
-| Toàn vẹn SQLite (`quick_check`, schema `2`) | Tự động (`--data-dir`) | `"ok"`, schema `"1"`/`"2"` | `DATABASE_MISSING`, `DATABASE_UNHEALTHY`, `DATABASE_SHM_PERMISSION` | Kho đã đóng đọc qua `immutable=1` (không tạo `-wal`/`-shm`); nếu kho đang mở WAL nằm trong thư mục chỉ đọc trả `DATABASE_SHM_PERMISSION` riêng khỏi hỏng DB |
+| Toàn vẹn SQLite (`quick_check`, schema `2`) | Tự động (`--data-dir`) | `"ok"`, schema `"1"`/`"2"` | `DATABASE_MISSING`, `DATABASE_UNHEALTHY`, `DATABASE_SHM_PERMISSION`, `DATABASE_SNAPSHOT_UNAVAILABLE` | Khi chỉ có DB và WAL, lệnh đọc cả hai trên bản sao tạm riêng (`ro_wal_snapshot`). Nếu không tạo được bản sao ổn định, kiểm tra dung lượng thư mục tạm, chờ kho ổn định rồi thử lại. Giữ nguyên WAL để tránh bỏ sót tác vụ. |
 | Độ sâu hàng đợi (`QUEUED`) | `--max-queue-depth` / `MAX_QUEUE_DEPTH` | `20` | `QUEUE_DEPTH_HIGH` | Kiểm tra tác vụ dài bất thường hoặc trạng thái broker |
 | Thời gian chờ `p95` (giây) | `--max-wait-p95-seconds` / `MAX_WAIT_P95_SECONDS` | `300` | `QUEUE_WAIT_P95_HIGH` | Rà soát tải người dùng, `NEUROSTUDIO_CPU_SECONDS_DAILY` |
 | Tỷ lệ tác vụ lỗi (cửa sổ 24h) | `--max-failure-rate` / `MAX_FAILURE_RATE` (+ `MIN_FAILURE_SAMPLES=5`) | `0.25` | `JOB_FAILURE_RATE_HIGH` | Kiểm tra log `neurostudio-broker` và container OOM/timeout |

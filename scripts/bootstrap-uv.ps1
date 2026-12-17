@@ -8,9 +8,16 @@ $uv = Join-Path $tools 'uv.exe'
 if (!(Test-Path -LiteralPath $uv)) {
     try {
         New-Item -ItemType Directory -Force -Path $tools | Out-Null
-        $probe = Join-Path $tools '.write-probe'
-        [System.IO.File]::WriteAllText($probe, 'ok')
-        Remove-Item -LiteralPath $probe -Force
+        $probe = [System.IO.FileStream]::new(
+            (Join-Path $tools ([System.IO.Path]::GetRandomFileName())),
+            [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write,
+            [System.IO.FileShare]::None, 4096, [System.IO.FileOptions]::DeleteOnClose
+        )
+        try {
+            $probe.WriteByte(0)
+        } finally {
+            $probe.Dispose()
+        }
     } catch {
         throw "WRITE_PERMISSION_DENIED: Khong co quyen ghi vao '$root'. Hay giai nen LAILA sang thu muc nguoi dung (khong mo truc tiep trong ZIP hoac Program Files) roi thu lai."
     }

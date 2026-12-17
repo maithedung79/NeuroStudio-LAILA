@@ -18,6 +18,7 @@ from web_journey import (
     fits,
     free_port,
     launch_browser,
+    login,
     nav,
     register,
     sign_out,
@@ -112,6 +113,56 @@ json_out.write_text(json.dumps(proj), encoding="utf-8")
         check=True,
     )
     return json_path
+
+
+def _account_drafts(page):
+    return page.evaluate(
+        "() => Object.keys(sessionStorage).filter(k => k.startsWith('laila:account-draft:'))"
+    )
+
+
+def _unsaved_project(page):
+    page.locator(".demo-card").first.click()
+    page.get_by_label("train %", exact=True).fill("51")  # Invalid split prevents autosave.
+    expect(page.locator(".project-bar .saved")).to_have_text("Chưa lưu")
+    assert len(_account_drafts(page)) == 1
+
+
+def _session_boundaries(browser, python: str, root: Path, scenario: str):
+    context = browser.new_context(viewport=DESKTOP)
+    page = context.new_page()
+    try:
+        with studio(python, root, free_port(), ttl=5 if scenario == "expiry" else 86400) as url:
+            page.goto(url)
+            register(page, "draft.user", "web1-draft-pass")
+            _unsaved_project(page)
+            page.evaluate("sessionStorage.setItem('laila:personal-draft:v1:test', 'local')")
+            if scenario == "login":
+                # The original tab is away and receives no storage events.
+                page.goto("about:blank")
+                peer = context.new_page()
+                peer.goto(url)
+                sign_out(peer)
+                login(peer, "draft.user", "web1-draft-pass")
+                peer.close()
+                page.goto(url)
+                expect(page.locator(".app")).to_be_visible()
+                expect(page.get_by_role("dialog", name="Khôi phục bản nháp")).to_have_count(0)
+            else:
+                # Even the session refresh cannot reach the server.
+                page.route("**/api/v1/session", lambda route: route.abort())
+                if scenario == "unauthorized":
+                    context.clear_cookies(name="neuro_auth")
+                    page.get_by_label("train %", exact=True).fill("70")
+                    page.get_by_label("Seed chia dữ liệu").fill("123")
+                expect(page.locator(".welcome-state")).to_contain_text(
+                    "Chưa thể kết nối", timeout=15000
+                )
+            assert not _account_drafts(page), scenario
+            assert page.evaluate("sessionStorage.getItem('laila:personal-draft:v1:test')") == "local"
+            print("PASS #96 account draft boundary", scenario)
+    finally:
+        context.close()
 
 
 def run_suite(browser, python: str, root: Path) -> None:
@@ -224,20 +275,32 @@ def run_suite(browser, python: str, root: Path) -> None:
             + "\n".join(f"{i},{i * 2},{i % 5},{'X' if i % 2 == 0 else 'Y'},{'C0' if i % 3 == 0 else 'C1' if i % 3 == 1 else 'C2'}" for i in range(40))
             + "\n"
         ).encode("utf-8")
-        with page.expect_file_chooser() as fc_bad:
-            reconnect.get_by_role("button", name="Tải tệp CSV nguồn mới").click()
-        fc_bad.value.set_files({"name": "missing_label.csv", "mimeType": "text/csv", "buffer": missing_target_csv})
-        expect(reconnect.locator(".reconnect-preview")).to_be_visible(timeout=20000)
-        expect(reconnect.locator(".reconnect-preview")).to_contain_text('Tệp này chưa có cột nhãn "label_col"')
-        expect(reconnect.get_by_role("button", name="Xác nhận gắn vào dự án")).to_be_disabled()
+        for entry in (
+            page.locator(".dataset-card").get_by_role("button", name="Nhập CSV", exact=True),
+            reconnect.get_by_role("button", name="Tải tệp CSV nguồn mới"),
+        ):
+            with page.expect_file_chooser() as fc_bad:
+                entry.click()
+            fc_bad.value.set_files({"name": "missing_label.csv", "mimeType": "text/csv", "buffer": missing_target_csv})
+            expect(reconnect.locator(".reconnect-preview")).to_be_visible(timeout=20000)
+            expect(reconnect.locator(".reconnect-preview")).to_contain_text('Tệp này chưa có cột nhãn "label_col"')
+            expect(reconnect.get_by_role("button", name="Xác nhận gắn vào dự án")).to_be_disabled()
+            reconnect.get_by_role("button", name="Hủy").click()
+            expect(reconnect.locator(".reconnect-preview")).to_have_count(0)
+            unchanged = _custom_rf_project()
+            assert unchanged["revision"] == 1, unchanged
+            assert unchanged["project"]["data"]["dataset_id"] == "unavailable"
+            assert unchanged["project"]["data"]["target"] == "label_col"
+            assert unchanged["project"]["classes"] == 2
+            assert unchanged["project"]["data"]["features"] == ["f1", "f3"]
+
+        # Choosing that uploaded CSV in the general dataset selector also needs confirmation.
+        candidate = reconnect.get_by_role("combobox", name="Chọn bộ dữ liệu để gắn lại").input_value()
+        source_selector = page.locator('.dataset-card select[aria-label="Dataset"]')
+        source_selector.select_option(candidate)
+        expect(reconnect.locator(".reconnect-preview")).to_contain_text('Tệp này chưa có cột nhãn "label_col"', timeout=20000)
         reconnect.get_by_role("button", name="Hủy").click()
-        expect(reconnect.locator(".reconnect-preview")).to_have_count(0)
-        unchanged = _custom_rf_project()
-        assert unchanged["revision"] == 1, unchanged
-        assert unchanged["project"]["data"]["dataset_id"] == "unavailable"
-        assert unchanged["project"]["data"]["target"] == "label_col"
-        assert unchanged["project"]["classes"] == 2
-        assert unchanged["project"]["data"]["features"] == ["f1", "f3"]
+        assert _custom_rf_project() == unchanged
 
         # 4b. Upload CSV with BOTH `label_col` (2 classes) and `target` (3 classes) -> preview first, cancel keeps rev 1, confirm saves classes=2!
         two_vs_three_csv = (
@@ -307,7 +370,9 @@ def run_suite(browser, python: str, root: Path) -> None:
         # 6. Edit another unsaved draft then sign out -> Account B must NEVER see A's draft or data (#96)
         page.get_by_label("Seed chia dữ liệu").fill("123")
         expect(page.locator(".project-bar .saved")).to_contain_text("Chưa lưu")
+        assert len(_account_drafts(page)) == 1
         sign_out(page)
+        assert not _account_drafts(page)
         register(page, "bob.web1", "web1-pass-2")
         expect(page.get_by_role("dialog", name="Khôi phục bản nháp")).to_have_count(0)
         expect(page.locator("body")).not_to_contain_text("Draft Recovered RF")
@@ -346,6 +411,8 @@ def main() -> None:
         browser = launch_browser(pw, args)
         try:
             run_suite(browser, os.path.abspath(args.python), Path(directory) / "data")
+            for scenario in ("expiry", "unauthorized", "login"):
+                _session_boundaries(browser, os.path.abspath(args.python), Path(directory) / scenario, scenario)
         finally:
             browser.close()
 

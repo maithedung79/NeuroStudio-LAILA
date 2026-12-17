@@ -3,6 +3,7 @@ import {
   clearDraft,
   clearOtherAccountDrafts,
   draftStorageKey,
+  pruneExpiredAccountDrafts,
   readDraft,
   saveDraft,
   validSplit,
@@ -45,12 +46,15 @@ function sampleProject(name = 'Iris Demo'): DraftProject {
   };
 }
 
+const alice = { user: { id: 'usr_alice' }, expires_at: 200 };
+const bob = { user: { id: 'usr_bob' }, expires_at: 300 };
+
 test('draftStorageKey separates local folders and user accounts cleanly', () => {
   const localKey = draftStorageKey({ kind: 'local', folder: '/tmp/ws' });
-  const aliceKey = draftStorageKey({ kind: 'account', userId: 'usr_alice' });
-  const bobKey = draftStorageKey({ kind: 'account', userId: 'usr_bob' });
+  const aliceKey = draftStorageKey({ kind: 'account', session: alice });
+  const bobKey = draftStorageKey({ kind: 'account', session: bob });
   assert.equal(localKey, 'laila:personal-draft:v1:/tmp/ws');
-  assert.equal(aliceKey, 'laila:account-draft:v1:usr_alice');
+  assert.equal(aliceKey, 'laila:account-draft:v1:usr_alice:200');
   assert.notEqual(aliceKey, bobKey);
   assert.notEqual(aliceKey, localKey);
 });
@@ -58,8 +62,8 @@ test('draftStorageKey separates local folders and user accounts cleanly', () => 
 test('account drafts are isolated per user and cleared on logout or user switch without erasing local drafts', () => {
   const storage = memoryStorage();
   const localKey = draftStorageKey({ kind: 'local', folder: '/home/user/ws' });
-  const aliceKey = draftStorageKey({ kind: 'account', userId: 'usr_alice' });
-  const bobKey = draftStorageKey({ kind: 'account', userId: 'usr_bob' });
+  const aliceKey = draftStorageKey({ kind: 'account', session: alice });
+  const bobKey = draftStorageKey({ kind: 'account', session: bob });
 
   const localDraft = { id: 'p_local', revision: 1, project: sampleProject('Local unsaved'), edited: 100 };
   const aliceDraft = { id: 'p_alice', revision: 2, project: sampleProject('Alice unsaved'), edited: 200 };
@@ -74,7 +78,7 @@ test('account drafts are isolated per user and cleared on logout or user switch 
   assert.equal(readDraft(bobKey, [], storage)?.project.name, 'Bob unsaved');
 
   // Switching active account to Bob discards Alice's stale account draft while preserving Bob and local
-  clearOtherAccountDrafts(storage, 'usr_bob');
+  clearOtherAccountDrafts(storage, bob);
   assert.equal(storage.getItem(aliceKey), null);
   assert.equal(readDraft(bobKey, [], storage)?.project.name, 'Bob unsaved');
   assert.equal(readDraft(localKey, [], storage)?.project.name, 'Local unsaved');
@@ -85,9 +89,34 @@ test('account drafts are isolated per user and cleared on logout or user switch 
   assert.equal(readDraft(localKey, [], storage)?.project.name, 'Local unsaved');
 });
 
+test('a later login with the same user ID cannot recover the previous session', () => {
+  const storage = memoryStorage();
+  const key = draftStorageKey({ kind: 'account', session: alice });
+  storage.setItem(key, 'current');
+  clearOtherAccountDrafts(storage, alice);
+  assert.equal(storage.getItem(key), 'current');
+  clearOtherAccountDrafts(storage, { ...alice, expires_at: 250 });
+  assert.equal(storage.getItem(key), null);
+});
+
+test('offline cleanup respects expiry, removes unscoped legacy keys and keeps local drafts', () => {
+  const storage = memoryStorage();
+  const key = draftStorageKey({ kind: 'account', session: alice });
+  const local = draftStorageKey({ kind: 'local', folder: 'test-folder' });
+  storage.setItem(key, 'current');
+  storage.setItem(local, 'private');
+  storage.setItem('laila:account-draft:v1:usr_alice', 'legacy');
+  assert.equal(pruneExpiredAccountDrafts(storage, 199999), 200000);
+  assert.equal(storage.length, 2);
+  assert.equal(storage.getItem(key), 'current');
+  assert.equal(pruneExpiredAccountDrafts(storage, 200000), undefined);
+  assert.equal(storage.getItem(key), null);
+  assert.equal(storage.getItem(local), 'private');
+});
+
 test('readDraft validates payload, removes no-op drafts and tolerates quota errors', () => {
   const storage = memoryStorage();
-  const aliceKey = draftStorageKey({ kind: 'account', userId: 'usr_alice' });
+  const aliceKey = draftStorageKey({ kind: 'account', session: alice });
   const saved = sampleProject('Saved');
   assert.equal(saveDraft(aliceKey, { id: 'p1', revision: 1, project: saved, edited: 500 }, storage), true);
   // Matches server copy -> returns null and clears entry

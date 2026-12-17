@@ -182,7 +182,12 @@ export function DataLab({
             </h3>
             <span className="pill">{!tabularProject ? 'IMAGE' : draft.backend === 'torch' ? 'TORCH · 1D/TABULAR' : 'TABULAR'}</span>
           </div>
-          <select aria-label="Dataset" value={draft.data.dataset_id} onChange={(e) => chooseDataset(e.target.value)}>
+          <select
+            aria-label="Dataset"
+            value={draft.data.dataset_id}
+            disabled={tabularProject && !selectedDataset && (busy || importing || workerOffline)}
+            onChange={(e) => chooseDataset(e.target.value)}
+          >
             {modalityMismatch && selectedDataset && (
               <option disabled value={draft.data.dataset_id}>
                 {selectedDataset.name} {t('· không tương thích')}
@@ -213,7 +218,7 @@ export function DataLab({
             </button>
             <button
               className="secondary"
-              disabled={busy}
+              disabled={busy || importing || (tabularProject && !selectedDataset && workerOffline)}
               onClick={() => {
                 if (importRef.current) {
                   importRef.current.accept = tabularProject ? '.csv' : '.zip';

@@ -111,6 +111,21 @@ test('workspace binds the original identity, signals invalidation once, and neve
   assert.equal(headers.get('X-NeuroStudio'), first.token);
 });
 
+test('only an account rejection ends a draft session, not a bootstrap or CSRF refresh', async () => {
+  const { fetchImpl } = setup(
+    Response.json(first), Response.json(me),
+    Response.json({ code: 'CSRF_REJECTED' }, { status: 403 }),
+    Response.json({ code: 'SESSION_REQUIRED' }, { status: 401 }),
+    Response.json({ code: 'TOKEN_EXPIRED' }, { status: 401 }),
+    Response.json({ code: 'ACCOUNT_CHANGED' }, { status: 401 }),
+  );
+  const browser = await bootstrap(fetchImpl);
+  const ended: boolean[] = [];
+  const api = workspaceApi(browser, fetchImpl, new AbortController().signal, value => ended.push(value));
+  for (const status of [403, 401, 401, 401]) await assert.rejects(api('/projects'), { status });
+  assert.deepEqual(ended, [false, false, true, true]);
+});
+
 test('conflicts keep the session, downloads return a Blob and multipart bodies retain their boundary', async () => {
   const { fetchImpl, calls } = setup(
     Response.json(first),

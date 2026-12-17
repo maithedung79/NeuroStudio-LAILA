@@ -172,7 +172,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
   const workspaceScope = user?.id || system?.data_directory || 'local';
   const draftScopeKey = ready
     ? user
-      ? draftStorageKey({ kind: 'account', userId: user.id })
+      ? props.accountDraftKey
       : system?.data_directory
         ? draftStorageKey({ kind: 'local', folder: system.data_directory })
         : undefined
@@ -529,28 +529,38 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
       });
       return;
     }
-    let alive = true;
-    const id = setTimeout(() => {
-      api<ValidationResult>('/graphs/validate', draft)
-        .then((x) => {
-          if (alive) setValidation(x);
-        })
-        .catch((err) => {
-          if (alive) {
-            if (asErrorLike(err).name === 'AbortError') return;
-            setValidation({ ok: false, errors: [{ code: 'VALIDATION_ERROR', message: formatWorkspaceError(err) }] });
-            alertError(err);
-          }
-        });
-    }, 350);
+    let generation = 0;
+    let settled = false;
+    let timer: number | undefined;
     const cancel = () => {
-      alive = false;
-      clearTimeout(id);
+      generation++;
+      window.clearTimeout(timer);
     };
-    window.addEventListener('beforeunload', cancel);
+    const schedule = () => {
+      if (settled) return;
+      cancel();
+      const request = generation;
+      timer = window.setTimeout(async () => {
+        try {
+          const result = await api<ValidationResult>('/graphs/validate', draft);
+          if (request !== generation) return;
+          settled = true;
+          setValidation(result);
+        } catch (err) {
+          if (request !== generation || asErrorLike(err).name === 'AbortError') return;
+          settled = true;
+          setValidation({ ok: false, errors: [{ code: 'VALIDATION_ERROR', message: formatWorkspaceError(err) }] });
+          alertError(err);
+        }
+      }, 350);
+    };
+    schedule();
+    // SessionGate aborts background requests on beforeunload. If the user stays,
+    // this retry survives. A real pagehide or a newer draft cancels it.
+    window.addEventListener('beforeunload', schedule);
     window.addEventListener('pagehide', cancel);
     return () => {
-      window.removeEventListener('beforeunload', cancel);
+      window.removeEventListener('beforeunload', schedule);
       window.removeEventListener('pagehide', cancel);
       cancel();
     };
@@ -893,6 +903,10 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
   }
 
   function chooseDataset(id: string) {
+    if (record && tabularProject && !selectedDataset) {
+      onReconnectCandidate(record.id, id);
+      return;
+    }
     edit((p) => {
       p.data.dataset_id = id;
       p.data.features = [];
@@ -1750,8 +1764,11 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
             accept=".csv,.zip"
             hidden
             onChange={(e) => {
-              upload(e.target.files?.[0]);
+              const file = e.target.files?.[0];
               e.target.value = '';
+              // Importing into a project with a missing CSV must not replace its target silently.
+              if (page === 'studio' && tabularProject && !selectedDataset) uploadForReconnect(file);
+              else upload(file);
             }}
           />
           <input

@@ -17,6 +17,7 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+from tempfile import TemporaryDirectory
 import time
 import zipfile
 
@@ -38,6 +39,7 @@ class OpsThresholds:
     min_free_mib: float = 1024.0
     min_free_inodes_percent: float = 10.0
     max_backup_age_hours: float = 26.0
+    max_backup_clock_skew_seconds: float = 300.0
 
     @classmethod
     def from_env(cls, **overrides) -> OpsThresholds:
@@ -51,6 +53,7 @@ class OpsThresholds:
             ("min_free_mib", "NEUROSTUDIO_OPS_MIN_FREE_MIB", float, 1024.0),
             ("min_free_inodes_percent", "NEUROSTUDIO_OPS_MIN_FREE_INODES_PERCENT", float, 10.0),
             ("max_backup_age_hours", "NEUROSTUDIO_OPS_MAX_BACKUP_AGE_HOURS", float, 26.0),
+            ("max_backup_clock_skew_seconds", "NEUROSTUDIO_OPS_MAX_BACKUP_CLOCK_SKEW_SECONDS", float, 300.0),
         )
         resolved = {}
         for field, env_key, cast, default in specs:
@@ -128,21 +131,15 @@ def _parse_manifest_timestamp(raw: object) -> tuple[float, str] | None:
     text = raw.strip()
     try:
         parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        return None
-    try:
+        if parsed.tzinfo is None:
+            return None
         utc = parsed.astimezone(timezone.utc)
         return utc.timestamp(), utc.isoformat().replace("+00:00", "Z")
-    except (OverflowError, OSError, ValueError):
+    except (ValueError, OverflowError, OSError):
         return None
 
 
-MAX_CLOCK_SKEW_SECONDS = 300
-
-
-def _read_backup_timestamp(archive: Path, now: float) -> tuple[float | None, str | None, str]:
+def _read_backup_timestamp(archive: Path, now: float, skew: float) -> tuple[float | None, str | None, str]:
     """Only manifest dates qualify for retention. Legacy mtime is diagnostic only."""
     try:
         with zipfile.ZipFile(archive) as zf:
@@ -157,7 +154,7 @@ def _read_backup_timestamp(archive: Path, now: float) -> tuple[float | None, str
                 return None, None, "BACKUP_TIMESTAMP_INVALID"
             stamp, iso = parsed
             source = "manifest_utc"
-        if stamp > now + MAX_CLOCK_SKEW_SECONDS:
+        if stamp > now + skew:
             return None, None, "BACKUP_TIMESTAMP_FUTURE"
         return stamp, iso, source
     except (zipfile.BadZipFile, ValueError, KeyError, OSError, RuntimeError):
@@ -280,6 +277,36 @@ def _query_database_metrics(
     return db_report, queue_report, pending_count
 
 
+def _read_wal_metrics(
+    db_path: Path, *, now_ts: float, thresholds: OpsThresholds
+) -> tuple[dict, dict, int]:
+    wal = db_path.with_name(db_path.name + "-wal")
+    shm = db_path.with_name(db_path.name + "-shm")
+    if shm.is_file() and wal.is_file():
+        return _query_database_metrics(db_path, immutable=False, now_ts=now_ts, thresholds=thresholds)
+
+    # Even mode=ro can create SHM. Read a detached DB + WAL pair in a private
+    # directory so SQLite can rebuild its index without touching the source.
+    def signature():
+        return tuple(
+            (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+            for s in (db_path.stat(), wal.stat())
+        )
+
+    before = signature()
+    with TemporaryDirectory(prefix="laila-ops-") as folder:
+        copy = Path(folder) / db_path.name
+        shutil.copyfile(db_path, copy)
+        shutil.copyfile(wal, copy.with_name(wal.name))
+        if shm.exists() or signature() != before:
+            raise OSError("Database changed during snapshot")
+        report, queue, pending = _query_database_metrics(
+            copy, immutable=False, now_ts=now_ts, thresholds=thresholds
+        )
+        report["read_mode"] = "ro_wal_snapshot"
+        return report, queue, pending
+
+
 def _sidecar_sha256_matches(archive: Path, actual_sha256: str) -> bool | None:
     for candidate in (Path(str(archive) + ".sha256"), archive.with_suffix(".sha256")):
         if candidate.is_file() and not candidate.is_symlink():
@@ -334,18 +361,17 @@ def inspect_workspace(
         add_alert("DATABASE_MISSING", "studio.db not found in data directory", False, True)
     else:
         wal_path = Path(str(db_path) + "-wal")
-        shm_path = Path(str(db_path) + "-shm")
-        # Use immutable=1 ONLY when no WAL/SHM sidecar exists (cleanly closed DB), so SQLite never
-        # creates -shm/-wal files and succeeds even in read-only directories. If a live writer starts
-        # and creates -wal mid-read, fall back to ?mode=ro so live WAL frames are never missed.
-        use_immutable = not wal_path.exists() and not shm_path.exists()
+        use_immutable = not wal_path.exists()
         try:
-            db_report, queue_report, pending_count = _query_database_metrics(
-                db_path, immutable=use_immutable, now_ts=now_ts, thresholds=thresholds
-            )
-            if use_immutable and (wal_path.exists() or shm_path.exists()):
+            if use_immutable:
                 db_report, queue_report, pending_count = _query_database_metrics(
-                    db_path, immutable=False, now_ts=now_ts, thresholds=thresholds
+                    db_path, immutable=True, now_ts=now_ts, thresholds=thresholds
+                )
+            # A writer may have started during the immutable read.
+            if not use_immutable or wal_path.exists():
+                use_immutable = False
+                db_report, queue_report, pending_count = _read_wal_metrics(
+                    db_path, now_ts=now_ts, thresholds=thresholds
                 )
             if db_report["quick_check"] != "ok" or db_report["schema"] not in ("1", "2"):
                 add_alert(
@@ -354,6 +380,14 @@ def inspect_workspace(
                     db_report,
                     {"quick_check": "ok", "schema": "2"},
                 )
+        except OSError:
+            db_report["read_mode"] = "snapshot_unavailable"
+            add_alert(
+                "DATABASE_SNAPSHOT_UNAVAILABLE",
+                "Cannot obtain a stable DB and WAL copy. Check temporary space and retry.",
+                db_report,
+                {"stable_snapshot": True},
+            )
         except sqlite3.Error as exc:
             if not use_immutable and _is_shm_permission_error(exc, root, db_path):
                 db_report["read_mode"] = "ro_wal_permission_denied"
@@ -447,10 +481,12 @@ def inspect_workspace(
     if backup_dir is not None:
         bdir = Path(backup_dir)
         candidates = []
+        present = False
         for p in sorted(bdir.glob("*.zip")) if bdir.is_dir() else ():
             if p.is_symlink() or not p.is_file():
                 continue
-            stamp, iso, source = _read_backup_timestamp(p, now_ts)
+            present = True
+            stamp, iso, source = _read_backup_timestamp(p, now_ts, thresholds.max_backup_clock_skew_seconds)
             if stamp is None:
                 add_alert(source, "Backup has no usable timestamp", p.name, "valid UTC timestamp")
                 continue
@@ -459,7 +495,7 @@ def inspect_workspace(
             key=lambda item: (item[3] == "manifest_utc", item[1], item[0].name),
             reverse=True,
         )
-        if not candidates:
+        if not present:
             backup_report = {"present": False}
             add_alert(
                 "BACKUP_MISSING",
@@ -467,6 +503,8 @@ def inspect_workspace(
                 False,
                 True,
             )
+        elif not candidates:
+            backup_report = {"present": True, "latest_file": None, "age_hours": None}
         else:
             latest, captured_ts, created_at_iso, timestamp_source = candidates[0]
             stat_res = latest.stat()
@@ -507,7 +545,7 @@ def inspect_workspace(
                     integrity_err,
                     True,
                 )
-            if age_hours > thresholds.max_backup_age_hours:
+            if now_ts - captured_ts > thresholds.max_backup_age_hours * 3600:
                 add_alert(
                     "BACKUP_STALE",
                     "Latest backup age in hours exceeds maximum threshold",
@@ -551,6 +589,7 @@ def prune_backups(
         raise ValueError(f"BACKUP_DIR_INVALID: Invalid backup directory: {backup_dir}")
     resolved_dir = bdir.resolve(strict=True)
     now_ts = time.time() if now is None else float(now)
+    skew = OpsThresholds.from_env().max_backup_clock_skew_seconds
     cutoff_ts = now_ts - keep_days * 86400.0
 
     valid_archives: list[tuple[Path, float, str | None, str, str, int]] = []
@@ -585,7 +624,7 @@ def prune_backups(
                 }
             )
             continue
-        captured_ts, created_at_iso, timestamp_source = _read_backup_timestamp(entry, now_ts)
+        captured_ts, created_at_iso, timestamp_source = _read_backup_timestamp(entry, now_ts, skew)
         if captured_ts is None or timestamp_source != "manifest_utc":
             reason = timestamp_source if captured_ts is None else "BACKUP_TIMESTAMP_MISSING"
             skipped.append({"file": entry.name, "reason": reason})

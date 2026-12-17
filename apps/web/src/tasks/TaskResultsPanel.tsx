@@ -25,7 +25,6 @@ export interface TaskResultsPanelProps {
   childBusy: boolean;
   completedExport: boolean;
   message: string;
-  expectedWindow: number;
   sample: string;
   setSample: (value: string) => void;
   prediction: TaskPredictionResult | null;
@@ -59,7 +58,6 @@ export function TaskResultsPanel({
   childBusy,
   completedExport,
   message,
-  expectedWindow,
   sample,
   setSample,
   prediction,
@@ -259,7 +257,6 @@ export function TaskResultsPanel({
           run={run}
           busy={busy}
           childBusy={childBusy}
-          expectedWindow={expectedWindow}
           sample={sample}
           setSample={setSample}
           prediction={prediction}
