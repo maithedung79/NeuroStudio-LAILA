@@ -60,22 +60,35 @@ if __name__ == "__main__":
     descriptor=json.loads((here/"dataset-source.json").read_text(encoding='utf-8'))
     train(spec,descriptor,here/"artifacts",emit=lambda kind,data:print(kind,data,flush=True))
 ''',encoding="utf-8")
-    (dest/"inference.py").write_text('''import argparse, json
-from pathlib import Path
-from runtime import inference
-if __name__ == "__main__":
-    p=argparse.ArgumentParser();p.add_argument("--input",help="JSON rows for tabular or normalized CHW float tensor for image")
-    args=p.parse_args();sample=json.loads(Path(args.input).read_text(encoding='utf-8')) if args.input else None
-    print(json.dumps(inference(Path(__file__).resolve().parent/"artifacts",sample),ensure_ascii=False))
-''',encoding="utf-8")
-    (dest/"evaluate.py").write_text('''import json
+    write_inference_cli(dest, project.backend)
+    (dest/"evaluate.py").write_text('''import json, sys
 from pathlib import Path
 from runtime import evaluate_holdout
 if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     p=Path(__file__).resolve().parent
-    print(json.dumps(evaluate_holdout(json.loads((p/"config.json").read_text(encoding='utf-8')),json.loads((p/"dataset-source.json").read_text(encoding='utf-8')),p/"artifacts")))
+    print(json.dumps(evaluate_holdout(json.loads((p/"config.json").read_text(encoding='utf-8')),json.loads((p/"dataset-source.json").read_text(encoding='utf-8')),p/"artifacts"),ensure_ascii=False))
 ''',encoding="utf-8")
     return spec
+
+
+def write_inference_cli(dest, backend):
+    from .engine import tabular_inference
+
+    shutil.copy2(tabular_inference.__file__, dest / "tabular_inference.py")
+    module = "tabular_inference" if backend == "sklearn" else "runtime"
+    (dest/"inference.py").write_text(f'''import argparse, json, sys
+from pathlib import Path
+from {module} import inference
+if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    p=argparse.ArgumentParser();p.add_argument("--input",help="JSON rows for tabular or normalized CHW float tensor for image")
+    args=p.parse_args();sample=json.loads(Path(args.input).read_text(encoding='utf-8')) if args.input else None
+    if args.input and sample is None: p.error("Input JSON cannot be null")
+    print(json.dumps(inference(Path(__file__).resolve().parent/"artifacts",sample),ensure_ascii=False))
+''',encoding="utf-8")
 
 
 def export_run(run_dir,destination):
@@ -84,11 +97,30 @@ def export_run(run_dir,destination):
     if not original_manifest.get('completed'):raise ValueError('RUN_NOT_COMPLETE: Chỉ xuất run đã hoàn tất.')
     shutil.copytree(run_dir/"compiled-project",dest,dirs_exist_ok=True)
     artifacts=dest/"artifacts";artifacts.mkdir(exist_ok=True)
-    names=["config.json","manifest.json","splits.json","pipeline.joblib","model.safetensors","sample.json","sample.npy","evaluation.json","test-evaluation.json","study.json"]
+    names=["config.json","manifest.json","splits.json","pipeline.joblib","model.safetensors","sample.npy","evaluation.json","test-evaluation.json","study.json"]
     for name in names:
         if (run_dir/name).is_file():shutil.copy2(run_dir/name,artifacts/name)
     if not (artifacts/"manifest.json").exists():raise ValueError("RUN_NOT_COMPLETE")
     manifest=json.loads((artifacts/"manifest.json").read_text(encoding='utf-8'));versions=manifest["versions"]
+    if manifest["backend"] == "sklearn":
+        from .engine import tabular_inference
+        # Existing runs retain their original training code, but use the fixed demo.
+        write_inference_cli(dest, manifest["backend"])
+        dtypes = manifest.get("feature_dtypes") or {}
+        if tabular_inference.needs_dtype_recovery(manifest) and (artifacts / "pipeline.joblib").is_file():
+            try:
+                import joblib
+                detected = tabular_inference.infer_feature_dtypes(joblib.load(artifacts / "pipeline.joblib"))
+            except ImportError:
+                pass  # Keep recorded types if the optional engine is unavailable.
+            else:
+                # Repair only the exported copy, never the historical run on disk.
+                if detected:
+                    dtypes = {**dtypes, **detected}
+                    manifest["feature_dtypes"] = dtypes
+                    manifest["feature_dtypes_version"] = tabular_inference.FEATURE_DTYPES_VERSION
+                    atomic_json(artifacts / "manifest.json", manifest)
+        atomic_json(artifacts / "sample.json", tabular_inference.example_rows(manifest["features"], dtypes))
     required={"numpy","pandas","scikit-learn","scipy","joblib","threadpoolctl"}
     if manifest["backend"]=="torch":required.update({"torch","torchvision","safetensors","pillow"})
     requirements=[f"{name}=={version}" for name,version in versions.items() if name in required]
@@ -102,11 +134,19 @@ def export_run(run_dir,destination):
     if manifest.get('explicit_splits'):descriptor['splits']=json.loads((run_dir/'splits.json').read_text(encoding='utf-8'))
     atomic_json(dest/"dataset-source.json",descriptor)
     (dest/"README.md").write_text('''# Standalone Neuro Studio export
-Python 3.12. Install `python -m pip install -r requirements.txt`, then `python inference.py`.
-No Neuro Studio installation is required. Inference uses the included sample, fitted preprocessing and labels.
-For another input: `python inference.py --input sample.json` (tabular rows or normalized CHW floats).
+Python 3.12. Install `python -m pip install -r requirements.txt`, then run `python inference.py` or `python -m pytest tests/test_inference.py`.
+No Neuro Studio installation is required. Inference uses the fitted preprocessing and labels.
+
+For tabular data, `artifacts/sample.json` shows the schema with synthetic values. The default
+demo selects valid categories from strict encoders in memory. For your own data, copy the
+template to `input.json`, fill in the values (including known categories for strict encoders)
+and run `python inference.py --input input.json`. Supply one JSON object or a list of rows.
+
+Fitted models may retain training examples, categories and statistics. Evaluation and split
+files can include row IDs, labels, predictions and errors. Inspect the contents before sharing.
+For image input, use `python inference.py --input input.json` with normalized CHW floats.
 For images, resize RGB to config.data.image_size, divide pixels by 255, then normalize (x-0.5)/0.5 if enabled; use CHW layout.
-`python train.py` retrains; `python evaluate.py` evaluates holdout. Set dataset-source.json path to your data first (except built-in Iris/Diabetes).
+`python train.py` retrains; `python evaluate.py` evaluates holdout. Before retraining or evaluating custom datasets, set `path` in `dataset-source.json` to your local dataset file (its SHA-256 is verified against `hash` in `dataset-source.json`; built-in Iris/Diabetes need no path edit).
 The raw dataset is not included. Image folders must have class_name/image.jpg layout. CIFAR-10 must already be downloaded to the indicated path.
 A CUDA torch version may require its corresponding official PyTorch wheel index. CPU inference is supported.
 Only load pipeline.joblib from your own trusted export: pickle/joblib can execute code. Never load an untrusted model artifact.
@@ -116,7 +156,7 @@ Training is not guaranteed bitwise reproducible across hardware/library versions
     (tests/"test_inference.py").write_text('''import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from runtime import inference
+from inference import inference
 def test_sample():
     result=inference(Path(__file__).resolve().parents[1]/"artifacts")
     assert result

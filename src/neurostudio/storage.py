@@ -208,6 +208,18 @@ class Workspace:
                 )
             ]
 
+    def dataset_profile_job(self, dataset_id):
+        """Find an import or profile beyond the recent-jobs window, scoped to this owner."""
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT * FROM jobs WHERE owner_id IS ? AND state='COMPLETED' "
+                "AND kind IN ('import','profile','clean') AND COALESCE("
+                "json_extract(spec,'$.output_dataset.id'),json_extract(spec,'$.split_import.dataset_id'),"
+                "json_extract(spec,'$.dataset.id'))=? ORDER BY created DESC LIMIT 1",
+                (self.owner_id, dataset_id),
+            ).fetchone()
+        return _job(row) if row else None
+
     def _active_count(self, db):
         return db.execute(
             f"SELECT count(*) FROM jobs WHERE owner_id IS ? AND state NOT IN {_TERMINAL_SQL}",
@@ -395,6 +407,8 @@ class Store(Workspace):
             CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,kind TEXT,state TEXT,spec TEXT,project_id TEXT,parent_id TEXT,created REAL,updated REAL,idempotency TEXT UNIQUE,error TEXT);
             CREATE TABLE IF NOT EXISTS datasets(id TEXT PRIMARY KEY,body TEXT);
             CREATE TABLE IF NOT EXISTS progress(id TEXT PRIMARY KEY,body TEXT);
+            CREATE TABLE IF NOT EXISTS experiment_notes(run_id TEXT PRIMARY KEY,title TEXT,note TEXT,revision INTEGER);
+            CREATE TABLE IF NOT EXISTS experiment_choices(project_id TEXT PRIMARY KEY,run_id TEXT);
             CREATE TABLE IF NOT EXISTS pending_removals(path TEXT PRIMARY KEY, owner_id TEXT NOT NULL);
             """)
         migrate_ownership(self.root / "studio.db")

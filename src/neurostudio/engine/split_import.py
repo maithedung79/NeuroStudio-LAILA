@@ -19,11 +19,15 @@ def build(spec,control=lambda:None):
                 if directory.is_dir() and directory.name not in labels:labels.append(directory.name)
             records[split]=[(file,parent.name) for parent in sorted(folder.iterdir()) if parent.is_dir() for file in sorted(parent.iterdir()) if file.is_file() and file.suffix.lower() in ['.jpg','.jpeg','.png','.bmp','.webp']]
         else:
-            frame=pd.read_csv(path)
+            frame=pd.read_csv(path,encoding='utf-8-sig')
             if target not in frame:raise ValueError('SPLIT_TARGET: Every CSV must include the selected target column.')
             if frames and list(frame.columns)!=list(next(iter(frames.values())).columns):raise ValueError('SPLIT_COLUMNS: CSV columns must match in name and order.')
             if len(frame)>250000 or len(frame.columns)>500:raise ValueError('SPLIT_LIMIT: At most 250000 rows and 500 columns.')
             if frame[target].isna().any():raise ValueError('SPLIT_TARGET: Targets cannot be missing.')
+            if task=='regression':
+                try:numeric_target=pd.to_numeric(frame[target],errors='raise').to_numpy(dtype=float)
+                except (TypeError,ValueError) as e:raise ValueError(f'INVALID_TARGET: Regression target "{target}" must contain valid numeric values.') from e
+                if not np.isfinite(numeric_target).all():raise ValueError(f'NONFINITE_TARGET: Regression target "{target}" must contain finite numeric values.')
             frames[split]=frame
     labels=sorted(labels)
     counts={key:len(value) for key,value in (records if image else frames).items()}
@@ -52,6 +56,7 @@ def build(spec,control=lambda:None):
     audit_duplicate_splits(fingerprints,partitions)
     if task=='classification':
         train_labels={all_labels[i] for i in partitions['train']}
+        if len(train_labels)<2:raise ValueError('SPLIT_CLASS_COUNT: Classification needs at least two distinct classes in training data.')
         if any(all_labels[i] not in train_labels for key in ['validation','test'] for i in partitions[key]):raise ValueError('SPLIT_LABELS: Every validation/test class must occur in training data.')
     source_hashes={k:hashlib.sha256(Path(v).read_bytes()).hexdigest() for k,v in uploads.items()}
     if image:

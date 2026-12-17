@@ -7,7 +7,9 @@ from tempfile import TemporaryDirectory
 
 from playwright.sync_api import expect, sync_playwright
 
+from local_api import LocalApi
 from local_csv import csv_roundtrip
+from local_import import csv_import_checks
 from local_offline import offline_bundle
 from web_journey import (
     API,
@@ -93,6 +95,102 @@ def drafts(page, url):
     print("PASS draft download, retry, refresh, competing tabs and copy at 320px")
 
 
+def switch_with_draft(page, url):
+    trigger = page.get_by_role("combobox", name="Chọn dự án")
+    original = next(
+        p for p in projects(page) if p["project"]["name"] == trigger.inner_text()
+    )
+    other = next(p for p in projects(page) if p["id"] != original["id"])
+
+    def switch():
+        trigger.press("ArrowDown")
+        page.get_by_role("option", name=other["project"]["name"]).click()
+
+    peer = page.context.new_page()
+    peer.goto(url)
+    peer.locator(".open-project").filter(has_text=other["project"]["name"]).click()
+    expect(peer.locator(".studio")).to_be_visible()
+    nav(peer, "Huấn luyện")
+    peer.get_by_role("button", name="Bắt đầu huấn luyện").click()
+    expect(peer.locator(".run-status .pill")).to_have_text("Hoàn tất", timeout=60000)
+    nav(peer, "Dự án của tôi")
+    peer.locator(".open-project").filter(has_text=original["project"]["name"]).click()
+    rename(peer, "Phiên bản tab hai")
+    peer.close()
+    rename(page, "Cần giữ tab một", conflict=True)
+    before = {p["id"]: p for p in projects(page)}
+    assert before[original["id"]]["revision"] == original["revision"] + 1
+    assert before[original["id"]]["project"]["name"] == "Phiên bản tab hai"
+    assert before[other["id"]] == other
+    switch()
+    expect(page.locator(".saved")).to_have_text("Xung đột")
+    nav(page, "Dự án của tôi")
+    page.locator(".open-project").filter(has_text=other["project"]["name"]).click()
+    expect(page.locator(".saved")).to_have_text("Xung đột")
+    nav(page, "Quản lý tác vụ")
+    page.get_by_label("Lọc tác vụ").select_option("all")
+    page.locator(".task-manager").get_by_role("button", name="Mở", exact=True).click()
+    expect(page.locator(".saved")).to_have_text("Xung đột")
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    page.get_by_role("button", name="Tải lại bản mới").click()
+    assert (
+        download_draft(page, page.locator(".save-conflict"))["name"]
+        == "Cần giữ tab một"
+    )
+    page.reload()
+    recovery = page.get_by_role("dialog", name="Khôi phục bản nháp")
+    expect(recovery).to_contain_text("Cần giữ tab một")
+    recovery.get_by_role("button", name="Lưu thành bản sao").click()
+    expect(recovery).to_have_count(0)
+    copy_name = "Cần giữ tab một (bản sao)"
+    expect(trigger).to_have_text(copy_name)
+    saved = {p["id"]: p for p in projects(page)}
+    assert all(saved[key] == value for key, value in before.items())
+    (copy_id,) = saved.keys() - before.keys()
+    assert saved[copy_id]["project"]["name"] == copy_name
+
+    train = page.get_by_label("train %", exact=True)
+    initial = train.input_value()
+
+    # A delayed project read must not discard an edit made after selecting B.
+    def edit_during_read(route):
+        train.fill("51")
+        route.continue_()
+
+    page.route("**/api/v1/projects/" + other["id"], edit_during_read, times=1)
+    switch()
+    expect(page.get_by_text("Bản nháp vừa thay đổi.", exact=False)).to_be_visible()
+    switch()
+    expect(train).to_have_value("51")
+    expect(trigger).to_have_text(copy_name)
+    expect(page.locator(".saved")).to_have_text("Chưa lưu")
+    # An invalid split used to leave only two failed save actions after refresh.
+    page.reload()
+    expect(recovery).to_contain_text(copy_name)
+    restore = recovery.get_by_role("button", name="Lưu vào dự án")
+    expect(restore).to_be_disabled()
+    expect(recovery.get_by_role("button", name="Lưu thành bản sao")).to_be_disabled()
+    repair = recovery.get_by_label("train %", exact=True)
+    expect(repair).to_have_value("51")
+    assert download_draft(page, recovery)["data"]["train"] == 0.51
+    repair.fill(initial)
+    restore.click()
+    expect(recovery).to_have_count(0)
+    expect(trigger).to_have_text(copy_name)
+    repaired = {p["id"]: p for p in projects(page)}
+    assert repaired[copy_id]["project"] == saved[copy_id]["project"]
+    assert all(repaired[key] == value for key, value in before.items())
+    saved = repaired
+    switch()
+    expect(trigger).to_have_text(other["project"]["name"])
+    page.reload()
+    expect(page.locator(".open-project")).to_have_count(len(saved))
+    assert {p["id"]: p for p in projects(page)} == saved
+    page.locator(".open-project").filter(has_text=copy_name).click()
+    expect(trigger).to_have_text(copy_name)
+    print("PASS project switching preserves conflicting and invalid drafts")
+
+
 def duplicate_after_failed_save(page):
     before = projects(page)
     name = "Cấu hình mới chưa đồng bộ"
@@ -132,6 +230,91 @@ def duplicate_after_failed_save(page):
         "name": name + " (bản sao)",
     }
     print("PASS export waits for save and duplicates the latest project")
+
+
+def edit_during_duplicate(page, python, root):
+    """A clone acknowledged after returning to Data must not clear the new draft."""
+    with studio(python, root / "duplicate", free_port(), local=True) as url:
+        api = LocalApi(page, url)
+        original = api.write("projects", data=api.get("templates").json()["iris"])
+        page.goto(url)
+        page.locator(".open-project").click()
+        nav(page, "Xuất dự án")
+        held = []
+        path = "**/projects/" + original["id"] + "/clone"
+        page.route(path, lambda route: held.append(route), times=1)
+        with page.expect_request(path):
+            page.get_by_role("button", name="Nhân bản dự án", exact=True).click()
+        response = held[0].fetch()
+        assert response.ok
+        for _ in range(4):
+            page.locator(".bottom-nav").get_by_role("button", name="Quay lại").click()
+        train = page.get_by_label("train %", exact=True)
+        train.fill("51")  # Invalid split stays local until the user finishes editing.
+        expect(page.locator(".saved")).to_have_text("Chưa lưu")
+        held[0].fulfill(response=response)
+        expect(page.get_by_role("combobox", name="Chọn dự án")).to_be_enabled()
+        expect(train).to_have_value("51")
+        saved = {p["id"]: p for p in projects(page)}
+        assert saved == {original["id"]: original, response.json()["id"]: response.json()}
+        page.reload()
+        recovery = page.get_by_role("dialog", name="Khôi phục bản nháp")
+        draft = download_draft(page, recovery)
+        assert draft["name"] == original["project"]["name"]
+        assert draft["data"]["train"] == 0.51
+        page.goto("about:blank")
+    print("PASS #77 editing during ordinary duplication keeps the original draft")
+
+
+def edit_during_recovery(page, python, root):
+    for deleted in (False, True):
+        with studio(python, root / ("trash" if deleted else "changed"), free_port(), local=True) as url:
+            api = LocalApi(page, url)
+            project = api.get("templates").json()["iris"]
+            original = api.write("projects", data=project)
+            path = "projects/" + original["id"]
+            page.goto(url)
+            page.locator(".open-project").click()
+            expect(page.locator(".studio")).to_be_visible()
+            if deleted:
+                api.write(path, method="DELETE", data={"revision": 1})
+            else:
+                api.write(path, method="PUT", data={"revision": 1, "project": {**project, "name": "Tab 2"}})
+            train = page.get_by_label("train %", exact=True)
+            validation = page.get_by_label("validation %", exact=True)
+            with page.expect_response(lambda r: r.url.endswith(path) and r.request.method == "PUT") as saved:
+                train.fill("65")
+                validation.fill("20")
+            assert saved.value.status == (404 if deleted else 409)
+            warning = page.locator(".save-conflict")
+            pending = []
+
+            def delay_copy(route):
+                if route.request.method == "POST":
+                    pending.append(route)
+                else:
+                    route.continue_()
+
+            page.route("**/api/v1/projects", delay_copy)
+            with page.expect_request(lambda r: r.url.endswith("/projects") and r.method == "POST"):
+                warning.get_by_role("button", name="Lưu thành bản sao").click()
+            response = pending[0].fetch()
+            assert response.ok and response.json()["project"]["data"]["train"] == 0.65
+            train.fill("60")
+            validation.fill("25")
+            pending[0].fulfill(response=response)
+            page.unroute("**/api/v1/projects", delay_copy)
+            expect(page.locator(".banner.notice")).to_contain_text("Đã tạo bản sao")
+            expect(page.locator(".saved")).to_have_text("Xung đột")
+            assert download_draft(page, warning)["data"]["train"] == 0.60
+            page.reload()
+            recovery = page.get_by_role("dialog", name="Khôi phục bản nháp")
+            draft = download_draft(page, recovery)
+            assert draft["data"]["train"] == 0.60 and draft["data"]["validation"] == 0.25
+            copies = [p for p in projects(page) if p["id"] != original["id"]]
+            assert len(copies) == 1 and copies[0]["project"]["data"]["train"] == 0.65
+            page.goto("about:blank")
+    print("PASS #77 edits survive delayed copy acknowledgement after conflict and trash")
 
 
 def interrupted_recovery(page, url):
@@ -196,6 +379,9 @@ def storage_conflict(page, url):
         };
     }""")
     rename(page, "Bản nháp khi hết chỗ", conflict=True)
+    page.get_by_role("combobox", name="Chọn dự án").click()
+    page.locator('#project-options [aria-selected="false"]').first.click()
+    expect(page.locator(".saved")).to_have_text("Xung đột")
     warning = page.locator(".save-conflict")
     expect(warning).to_contain_text("Trình duyệt không giữ được bản nháp")
     fits(page)
@@ -254,12 +440,16 @@ def main():
             verify_assets(url)
             page.goto(url)
             drafts(page, url)
+            switch_with_draft(page, url)
             duplicate_after_failed_save(page)
             interrupted_recovery(page, url)
             storage_conflict(page, url)
             if args.offline_zip:
                 offline_bundle(page, url, args.offline_zip)
             page.goto("about:blank")
+        edit_during_duplicate(page, python, Path(temp).resolve())
+        edit_during_recovery(page, python, Path(temp).resolve())
+        csv_import_checks(page, python, Path(temp).resolve())
         csv_roundtrip(page, python, Path(temp).resolve())
         assert not errors, errors
         context.close()

@@ -18,11 +18,12 @@ def export_task(run,destination):
     shutil.copy2(tasks.__file__,dest/'runtime.py')
     from .engine import objectives
     shutil.copy2(objectives.__file__,dest/'objectives.py')
-    (dest/'inference.py').write_text('''import argparse,json
+    (dest/'inference.py').write_text('''import argparse,json,sys
 from pathlib import Path
 from runtime import predict
+if hasattr(sys.stdout,'reconfigure'):sys.stdout.reconfigure(encoding='utf-8')
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--input',required=True,help='Text string or path to image/WAV');args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--input',required=True,help='Text string, JSON numeric array for time_series, or path to image/WAV');args=p.parse_args()
     print(json.dumps(predict(Path(__file__).resolve().parent/'artifacts',args.input),ensure_ascii=False))
 ''', encoding='utf-8')
     (dest/'train.py').write_text('''import argparse,json
@@ -33,22 +34,27 @@ if __name__=='__main__':
     config=json.loads((Path(__file__).resolve().parent/'artifacts/config.json').read_text(encoding='utf-8'));config['device']=args.device
     train(config,args.dataset,args.output,emit=lambda kind,data:print(kind,json.dumps(data),flush=True))
 ''', encoding='utf-8')
-    (dest/'evaluate.py').write_text('''import argparse,json
+    (dest/'evaluate.py').write_text('''import argparse,json,sys
 from pathlib import Path
 from runtime import holdout
+if hasattr(sys.stdout,'reconfigure'):sys.stdout.reconfigure(encoding='utf-8')
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--dataset',required=True);args=p.parse_args()
-    print(json.dumps(holdout(Path(__file__).resolve().parent/'artifacts',args.dataset)))
+    print(json.dumps(holdout(Path(__file__).resolve().parent/'artifacts',args.dataset),ensure_ascii=False))
 ''', encoding='utf-8')
     requirements={name:version for name,version in manifest['versions'].items()}
-    if manifest['model'] in ['bert_tiny','bert_tiny_lora']:
+    if manifest['model'] in ['bert_tiny','bert_tiny_lora','bert_base','distilbert','deberta','hf_classifier','gpt2','distilgpt2','hf_causal']:
         import importlib.metadata
-        for name in ['transformers','tokenizers','huggingface-hub','accelerate','peft']:
-            if name not in requirements:requirements[name]=importlib.metadata.version(name)
+        packages=['transformers','tokenizers','huggingface-hub','accelerate']+(['peft'] if manifest['model']=='bert_tiny_lora' else [])
+        for name in packages:
+            if name not in requirements:
+                try:requirements[name]=importlib.metadata.version(name)
+                except importlib.metadata.PackageNotFoundError:pass
     # Pin the CPU local-version wheels explicitly: PyPI's plain torch version may
     # otherwise pull multi-GB CUDA dependencies even for inference on CPU.
     common={name:version for name,version in requirements.items() if name not in {'torch','torchvision'}}
-    common.update(pillow='11.2.1',numpy='2.2.6')
+    common.setdefault('pillow','11.2.1')
+    common.setdefault('numpy','2.2.6')
     cpu={**common,**{name:requirements[name].split('+')[0]+'+cpu' for name in ['torch','torchvision']}}
     (dest/'requirements.txt').write_text('--extra-index-url https://download.pytorch.org/whl/cpu\n'+'\n'.join(f'{name}=={version}' for name,version in cpu.items())+'\n', encoding='utf-8')
     if '+cu' in requirements['torch']:
@@ -59,15 +65,16 @@ if __name__=='__main__':
 Python 3.12. Create a virtual environment and install requirements.txt. Install the
 requirements-gpu.txt profile if included and your NVIDIA driver supports it. Otherwise choose a compatible CUDA wheel from pytorch.org.
 
-- Predict: `python inference.py --input "your text or image/WAV path"`
+- Predict text / image / WAV: `python inference.py --input "your text or path/to/sample"`
+- Predict time series: `python inference.py --input "[0.1, 0.2, ...]"` (length must match `artifacts/config.json` `series_scaler.window`)
 - Retrain: `python train.py --dataset /path/to/manifest.json --device auto`
 - Original test: `python evaluate.py --dataset /original/dataset/manifest.json`
 
 Input images use RGB, square resizing and the stored preprocessing settings.
-Detection boxes use coordinates in the resized image. Binary masks use foreground 1.
-Audio uses the first second, resampled to 8 kHz; PCM 16-bit WAV required.
-Text vocabulary is fitted on training only; BERT tokenizer is included for offline inference.
-All model weights are included; retraining pretrained backbones may need internet.
+Detection boxes use coordinates in the resized image (and `original_boxes` maps back to input pixels). Binary masks use foreground 1; multiclass masks use class indices 0..N-1.
+Audio converts mono/stereo PCM 16-bit WAV (4–96 kHz, ≤30s) to mono and uses the first 1 second resampled to 8 kHz.
+Text vocabulary is fitted on training only; Hugging Face tokenizer/config are included for offline inference when used.
+All trained model weights are included (`artifacts/model.safetensors`); retraining pretrained backbones may need internet.
 Raw datasets are excluded. Keep their original license and attribution separately.
 A subset run verifies execution; it does not establish benchmark quality.
 `artifacts/config.json` and `history.json` record the settings and training history.

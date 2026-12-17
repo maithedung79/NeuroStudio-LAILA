@@ -6,7 +6,8 @@ import { SessionGate } from './auth/bootstrap/SessionGate';
 import { t } from './i18n';
 
 const Workspace = lazy(() => import('./Workspace'));
-const saved = localStorage.getItem('neurostudio-theme');
+let saved: string | null = null;
+try { saved = localStorage.getItem('neurostudio-theme'); } catch { /* storage blocked */ }
 document.documentElement.dataset.theme = saved === 'dark' || saved === 'contrast' ? saved : 'light';
 
 createRoot(document.getElementById('root')!).render(

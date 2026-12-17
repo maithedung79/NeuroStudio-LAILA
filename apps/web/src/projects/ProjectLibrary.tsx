@@ -25,7 +25,7 @@ type Project = {
   name: string;
   backend: string;
   task: string;
-  data: { dataset_id: string };
+  data: { dataset_id: string; train: number; validation: number; test: number };
   graphs: { kind: string; nodes: { type: string }[] }[];
 };
 export type SavedProject = { id: string; revision: number; project: Project; updated: number };
@@ -59,9 +59,13 @@ export function Dialog({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const element = dialog.current!;
     element.showModal();
-    return () => element.close();
+    return () => {
+      element.close();
+      if (previous && previous.isConnected) previous.focus();
+    };
   }, []);
   return (
     <dialog
@@ -373,12 +377,14 @@ export function VersionHistory({
   close,
   restored,
   download,
+  datasets = [],
 }: {
   source: SavedProject;
   api: StudioApi;
   close: () => void;
   restored: (project: SavedProject) => void;
   download: (name: string, project: Project) => void;
+  datasets?: { id: string; name: string }[];
 }) {
   const en = getLanguage() === 'en';
   const path = '/projects/' + source.id + '/versions';
@@ -487,8 +493,9 @@ export function VersionHistory({
               <div>
                 <strong>{selected.project.backend === 'torch' ? 'PyTorch' : model?.nodes[0]?.type}</strong>
                 <small>
-                  {selected.project.data.dataset_id} ·{' '}
-                  {selected.project.graphs.reduce((n, graph) => n + graph.nodes.length, 0)}{' '}
+                  {datasets.find((d) => d.id === selected.project.data.dataset_id)?.name ||
+                    selected.project.data.dataset_id}{' '}
+                  · {selected.project.graphs.reduce((n, graph) => n + graph.nodes.length, 0)}{' '}
                   {en ? 'blocks' : 'khối'}
                 </small>
               </div>

@@ -9,6 +9,7 @@ import threading
 import time
 from . import broker_client, docker_worker, quota
 from .util import atomic_json,read_json
+from .restore_files import discard_upload
 
 TERMINAL={'COMPLETED','FAILED','CANCELLED','INTERRUPTED'}
 
@@ -84,7 +85,7 @@ class Supervisor:
         large = ('model.safetensors', 'pipeline.joblib', 'sample.npy', 'clusters.csv')
         size = sum((source / name).stat().st_size for name in large if (source / name).is_file())
         if shutil.disk_usage(self.root).free < 2 * size + 250 * 1024**2:
-            raise ValueError('DISK_FULL: Không đủ dung lượng để xuất ZIP. Liên hệ người quản lý máy chủ.')
+            raise ValueError('DISK_FULL: Không đủ dung lượng trống để xuất ZIP. Hãy giải phóng dung lượng đĩa rồi thử lại.')
 
     def submit(self,workspace,kind,spec,project_id=None,parent=None,key=None):
         from .storage import Conflict
@@ -114,7 +115,9 @@ class Supervisor:
         job=workspace.job(id)
         if job['state'] in TERMINAL:return job
         if job['state']=='QUEUED':
-            if workspace.cancel_queued(id):return workspace.job(id)
+            if workspace.cancel_queued(id):
+                discard_upload(workspace.root, job)
+                return workspace.job(id)
             job=workspace.job(id)
             if job['state'] in TERMINAL:return job
         flag='stop' if stop else 'cancel';(self.directory(id)/flag).touch()
@@ -243,7 +246,9 @@ class Supervisor:
                         # Keep the durable marker for launch-time recovery.
                         self.halt.set()
                 workspace.state(job['id'],'FAILED',str(e))
-            finally:self.process=None;self.active=None
+            finally:
+                discard_upload(workspace.root,job)
+                self.process=None;self.active=None
     def record_test(self, job):
         path = self.directory(job["parent_id"]) / "test-history.json"
         history = read_json(path, [])

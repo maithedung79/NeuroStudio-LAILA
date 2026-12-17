@@ -111,7 +111,11 @@ def main(directory=None, *, on_event=None):
                 inventory={str(p.relative_to(desc['path'])):file_hash(p) for p in Path(desc['path']).glob('*/*') if p.is_file()}
                 inventory_path=Path(desc['path']).parent/'inventory.json';atomic_json(inventory_path,inventory)
                 desc['inventory_path']=str(inventory_path);desc['inventory_hash']=file_hash(inventory_path)
-            result=profile(desc,task.get('target','target'));atomic_json(out/'result.json',dict(dataset=desc,profile=result))
+            result=profile(desc,task.get('target','target'))
+            if desc['kind']=='csv':
+                desc['rows']=result['rows']
+                if task.get('target'):desc['target']=task['target']
+            atomic_json(out/'result.json',dict(dataset=desc,profile=result))
         elif kind=='download':
             from torchvision.datasets import CIFAR10
             emit('log',dict(message='Tải CIFAR-10 (~170 MB) từ nguồn torchvision; có thể mất vài phút.'))
@@ -124,7 +128,8 @@ def main(directory=None, *, on_event=None):
             atomic_json(out/'result.json',evaluate_holdout(task['project'],task['dataset'],task['run_directory'],save=not isolated))
         elif kind=='inference':
             from neurostudio.engine.portable import inference
-            atomic_json(out/'result.json',inference(task['run_directory'],task.get('sample')))
+            result = inference(task['run_directory'], task.get('sample'), row_errors=task.get('row_errors', False))
+            atomic_json(out / 'result.json', result)
         elif kind=='export':
             from neurostudio.compiler import export_run
             archive=export_run(task['run_directory'],task['output_directory'])
@@ -135,7 +140,7 @@ def main(directory=None, *, on_event=None):
             if source['kind']=='iris':
                 from sklearn.datasets import load_iris
                 ds=load_iris(as_frame=True);frame=ds.data.copy();frame['target']=[ds.target_names[i] for i in ds.target]
-            else:frame=pd.read_csv(source['path'])
+            else:frame=pd.read_csv(source['path'],encoding='utf-8-sig')
             clean=frame.drop_duplicates();clean.to_csv(desc['path'],index=False)
             desc.update(hash=file_hash(desc['path']),cleaning_policy='exact_rows_keep_first',removed_rows=len(frame)-len(clean))
             from neurostudio.engine.data import profile
@@ -177,6 +182,8 @@ def main(directory=None, *, on_event=None):
                     import torch
                     properties=torch.cuda.get_device_properties(d)
                     result.update(device_name=properties.name,vram_total_mb=round(properties.total_memory/1024**2),cuda_runtime=torch.version.cuda)
+            except ImportError:
+                result.update(device='cpu',reason='PyTorch chưa được cài trong môi trường này. Dữ liệu bảng (Iris, Diabetes, CSV) vẫn chạy bình thường bằng CPU; mở Máy & cài đặt để cài PyTorch.')
             except Exception as e:result.update(device='cpu',reason=str(e))
             atomic_json(out/'result.json',result)
         else:raise ValueError('UNKNOWN_TASK')

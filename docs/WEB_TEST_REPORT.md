@@ -1,4 +1,76 @@
-# Kết quả kiểm thử web · 15/12/2026
+# Kết quả kiểm thử web · 16/12/2026
+
+## Kiểm thử 40ed883
+
+[Ứng dụng trên PR #91](https://github.com/maithedung79/NeuroStudio-LAILA/commit/40ed8838859658817f1952b5f44b12a5548d4ac4) đạt [Application checks](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49772922018) trên Ubuntu và Windows. Các phép thử bổ sung dưới đây chạy trên Linux x86-64, Python 3.12.14, Node 24 và Chromium 156.0.8078.79 qua Playwright 1.62.0. Dữ liệu thử ở kho tạm trên loopback.
+
+| Phạm vi | Kết quả quan sát |
+|---|---|
+| Giao diện | `npm test --prefix apps/web` đạt 42/42. `npm run build --prefix apps/web` qua TypeScript và Vite, `git status --porcelain -- src/neurostudio/static` trống. |
+| Python | `ruff check src tests scripts` đạt. `python -m pytest -q -rs` với cấu hình cơ bản đạt 245, bỏ qua 12 bài cần UMAP, PyTorch hoặc Docker và broker. Cùng bộ thử với UMAP 0.5.7, PyTorch 2.8.0 CPU, torchvision 0.23.0 CPU, worker Docker và broker riêng đạt 257/257. |
+| Cài đặt | `uv build --wheel` và `uv pip check` trên bản cài sạch xác nhận 27 gói tương thích. `tests/ops/local_launch.py` chạy từ mã nguồn và với `--bundle` trỏ tới ZIP 168,5 MB tải qua giao diện. Cả hai huấn luyện Iris và CSV, khởi động lại ngoại tuyến và giữ lịch sử. |
+
+### 11 kịch bản Chromium đạt
+
+Chạy các tệp trong [tests/browser](../tests/browser/) với `--python` trỏ tới Python của bản cài wheel. Môi trường cơ bản giữ nguyên ca thiếu UMAP. Riêng bài dự báo dùng môi trường có PyTorch CPU.
+
+- `local_journey.py` với `--offline-zip` trỏ tới tệp mới, `local_tabular_e2e.py` và `local_import.py` kiểm tra bản nháp, tệp tải xuống, nhập CSV, huấn luyện, khôi phục và đối chiếu dự đoán với Python đã xuất.
+- `local_upgrade.py` dùng `--previous-python` của `main` ở `13c8305`. Đã nâng cấp và quay lui bằng bản sao tương ứng, kiểm tra quyền sở hữu, lịch sử và huấn luyện lại.
+- `local_extensions.py`, `local_4a_e2e.py` và `local_task_runs.py` kiểm tra dự đoán lô, sổ thí nghiệm, phân cụm, chọn đặc trưng, phản hồi đến muộn và cấu hình dự báo trong ZIP. Với báo cáo A4, Chromium chặn `file://` nên bài thử nạp nội dung HTML đã lưu vào trang ngoại tuyến để kiểm tra.
+- `local_a11y_and_help.py`, `web_journey.py`, `queue_journey.py` và `auth_handoff.py` kiểm tra bàn phím, giao diện Việt và Anh, khung nhìn hẹp, tài khoản, đổi phiên và hàng đợi.
+
+**Ca ngoài bộ thử** · Một lượt Iris KMeans và PCA vẫn có 150 điểm khi đọc theo mã. Sau 199 tác vụ dự đoán mới, lượt đó còn trong danh sách. Sau 200 tác vụ mới và khởi động lại, giao diện báo trống. Xem cách tái hiện và tiêu chí sửa tại [#105](https://github.com/maithedung79/NeuroStudio-LAILA/issues/105).
+
+**Giới hạn** · Nguồn tải Firefox và WebKit trả HTTP 403. Kết quả đa trình duyệt bên dưới thuộc bản cũ. Vẫn cần kiểm tra trên máy thứ hai ngắt mạng, GPU, điện thoại và Safari thật, cùng buổi thử của người mới theo [kế hoạch](MASTERPLAN.md).
+
+---
+
+## Mốc 15/12/2026 · Kiểm thử Local 1–8 (`#49`–`#68`, `#76`–`#90`) trên `fix/local-issues`
+
+Kiểm chứng toàn diện trên nhánh `fix/local-issues` (từ `f00f2d4` + `5d496ea` khôi phục `feature_dtypes` cho export sklearn cũ `#82` + `04800e2` mở rộng kiểm tra A11y/320px cho các bảng Local 6–8 `#66` + `af59907` ngắt request/timer/SSE khi `pagehide` cho WebKit `#66`; chi tiết theo từng issue xem [ma trận nghiệm thu cục bộ](LOCAL_ACCEPTANCE.md)).
+
+- **CI GitHub Actions (Ubuntu + Windows):** [Run `49589865671`](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49589865671) đạt trên cả `ubuntu-latest` và `windows-latest` ở `50ba1ff` (lượt CI mới cho PR trên SHA cuối của `fix/local-issues` được chạy tiếp sau khi mở PR).
+- **Frontend Node tests & build (`af59907`):** `npm test --prefix apps/web` đạt **42/42** (`1.16s`); `tsc --noEmit && vite build` biên dịch **2435 module** (`9.67s`), `src/neurostudio/static/` khớp chuẩn line ending `LF`.
+- **Lint & Python base (`.venv`, Python `3.12.10` không PyTorch):**
+  - `ruff check src tests scripts`: **All checks passed** (`exit 0`, tại `af59907`).
+  - `pytest -v` (`04800e2`): **220 passed, 11 skipped, 0 failed** trong **113.77s** (11 skip thuộc PyTorch CPU, Docker worker và Linux broker), gồm `test_local2_tabular.py` (9/9), `test_experiments.py`, `test_offline_readiness.py`, `test_restore_files.py`.
+- **Wheel sạch + Offline Bundle + Launch (`#56`, `#57`):**
+  - Build `neurostudio-0.0.1b1-py3-none-any.whl`, cài vào venv tạm với `core-runtime.lock` + `engine-base.lock` (`--require-hashes`), `uv pip check` **27 gói tương thích**.
+  - `tests/ops/local_launch.py` (`04800e2`): **PASS** từ mã nguồn (`startup=37.4s`) và từ gói ZIP offline (`--bundle`, `115.2 MB`, `startup=36.3s`) kèm restart offline.
+- **Trình duyệt E2E trên wheel sạch (Playwright `1.62.0`, Chromium `151.0.7922.34`):**
+  - `tests/browser/local_journey.py` (`af59907`): **PASS 15/15** (`130.4s`); chạy kèm `--offline-zip` (`04800e2`): **PASS 16/16 mốc** (gồm tạo ZIP offline ở 320px).
+  - `tests/browser/local_extensions.py` (`af59907`): **PASS 10/10** (`120.3s`, `#54`, `#80`, `#85`–`#90`).
+  - `tests/browser/web_journey.py` (`af59907`): **PASS 11/11** (`53.5s`, chế độ tài khoản + tách kho `--local`, 0 lỗi browser / 0 HTTP 5xx).
+  - `tests/browser/local_import.py` (`04800e2`): **PASS 5/5** (`63.9s`, cả chế độ local & account).
+  - `tests/browser/local_tabular_e2e.py` (`04800e2`): **PASS 3/3** (`60.6s`, `#51`–`#55`, `#78`, `#84`).
+  - `tests/browser/local_4a_e2e.py` (`04800e2`): **PASS 3/3** (`35.8s`, `#58`, `#59`, `#88`).
+  - `tests/browser/local_upgrade.py` (`04800e2`): **PASS 3/3** (diễn tập Nâng cấp từ wheel `main@13c8305` lên `fix/local-issues` và Quay lui về `main@13c8305`, bảo toàn kho nguồn, `owner_id IS NULL`, lịch sử, tiến độ học và huấn luyện lại).
+- **Đa trình duyệt (Chromium `151.0.7922.34`, Firefox `153.0`, WebKit `26.5` trên `af59907`):**
+  - `tests/browser/local_a11y_and_help.py` (gồm `.dataset-library`, `.offline-readiness`, `.restore-file` ở 1440px VI & 320px EN): **PASS** trên **Chromium**, **Firefox**, và **WebKit**.
+  - `tests/browser/local_journey.py`: **PASS 15/15 với 0 `pageerror`** trên **Chromium 151.0** (`130.4s`), **Firefox 153.0** (`139.0s`), và **WebKit 26.5** (**2/2 lượt chạy liên tiếp đều PASS 15/15, 0 `pageerror`**).
+- **Cô lập PyTorch CPU + UMAP (venv tạm: `torch 2.8.0+cpu`, `torchvision 0.23.0+cpu`, `umap-learn 0.5.7`, `scikit-learn 1.6.1`):**
+  - `pytest tests/test_local4b_tasks_and_torch.py tests/test_local4a_exploration_learning.py tests/test_offline_readiness.py -v`: **17 passed, 0 failed, 0 skipped** trong **176.99s** (gồm toàn bộ assert mới của `c410cf6` cho `#60`).
+- **Chưa kiểm chứng trên phần cứng/con người thật:** GPU NVIDIA CUDA vật lý, máy thứ hai thật sự tách mạng, điện thoại thật / Apple Safari vật lý, buổi thử người dùng mới (`#67`), và sign-off nghiệm thu cuối (`#68`).
+
+## Hoàn thiện Local 1–5 (`#49`–`#68`) trên `feat/49-thedung-local-complete`
+
+Triển khai toàn bộ lộ trình Local 1–5 trên nhánh `feat/49-thedung-local-complete` (tách từ `main` ở `13c8305`; đối chiếu từng issue và giới hạn phần cứng xem [ma trận nghiệm thu cục bộ](LOCAL_ACCEPTANCE.md) và [hướng dẫn chạy cục bộ](LOCAL.md)).
+
+- **Frontend Node tests & build (`f56e892`):** `npm test --prefix apps/web` đạt **42/42**, `tsc --noEmit && vite build` biên dịch **2427 module** (`16.68s`). `src/neurostudio/static/index.html` (`630` byte) và toàn bộ asset băm dùng line ending **LF**.
+- **Python & toàn bộ bộ test (`.venv`, Python `3.12.10` trên `f56e892`):**
+  - `ruff check src tests scripts`: **All checks passed** (`exit 0`).
+  - `pytest -v` (toàn bộ 216 ca): **205 passed, 11 skipped, 0 failed** trong **169.57s** (11 skip thuộc PyTorch CPU, Docker worker và Linux broker), gồm `test_local5_diagnostics_and_a11y.py` (2/2) và `test_worker_routes_and_datasets_are_owned`.
+- **Wheel + Offline Bundle + Account Web CI matrix (`f56e892`):**
+  - `dist/neurostudio-0.0.1b1-py3-none-any.whl` cài vào `.venv-wheel` (`--require-hashes`), `uv pip check` 27 gói tương thích.
+  - `tests/ops/local_launch.py` pass cả nguồn (`startup=67.5s`) lẫn `--bundle` (`bundle=115.1 MB, startup=67.5s`) với restart offline.
+  - `tests/browser/local_journey.py --offline-zip` pass **12/12 bước** và `tests/browser/web_journey.py` pass toàn bộ trên Chromium `151.0.7922.34`.
+- **PyTorch CPU + UMAP cô lập (`.venv-torch-cpu`: `torch 2.8.0+cpu`, `torchvision 0.23.0+cpu`, `umap-learn 0.5.7`, `scikit-learn 1.6.1`, `d51c12d`):**
+  - `tests/test_local4b_tasks_and_torch.py` + `tests/test_local4a_exploration_learning.py`: **13 passed, 0 failed, 0 skipped** trong **99.36s** — bao phủ ModelGraph PyTorch + resume checkpoint, MobileNetV3 offline, ConvAutoencoder/VAE, U-Net binary (`LA` mask) & 3-lớp, Faster R-CNN (gồm ảnh 0 box), tiếng Việt UTF-8 BOM/NFC/NFD (BiGRU, Transformer, Causal GRU, Seq2seq GRU), Audio WAV mono/stereo `SpectrogramCNN`, Chuỗi thời gian (scaler fit chỉ trên train, Linear/GRU forecaster), UMAP thật và parity CLI `inference.py` độc lập ngoài repo.
+- **Đa trình duyệt Playwright `1.62.0` (`Chromium 151.0.7922.34`, `Firefox 153.0`, `WebKit 26.5`):**
+  - `tests/browser/local_a11y_and_help.py`: **PASS** trên **Chromium**, **Firefox**, và **WebKit** (9 màn hình `--local`, VI/EN, Light/Dark/High-Contrast, 1440px & 320px không tràn ngang, skip link `#main-content`, Escape drawer khôi phục focus, CSV import, kiểm tra JSON diagnostics không lộ home path/dữ liệu CSV).
+  - `tests/browser/local_journey.py`: **PASS** đủ 12/12 bước trên **Chromium 151.0** (`f56e892` + `--offline-zip`), đủ 11/11 bước trên **Firefox 153.0** (`16ec153`) và **WebKit 26.5** (`5677a9d`).
+  - `tests/browser/local_tabular_e2e.py`: **PASS** trên **Chromium 151.0** (`5677a9d`).
+- **Chưa kiểm chứng trên phần cứng thực tế / con người:** GPU NVIDIA CUDA (máy chỉ có Intel UHD 620), máy thứ hai thật sự tách mạng, điện thoại thật / Apple Safari vật lý, và buổi thử nghiệm người dùng mới (kịch bản ở [NOVICE_USABILITY_SCRIPT.md](NOVICE_USABILITY_SCRIPT.md)).
 
 ## Kiểm tra lại PR #48 ở `87eeaaf`
 

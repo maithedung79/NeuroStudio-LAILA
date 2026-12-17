@@ -42,15 +42,19 @@ def extract_bundle(archive,destination):
 
 def create_text_csv(csv_path,destination,text_column='text',target_column='label',seed=42):
     import pandas as pd
-    from .engine.tasks import save_json
-    frame=pd.read_csv(csv_path)
+    from .engine.tasks import save_json, text_identity
+    try:frame=pd.read_csv(csv_path,encoding='utf-8-sig')
+    except (pd.errors.ParserError,pd.errors.EmptyDataError,UnicodeDecodeError,OSError) as e:raise ValueError(f'CSV_FORMAT: Không đọc được CSV văn bản ({e}). Kiểm tra dấu phẩy/dấu nháy và UTF-8.') from e
     if len(frame)>250000 or len(frame.columns)>500:raise ValueError('CSV_LIMIT: Tối đa 250.000 dòng / 500 cột.')
     if text_column not in frame or target_column not in frame:raise ValueError(f'CSV_COLUMNS: Cần cột {text_column!r} và {target_column!r}. Các cột hiện có: '+', '.join(map(str,frame.columns[:30])))
     if frame[[text_column,target_column]].isna().any().any():raise ValueError('CSV_MISSING: Cột văn bản và nhãn cần được điền đầy đủ.')
-    labels=sorted(frame[target_column].astype(str).unique())
+    raw_texts=frame[text_column].astype(str).str.strip()
+    raw_labels = frame[target_column].astype(str).str.strip().str.normalize("NFC")
+    if (raw_texts=='').any() or (raw_labels=='').any():raise ValueError('CSV_MISSING: Không để trống nội dung văn bản hoặc nhãn.')
+    labels=sorted(raw_labels.unique())
     if not 2<=len(labels)<=1000:raise ValueError('CSV_LABELS: Cần 2–1000 lớp.')
-    records=[dict(text=str(text),label=labels.index(str(label))) for text,label in zip(frame[text_column],frame[target_column])]
-    splits,dropped=stratified_task_split(records,lambda row:' '.join(row['text'].split()).lower(),seed)
+    records=[dict(text=text,label=labels.index(label)) for text,label in zip(raw_texts,raw_labels)]
+    splits, dropped = stratified_task_split(records, lambda row: text_identity(row["text"]), seed)
     destination=Path(destination);destination.mkdir(parents=True,exist_ok=True);path=destination/'manifest.json'
     save_json(path,dict(format='neurostudio.task-dataset.v1',name=Path(csv_path).stem,task='text_classification',labels=labels,splits=splits,source=dict(sha256=file_hash(csv_path),text_column=text_column,target_column=target_column),deduplication=dict(removed=dropped)))
     return path
@@ -81,7 +85,7 @@ def create_image_task(source):
     records=[]
     for label,name in enumerate(labels):
         for path in sorted((root/name).glob('*')):
-            if path.suffix.lower() in {'.jpg','.jpeg','.png','.bmp','.webp'}:records.append(dict(image=str(path.relative_to(root)),label=label))
+            if path.suffix.lower() in {'.jpg','.jpeg','.png','.bmp','.webp'}:records.append(dict(image=path.relative_to(root).as_posix(),label=label))
     if source.get('splits'):
         splits={key:[records[i] for i in indices] for key,indices in source['splits'].items()};dropped=0
     else:splits,dropped=stratified_task_split(records,lambda row:file_hash(root/row['image']),42)
@@ -139,19 +143,23 @@ def create_series_csv(csv_path,destination,value_column='value',time_column='',w
     import pandas as pd
     import numpy as np
     from .engine.tasks import save_json
-    frame=pd.read_csv(csv_path)
-    if not 50<=len(frame)<=250000 or value_column not in frame:raise ValueError('SERIES_DATA: Need 50-250000 ordered rows and the selected numeric value column.')
-    values=pd.to_numeric(frame[value_column],errors='raise').to_numpy(dtype=float)
-    if not np.isfinite(values).all():raise ValueError('SERIES_VALUES: Values must be finite.')
+    try:frame=pd.read_csv(csv_path,encoding='utf-8-sig')
+    except (pd.errors.ParserError,pd.errors.EmptyDataError,UnicodeDecodeError,OSError) as e:raise ValueError(f'CSV_FORMAT: Không đọc được CSV chuỗi thời gian ({e}).') from e
+    if not 50<=len(frame)<=250000 or value_column not in frame:raise ValueError('SERIES_DATA: Cần 50–250.000 dòng theo thứ tự thời gian và đúng cột giá trị số.')
+    try:values=pd.to_numeric(frame[value_column],errors='raise').to_numpy(dtype=float)
+    except (TypeError,ValueError) as e:raise ValueError(f'SERIES_VALUES: Cột giá trị {value_column!r} phải chứa số hợp lệ ({e}).') from e
+    if not np.isfinite(values).all():raise ValueError('SERIES_VALUES: Giá trị chuỗi thời gian phải hữu hạn (không chứa NaN hoặc Inf).')
     if time_column:
-        if time_column not in frame:raise ValueError('SERIES_TIME: Time column is missing.')
-        times=pd.to_datetime(frame[time_column],errors='raise')
-        if times.isna().any() or not times.is_monotonic_increasing or times.duplicated().any():raise ValueError('SERIES_TIME: Timestamps must be unique and strictly increasing.')
+        if time_column not in frame:raise ValueError(f'SERIES_TIME: Không tìm thấy cột thời gian {time_column!r}.')
+        try:times=pd.to_datetime(frame[time_column],errors='raise')
+        except (TypeError,ValueError) as e:raise ValueError(f'SERIES_TIME: Không phân tích được mốc thời gian ở cột {time_column!r} ({e}).') from e
+        if times.isna().any() or not times.is_monotonic_increasing or times.duplicated().any():raise ValueError('SERIES_TIME: Mốc thời gian phải duy nhất và tăng dần nghiêm ngặt (không trùng, không đảo thứ tự).')
     bounds=[0,int(len(values)*.7),int(len(values)*.85),len(values)];splits={}
+    min_split_len=window+horizon+1
     for key,start,end in zip(['train','validation','test'],bounds[:-1],bounds[1:]):
         rows=[]
         for i in range(start+window,end-horizon+1):rows.append(dict(values=values[i-window:i].tolist(),target=float(values[i+horizon-1]),label=0,source_start=i-window,source_end=i+horizon-1))
-        if len(rows)<2:raise ValueError('SERIES_SPLIT: More rows are needed for this window/horizon in each chronological split.')
+        if len(rows)<2:raise ValueError(f'SERIES_SPLIT: Tập {key} chỉ có {end-start} dòng, cần tối thiểu {min_split_len} dòng cho window={window} + horizon={horizon}. Giảm window hoặc thêm dữ liệu.')
         splits[key]=rows
     destination=Path(destination);destination.mkdir(parents=True,exist_ok=True);path=destination/'manifest.json'
     save_json(path,dict(format='neurostudio.task-dataset.v1',name=Path(csv_path).stem,task='time_series',labels=['forecast'],splits=splits,source=dict(sha256=file_hash(csv_path),value_column=value_column,time_column=time_column,window=window,horizon=horizon,policy='Chronological 70/15/15 raw-row boundaries; windows never cross boundaries.')))

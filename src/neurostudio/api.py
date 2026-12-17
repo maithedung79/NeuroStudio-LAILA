@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import sys
@@ -14,8 +15,9 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, ValidationError
-from . import account_data, operations, personal_data, project_routes, quota
+from . import experiments, account_data, operations, personal_data, project_routes, quota
 from .body_limit import BodyLimit
+from .restore_files import cleanup_stale_uploads, routes as restore_file_routes
 from .auth.bootstrap import configure_accounts
 from .auth.contracts import AuthError
 from .auth.dependencies import auth_error_response
@@ -31,6 +33,7 @@ from .storage import Store,Conflict,QueueFull
 from .supervisor import Supervisor,TERMINAL
 from .util import atomic_json,read_json,data_home,file_hash,safe_child
 from .compiler import compile_project,export_run
+from .run_manifest import read_run_manifest
 
 
 class ResourceCache:
@@ -50,6 +53,37 @@ class RunInput(BaseModel):
     revision: int = Field(strict=True, ge=1)
     resume_from: str | None = Field(default=None, min_length=1, max_length=128)
     idempotency_key: str | None = Field(default=None, min_length=1, max_length=256)
+
+
+_HOME_PATH_RE=re.compile(r'(?i)(?:[A-Z]:[\\/]+Users[\\/]+[^\\/\s"\']+|/(?:home|Users)/[^/\s"\']+)')
+
+
+def sanitize_diagnostics(value,workspace_root:Path|None=None,home_dir:Path|None=None):
+    """Recursively redact local workspace paths and OS user home directories from diagnostics."""
+    home=Path(home_dir) if home_dir is not None else Path.home()
+    roots=[]
+    if workspace_root is not None:
+        ws=Path(workspace_root)
+        for cand in {str(ws),str(ws.resolve()),ws.as_posix(),ws.resolve().as_posix()}:
+            if cand:roots.append((cand,'<workspace>'))
+    for cand in {str(home),str(home.resolve()),home.as_posix(),home.resolve().as_posix()}:
+        if cand:roots.append((cand,'<home>'))
+    roots.sort(key=lambda item:len(item[0]),reverse=True)
+
+    def clean(obj):
+        if isinstance(obj,str):
+            text=obj
+            for needle,token in roots:
+                if needle in text:text=text.replace(needle,token)
+                elif os.name=='nt' and needle.lower() in text.lower():
+                    text=re.sub(re.escape(needle),token,text,flags=re.IGNORECASE)
+            return _HOME_PATH_RE.sub('<home>',text)
+        if isinstance(obj,dict):return {k:clean(v) for k,v in obj.items()}
+        if isinstance(obj,list):return [clean(v) for v in obj]
+        if isinstance(obj,tuple):return [clean(v) for v in obj]
+        return obj
+
+    return clean(value)
 
 
 def create_app(
@@ -80,6 +114,7 @@ def create_app(
             setup_state.update(state='FAILED',message='Cài đặt bị gián đoạn khi ứng dụng dừng. Có thể thử lại; môi trường cũ vẫn được giữ.')
             atomic_json(store.root/'setup.json',setup_state)
         if start_worker:supervisor.start()
+        if not accounts:cleanup_stale_uploads(store)
         yield
         from .setup import stop_setup
         stop_setup(store.root)
@@ -103,7 +138,10 @@ def create_app(
 
     @app.exception_handler(ValidationError)
     async def validation_error(request, error):
-        return JSONResponse({"code": "VALIDATION_ERROR", "detail": error.errors()[0]["msg"]}, status_code=422)
+        first = error.errors()[0]
+        loc = ".".join(str(part) for part in first.get("loc", ()) if part != "body")
+        detail = f"{loc}: {first['msg']}" if loc else first["msg"]
+        return JSONResponse({"code": "VALIDATION_ERROR", "detail": detail, "field": loc or None}, status_code=422)
 
     app.add_middleware(BodyLimit)
 
@@ -228,9 +266,10 @@ def create_app(
         if torch_version is None and str(executable)==sys.executable:
             try:torch_version=metadata.version('torch')
             except metadata.PackageNotFoundError:pass
-        engine_nlp = installed('transformers') and installed('peft')
+        engine_nlp = installed('transformers')
+        engine_peft = installed('peft')
         profile = read_json(store.root/'engine.json',{}).get('profile')
-        return dict(version=__version__,progress=progress,torch_version=torch_version,engine_profile=profile,engine_ready=engine_ready,engine_torch=engine_torch,engine_nlp=engine_nlp,data_directory=None if accounts else str(store.root),engine_python=None if accounts else supervisor.engine_python,
+        return dict(version=__version__,progress=progress,torch_version=torch_version,engine_profile=profile,engine_ready=engine_ready,engine_torch=engine_torch,engine_nlp=engine_nlp,engine_peft=engine_peft,data_directory=None if accounts else str(store.root),engine_python=None if accounts else supervisor.engine_python,
                     worker_mode="process",worker_service=False,queue=store.queue_usage(),active_job=active,disk_free_gb=round(shutil.disk_usage(store.root).free/1024**3,2),setup={'state':'IDLE'} if accounts else read_json(store.root/'setup.json',{'state':'IDLE'}))
     @maintenance.post('/api/v1/system/offline-bundle')
     def offline_bundle(store: CurrentWorkspace, body:dict):
@@ -248,6 +287,11 @@ def create_app(
             return dict(gpus=[],recommended_profile="cpu",error=None)
         from .hardware import hardware_inventory
         return hardware_inventory()
+    @maintenance.get('/api/v1/system/offline-readiness')
+    def offline_readiness():
+        from .offline_readiness import readiness
+        return readiness(store, supervisor.engine_python)
+
     @maintenance.post('/api/v1/system/doctor')
     def doctor(store: CurrentWorkspace):return enqueue(store, 'doctor',{})
     @workspace.get('/api/v1/templates')
@@ -303,7 +347,7 @@ def create_app(
         from .task_datasets import catalog,benchmark_root
         capabilities=system_status(store)
         images = [d for d in store.datasets() if d.get('kind')=='images']
-        return dict(models=TASK_MODELS,datasets=catalog(store),images=images,benchmark_directory=None if accounts else str(benchmark_root(store.root)),capabilities={key:capabilities[key] for key in ['engine_torch','engine_nlp']},benchmarks=[] if accounts else [dict(id='penn-fudan',name='Penn-Fudan · ảnh + mask + bbox',size_mb=51,tasks=['segmentation','detection'],terms='Dữ liệu nghiên cứu; giữ attribution gốc.'),dict(id='spoken-digits',name='Spoken Digits · WAV',size_mb=16,tasks=['audio_classification'],terms='CC-BY-SA-4.0'),dict(id='ag-news',name='AG News · văn bản',size_mb=30,tasks=['text_classification'],terms='Nguồn gốc giới hạn nghiên cứu / phi thương mại; xem README đi kèm.')])
+        return dict(models=TASK_MODELS,datasets=catalog(store),images=images,benchmark_directory=None if accounts else str(benchmark_root(store.root)),capabilities={key:capabilities.get(key,False) for key in ['engine_torch','engine_nlp','engine_peft']},benchmarks=[] if accounts else [dict(id='penn-fudan',name='Penn-Fudan · ảnh + mask + bbox',size_mb=51,tasks=['segmentation','detection'],terms='Dữ liệu nghiên cứu; giữ attribution gốc.'),dict(id='spoken-digits',name='Spoken Digits · WAV',size_mb=16,tasks=['audio_classification'],terms='CC-BY-SA-4.0'),dict(id='ag-news',name='AG News · văn bản',size_mb=30,tasks=['text_classification'],terms='Nguồn gốc giới hạn nghiên cứu / phi thương mại; xem README đi kèm.')])
     @maintenance.post('/api/v1/tasks/benchmarks/{name}/download')
     def benchmark_download(store: CurrentWorkspace, name:str):
         from .task_datasets import benchmark_root
@@ -369,7 +413,8 @@ def create_app(
         if not dataset:store.dataset(config['dataset_id'])
         capabilities=system_status(store)
         if not capabilities['engine_torch']:raise ValueError('PYTORCH_REQUIRED: Mở Máy & cài đặt để cài PyTorch tự động.')
-        if config['model'] in ['bert_tiny','bert_tiny_lora','bert_base','distilbert','deberta','hf_classifier','gpt2','distilgpt2','hf_causal'] and not capabilities['engine_nlp']:raise ValueError('NLP_REQUIRED: Mở Máy & cài đặt và chọn Cài môi trường NLP + GPU / CPU.')
+        if config['model'] in ['bert_tiny','bert_tiny_lora','bert_base','distilbert','deberta','hf_classifier','gpt2','distilgpt2','hf_causal'] and not capabilities['engine_nlp']:raise ValueError('NLP_REQUIRED: Mở Máy & cài đặt và chọn Cài môi trường NLP + GPU / CPU (hoặc dùng BiGRU / Transformer / Causal GRU offline).')
+        if config['model']=='bert_tiny_lora' and not capabilities.get('engine_peft'):raise ValueError('PEFT_REQUIRED: Mô hình LoRA cần thêm gói peft (Cài môi trường NLP + GPU / CPU trong Máy & cài đặt).')
         if not dataset:raise ValueError('DATASET_MISSING: Chọn dataset trước khi train.')
         if dataset['task']!=config['task']:raise ValueError('DATASET_TASK: Dataset và bài toán không tương thích.')
         if shutil.disk_usage(store.root).free<1024**3:raise ValueError('DISK_FULL: Cần ít nhất 1 GB trống.')
@@ -384,6 +429,7 @@ def create_app(
         if not dataset:store.dataset(first.dataset_id)
         if not capabilities['engine_torch']:raise ValueError('PYTORCH_REQUIRED')
         if any(c.model in ['bert_tiny','bert_tiny_lora','bert_base','distilbert','deberta','hf_classifier','gpt2','distilgpt2','hf_causal'] for c in study.candidates) and not capabilities['engine_nlp']:raise ValueError('NLP_REQUIRED')
+        if any(c.model=='bert_tiny_lora' for c in study.candidates) and not capabilities.get('engine_peft'):raise ValueError('PEFT_REQUIRED: LoRA cần gói peft.')
         if not dataset or dataset['task']!=first.task:raise ValueError('DATASET_TASK: Chọn dữ liệu phù hợp.')
         return enqueue(store, 'task_study',dict(candidates=[c.model_dump() for c in study.candidates],dataset=dataset,timeout_seconds=min(86400,sum(c.timeout_seconds for c in study.candidates))))
     @workspace.post('/api/v1/tasks/{id}/evaluate')
@@ -395,16 +441,18 @@ def create_app(
     def task_predict(store: CurrentWorkspace, id:str,body:dict):
         job=store.job(id)
         if job['kind']!='task_train' or job['state']!='COMPLETED':raise Conflict('Chọn lần train đã hoàn tất.')
-        text=body.get('text')
-        if job['spec']['config']['task'] not in ['text_classification','text_generation','time_series'] or not isinstance(text,str) or not text.strip() or len(text)>100000:raise ValueError('PREDICT_TEXT: Cần văn bản hợp lệ cho model văn bản.')
+        text=body.get('text');task_kind=job['spec']['config']['task']
+        if task_kind not in ['text_classification','text_generation','time_series'] or not isinstance(text,str) or not text.strip() or len(text)>100000:
+            raise ValueError('SERIES_INPUT: Nhập mảng JSON gồm các giá trị số bằng độ dài cửa sổ.' if task_kind=='time_series' else 'PREDICT_TEXT: Cần văn bản hợp lệ cho model văn bản.')
         return enqueue(store, 'task_predict',dict(run_directory=str(supervisor.directory(id)),sample=text),parent=id)
     @workspace.post('/api/v1/tasks/{id}/predict-file')
     async def task_predict_file(store: CurrentWorkspace, id:str,file:UploadFile=File(...)):
         job=store.job(id)
         if job['kind']!='task_train' or job['state']!='COMPLETED':raise Conflict('Chọn lần train đã hoàn tất.')
-        if job['spec']['config']['task'] in ['text_classification','text_generation']:raise ValueError('PREDICT_TEXT: Dùng ô văn bản để dự đoán.')
-        ext=Path(file.filename or '').suffix.lower();audio=job['spec']['config']['task']=='audio_classification'
-        if ext not in ({'.wav'} if audio else {'.png','.jpg','.jpeg'}):raise ValueError('PREDICT_FILE: Cần WAV cho audio hoặc PNG/JPG cho ảnh.')
+        task_kind=job['spec']['config']['task']
+        if task_kind in ['text_classification','text_generation','time_series']:raise ValueError('SERIES_INPUT: Nhập mảng JSON vào ô dự báo thay vì tải tệp.' if task_kind=='time_series' else 'PREDICT_TEXT: Dùng ô văn bản để dự đoán.')
+        ext=Path(file.filename or '').suffix.lower();audio=task_kind=='audio_classification'
+        if ext not in ({'.wav'} if audio else {'.png','.jpg','.jpeg','.bmp','.webp'}):raise ValueError('PREDICT_FILE: Cần WAV cho audio hoặc PNG/JPG/BMP/WEBP cho ảnh.')
         await check_upload(store, [file])
         folder=store.root/'uploads';folder.mkdir(exist_ok=True);path=folder/(uuid.uuid4().hex+ext);size=0
         try:
@@ -424,9 +472,20 @@ def create_app(
     @workspace.get('/api/v1/datasets')
     def datasets(store: CurrentWorkspace):
         return [store.dataset('iris'), store.dataset('diabetes')] + store.datasets()
+    @workspace.get('/api/v1/datasets/{id}/verify')
+    def verify_dataset(store: CurrentWorkspace, id: str):
+        desc = store.dataset(id)
+        if desc['kind'] == 'csv':
+            path = Path(desc['path'])
+            if not path.is_file() or file_hash(path) != desc.get('hash'):
+                raise ValueError('DATASET_CHANGED: Kiểm tra tệp hoặc nhập lại dữ liệu.')
+        elif desc['kind'] not in ('iris', 'diabetes'):
+            raise ValueError('TABULAR_DATASET_REQUIRED')
+        return {'id': id, 'hash': desc['hash']}
+
     @workspace.post('/api/v1/datasets/{id}/profile')
     async def dataset_profile(store: CurrentWorkspace, id:str,request:Request):
-        body=await request.json();return enqueue(store, 'profile',dict(dataset=store.dataset(id),target=body.get('target','target')))
+        body=await request.json();return enqueue(store, 'profile',dict(dataset=store.dataset(id),target=body.get('target','target'),library=body.get('library') is True))
     @workspace.post('/api/v1/datasets/import-splits')
     async def import_splits(store: CurrentWorkspace, request:Request):
         async with request.form(max_files=3,max_fields=8) as form:
@@ -517,7 +576,7 @@ def create_app(
     def explain(store: CurrentWorkspace):return enqueue(store, 'explain',{})
     @workspace.post('/api/v1/datasets/cifar10/download')
     def download_cifar(store: CurrentWorkspace):
-        if read_json(store.root/'engine.json',{}).get('profile')=='tabular':raise ValueError('PYTORCH_REQUIRED: Cài PyTorch trước khi tải CIFAR-10.')
+        if not system_status(store)['engine_torch']:raise ValueError('PYTORCH_REQUIRED: Cài PyTorch trước khi tải CIFAR-10.')
         return enqueue(store, 'download',dict(dataset=dict(id='cifar10',kind='cifar10',name='CIFAR-10',hash='cifar10-official-torchvision-md5',path=str(store.root/'datasets'/(store.owner_id or '')/'cifar10'))))
     @workspace.get('/api/v1/datasets/{id}/image')
     def dataset_image(store: CurrentWorkspace, id:str,name:str):
@@ -532,16 +591,22 @@ def create_app(
         if read_json(store.root/'setup.json',{}).get('state')=='RUNNING':raise Conflict('Đang cài môi trường, vui lòng chờ.')
         saved=store.project(body['project_id'])
         if saved['revision']!=body['revision']:raise Conflict('Phiên bản project đã thay đổi. Lưu/tải lại trước khi train.')
-        project=Project.model_validate(saved['project']);resolved=resolve(project);desc=project_dataset(store, project)
-        if project.backend=='torch' and read_json(store.root/'engine.json',{}).get('profile')=='tabular':raise ValueError('PYTORCH_REQUIRED: Mở Máy & cài đặt để bổ sung PyTorch (Auto GPU/CPU).')
+        project=Project.model_validate(saved['project']);resolved=resolve(project)
+        if project.backend=='torch' and not system_status(store)['engine_torch']:raise ValueError('PYTORCH_REQUIRED: Mở Máy & cài đặt để bổ sung PyTorch (Auto GPU/CPU).')
+        desc=project_dataset(store, project)
         if shutil.disk_usage(store.root).free<250*1024**2:raise ValueError('DISK_FULL: Cần tối thiểu 250 MB trống để chạy.')
         spec=dict(project=resolved,dataset=desc,project_revision=saved['revision'])
         parent=body.get('resume_from')
         if parent:
             previous=store.job(parent)
+            if project.backend!='torch':raise ValueError('RESUME_UNSUPPORTED: Mô hình scikit-learn huấn luyện một bước và không hỗ trợ tiếp tục từ checkpoint.')
             if previous['kind']!='train' or previous['project_id']!=saved['id']:
                 raise Conflict('Lượt chạy không thuộc dự án này.')
             if previous['state'] not in {'FAILED','INTERRUPTED','CANCELLED','COMPLETED'}:raise Conflict('Run trước chưa dừng.')
+            prev_cfg=read_json(supervisor.directory(parent)/'config.json',{}) or {}
+            prev_epochs=prev_cfg.get('training',{}).get('epochs')
+            if previous['state']=='COMPLETED' and isinstance(prev_epochs,int) and project.training.epochs<=prev_epochs:
+                raise ValueError(f'RESUME_COMPLETED: Lần chạy trước đã hoàn tất {prev_epochs} epoch. Hãy tăng số epochs lớn hơn {prev_epochs} hoặc tạo lần chạy mới.')
             checkpoint=supervisor.directory(parent)/'last.pt'
             if not checkpoint.is_file():raise ValueError('NO_CHECKPOINT: Chưa có checkpoint epoch để resume.')
             spec.update(resume=str(checkpoint),resume_hash=file_hash(checkpoint))
@@ -559,16 +624,52 @@ def create_app(
         summaries = []
         for job in store.jobs():
             summary = {key: value for key, value in job.items() if key != "spec"}
+            spec = job.get("spec") or {}
+            if job["kind"] in ("profile", "import"):
+                summary["dataset_id"] = (spec.get("dataset") or {}).get("id") or (spec.get("split_import") or {}).get("dataset_id")
             if job["kind"] == "task_train":
-                summary["name"] = job["spec"]["config"]["name"]
+                summary["name"] = spec["config"]["name"]
             elif job["kind"] == "offline_bundle":
-                summary["profile"] = job["spec"].get("profile")
+                summary["profile"] = spec.get("profile")
+                if job["state"] == "COMPLETED":
+                    res = read_json(supervisor.directory(job["id"]) / "result.json") or {}
+                    for k in ("sha256", "bytes", "platform", "architecture"):
+                        if k in res:
+                            summary[k] = res[k]
+            elif job["kind"] == "backup" and job["state"] == "COMPLETED":
+                res = read_json(supervisor.directory(job["id"]) / "result.json") or {}
+                for k in ("sha256", "bytes"):
+                    if k in res:
+                        summary[k] = res[k]
+            elif job["kind"] == "exploration":
+                cfg = spec.get("config") or {}
+                ds = spec.get("dataset") or {}
+                summary["method"] = cfg.get("method")
+                summary["projection"] = cfg.get("projection")
+                summary["dataset_id"] = cfg.get("dataset_id")
+                summary["dataset_name"] = ds.get("name") or cfg.get("dataset_id")
+            elif job["kind"] == "train":
+                proj = spec.get("project") or {}
+                ds = spec.get("dataset") or {}
+                summary["project_revision"] = spec.get("project_revision")
+                summary["task"] = proj.get("task")
+                summary["backend"] = proj.get("backend")
+                summary["dataset_id"] = ds.get("id") or (proj.get("data") or {}).get("dataset_id")
+                summary["dataset_name"] = ds.get("name") or summary["dataset_id"]
+                model_graph = next((g for g in proj.get("graphs", []) if g.get("kind") == "model"), None)
+                summary["model_type"] = "PyTorch" if proj.get("backend") == "torch" else (model_graph["nodes"][0]["type"] if model_graph and model_graph.get("nodes") else None)
+                data_cfg = proj.get("data") or {}
+                if ds.get("split_counts"):
+                    sc = ds["split_counts"]
+                    summary["split_summary"] = f"{sc.get('train', 0)}/{sc.get('validation', 0)}/{sc.get('test', 0)}"
+                elif all(k in data_cfg for k in ("train", "validation", "test")):
+                    summary["split_summary"] = f"{round(data_cfg['train']*100)}/{round(data_cfg['validation']*100)}/{round(data_cfg['test']*100)}%"
             summaries.append(summary)
         return summaries
     @workspace.get('/api/v1/runs/{id}')
     def run(store: CurrentWorkspace, id:str):
         job=store.job(id);out=supervisor.directory(id)
-        return dict(**job,manifest=read_json(out/'manifest.json'),evaluation=read_json(out/'evaluation.json'),test_evaluation=read_json(out/'test-evaluation.json'),result=read_json(out/'result.json'),study=read_json(out/'study.json'),history=read_json(out/'history.json'),predictions=read_json(out/'predictions.json'))
+        return dict(**job,manifest=read_run_manifest(store,job,out),evaluation=read_json(out/'evaluation.json'),test_evaluation=read_json(out/'test-evaluation.json'),test_history=read_json(out/'test-history.json'),result=read_json(out/'result.json'),study=read_json(out/'study.json'),history=read_json(out/'history.json'),predictions=read_json(out/'predictions.json'))
     @workspace.post('/api/v1/runs/{id}/study')
     async def submit_study(store: CurrentWorkspace, id:str,request:Request):
         import copy,math,random
@@ -642,7 +743,24 @@ def create_app(
     async def predict(store: CurrentWorkspace, id:str,request:Request):
         j=store.job(id)
         if j['kind']!='train' or j['state']!='COMPLETED':raise Conflict('Chờ training hoàn tất.')
-        body=await request.json();return enqueue(store, 'inference',dict(run_directory=str(supervisor.directory(id)),sample=body.get('sample')),j['project_id'],id)
+        body = await request.json()
+        if not isinstance(body, dict) or ('sample' in body and body['sample'] is None):
+            raise ValueError('INFERENCE_INPUT: Mẫu JSON không được là null.')
+        sample = body.get('sample')
+        tabular = j['spec']['project']['backend'] == 'sklearn'
+        spec = dict(run_directory=str(supervisor.directory(id)), sample=sample)
+        # Only the local CSV importer opts into per-row errors. Ordinary JSON
+        # requests keep their all-or-nothing validation and omitted-sample demo.
+        if body.get('row_errors') is True:
+            if (accounts or not tabular or not isinstance(sample, list)
+                    or not 1 <= len(sample) <= 128 or not all(isinstance(row, dict) for row in sample)):
+                raise ValueError('INFERENCE_INPUT: Cần từ 1 đến 128 mẫu bảng trong chế độ cá nhân.')
+            spec['row_errors'] = True
+        elif sample is not None and tabular:
+            from .engine.tabular_inference import validate_rows
+            manifest = read_run_manifest(store, j, supervisor.directory(id))
+            validate_rows(sample, manifest['features'], manifest.get('feature_dtypes', {}))
+        return enqueue(store, 'inference', spec, j['project_id'], id)
     @workspace.post('/api/v1/runs/{id}/feature-maps')
     async def feature_maps(store: CurrentWorkspace, id:str,request:Request):
         j=store.job(id)
@@ -667,7 +785,13 @@ def create_app(
             for line in path.read_text(encoding='utf-8').splitlines():
                 try:
                     e=json.loads(line)
-                    if e['type']=='metric':rows.append(e['data'])
+                    if e['type']=='metric':
+                        flat={}
+                        for k,v in e['data'].items():
+                            if isinstance(v,dict):
+                                for sk,sv in v.items():flat[f'{k}_{sk}']=sv
+                            else:flat[k]=v
+                        rows.append(flat)
                 except json.JSONDecodeError:pass
         buffer=io.StringIO();writer=csv.DictWriter(buffer,fieldnames=sorted({k for row in rows for k in row}));writer.writeheader();writer.writerows(rows)
         return StreamingResponse(iter([buffer.getvalue()]),media_type='text/csv',headers={'Content-Disposition':'attachment; filename=metrics.csv'})
@@ -725,11 +849,32 @@ def create_app(
             atomic_json(store.root/'engine-history.json',history);atomic_json(store.root/'engine.json',selected)
             supervisor.engine_python=selected['python']
             return selected
+    @maintenance.get('/api/v1/local/state')
+    def get_local_state():
+        return read_json(store.root/'settings.json',{})
+    @maintenance.put('/api/v1/local/state')
+    async def put_local_state(request:Request):
+        body=await request.json()
+        if not isinstance(body,dict):raise ValueError('INVALID_STATE')
+        current=read_json(store.root/'settings.json',{})
+        if not isinstance(current,dict):current={}
+        if isinstance(body.get('last_project_id'),str):current['last_project_id']=body['last_project_id']
+        if isinstance(body.get('last_lesson_id'),str):current['last_lesson_id']=body['last_lesson_id']
+        if isinstance(body.get('project_labs'),dict):
+            labs=dict(current.get('project_labs') or {})
+            for pid,step in body['project_labs'].items():
+                if isinstance(pid,str) and isinstance(step,int) and 0<=step<=4:labs[pid]=step
+            current['project_labs']=labs
+        atomic_json(store.root/'settings.json',current)
+        return current
     @maintenance.get('/api/v1/system/diagnostics')
     def diagnostics():
-        # Excludes datasets, serialized artifacts, task paths and session credentials.
-        return dict(version=__version__,jobs=[dict(id=j['id'],kind=j['kind'],state=j['state'],created=j['created']) for j in store.jobs()],setup=read_json(store.root/'setup.json',{}))
+        # Excludes datasets, serialized artifacts, task paths, local home paths and session credentials.
+        payload=dict(version=__version__,jobs=[dict(id=j['id'],kind=j['kind'],state=j['state'],created=j['created']) for j in store.jobs()],setup=read_json(store.root/'setup.json',{}),redacted=True)
+        return sanitize_diagnostics(payload,store.root)
     app.include_router(workspace)
+    maintenance.include_router(restore_file_routes(store, enqueue))
+    maintenance.include_router(experiments.router)
     app.include_router(maintenance)
     static=Path(__file__).with_name('static')
     if static.exists():app.mount('/',StaticFiles(directory=static,html=True),name='web')

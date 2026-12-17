@@ -58,7 +58,15 @@ def free_port() -> int:
 
 
 @contextmanager
-def studio(python: str, root: Path, port: int, *, local=False, ttl=86400):
+def studio(
+    python: str,
+    root: Path,
+    port: int,
+    *,
+    local=False,
+    ttl=86400,
+    expected_index: Path = STATIC / "index.html",
+):
     url = f"http://127.0.0.1:{port}"
     env = {k: v for k, v in os.environ.items() if not k.startswith("NEUROSTUDIO_")}
     env.pop("PYTHONPATH", None)
@@ -97,7 +105,7 @@ def studio(python: str, root: Path, port: int, *, local=False, ttl=86400):
                 try:
                     with urlopen(url, timeout=2) as response:
                         assert (
-                            response.read() == (STATIC / "index.html").read_bytes()
+                            response.read() == expected_index.read_bytes()
                         ), "Stale wheel index"
                     break
                 except URLError:

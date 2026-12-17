@@ -1,12 +1,469 @@
-import React,{useEffect,useState} from 'react';
-import {CartesianGrid,ResponsiveContainer,Scatter,ScatterChart,Tooltip,XAxis,YAxis} from 'recharts';
-import {t} from './i18n';
-const colors=['#7c9cff','#b59aff','#4dd6c8','#f7b267','#f178a5','#8bc979'];
-export function ExplorationStudio({api,datasets,jobs,onError}:{api:(p:string,b?:any)=>Promise<any>,datasets:any[],jobs:any[],onError:(e:any)=>void}){
- const [config,setConfig]=useState<any>({dataset_id:'iris',target:'target',method:'kmeans',projection:'pca',clusters:3,eps:.5,min_samples:5,neighbors:15,perplexity:30,sample_limit:1000,seed:42}),[selected,setSelected]=useState(''),[run,setRun]=useState<any>(null),[busy,setBusy]=useState(false),[exportId,setExportId]=useState('');
- const update=(k:string,v:any)=>setConfig((c:any)=>({...c,[k]:v}));const act=async(fn:()=>Promise<void>)=>{setBusy(true);try{await fn()}catch(e){onError(e)}finally{setBusy(false)}};
- useEffect(()=>{if(!selected)return;let live=true;const poll=()=>api('/runs/'+selected).then(r=>{if(live)setRun(r)}).catch(onError);poll();const timer=setInterval(poll,1500);return()=>{live=false;clearInterval(timer)}},[selected]);
- const active=run&&!['COMPLETED','FAILED','CANCELLED','INTERRUPTED'].includes(run.state),result=run?.result,exportJob=jobs.find(j=>j.id===exportId),clusters:number[]=Array.from(new Set<number>((result?.points||[]).map((p:any)=>p.cluster))).sort((a,b)=>a-b);
- const number=(k:string,label:string,min:number,max:number,step:any=1)=><label>{t(label)}<input aria-label={t(label)} type="number" required value={config[k]} min={min} max={max} step={step} onChange={e=>update(k,e.target.value===''?'':Number(e.target.value))}/></label>;
- return <div className="content"><h1>{t('Khám phá dữ liệu')}</h1><p className="subtitle">{t('Tìm nhóm tương đồng và quan sát dữ liệu trong hai chiều. Đây không phải độ chính xác phân loại.')}</p><div className="task-layout"><form className="card task-config" onSubmit={e=>{e.preventDefault();act(async()=>{const j=await api('/exploration',config);setSelected(j.id);setRun(j);setExportId('')})}}><h2>{t('Cấu hình khám phá')}</h2><label>Dataset<select value={config.dataset_id} onChange={e=>update('dataset_id',e.target.value)}>{datasets.filter(d=>['iris','diabetes','csv'].includes(d.kind)).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label><label>{t('Cột nhãn cần loại bỏ')}<input value={config.target} onChange={e=>update('target',e.target.value)}/></label><label>{t('Thuật toán')}<select value={config.method} onChange={e=>update('method',e.target.value)}><option value="kmeans">KMeans</option><option value="dbscan">DBSCAN</option><option value="agglomerative">Agglomerative</option></select></label>{config.method==='dbscan'?<>{number('eps',t('Bán kính lân cận'),.001,100,'any')}{number('min_samples',t('Số mẫu tối thiểu'),2,100)}</>:number('clusters',t('Số cụm'),2,30)}<label>{t('Phép chiếu')}<select value={config.projection} onChange={e=>update('projection',e.target.value)}><option value="pca">PCA</option><option value="tsne">t-SNE</option><option value="umap">UMAP</option></select></label>{config.projection==='tsne'&&number('perplexity','Perplexity',2,100)}{config.projection==='umap'&&<>{number('neighbors',t('Số láng giềng'),2,100)}<p>{t('UMAP cần gói umap-learn trong môi trường training.')}</p></>}{number('sample_limit',t('Giới hạn số mẫu'),10,5000)}{number('seed','Random seed',0,2147483647)}<button className="primary spaced" disabled={busy||!!active}>{t('Bắt đầu khám phá')}</button></form><div className="task-results"><section className="card"><h2>{t('Bản đồ dữ liệu')}</h2>{!run?<p>{t('Chọn dữ liệu và bắt đầu để xem các cụm.')}</p>:<p role="status">{t(({QUEUED:t('Đang chờ'),RUNNING:t('Đang xử lý'),COMPLETED:t('Hoàn tất'),FAILED:t('Có lỗi'),CANCELLED:t('Đã hủy')} as any)[run.state]||run.state)}</p>}{run?.error&&<p role="alert">{run.error}</p>}{active&&<button className="secondary" onClick={()=>act(()=>api('/runs/'+run.id+'/cancel',{}))}>{t('Hủy')}</button>}{result&&<><div style={{height:380}}><ResponsiveContainer><ScatterChart margin={{top:12,right:20,bottom:20,left:0}}><CartesianGrid strokeDasharray="3 3"/><XAxis type="number" dataKey="x" name="x"/><YAxis type="number" dataKey="y" name="y"/><Tooltip cursor={{strokeDasharray:'3 3'}}/>{clusters.map((c:number)=><Scatter key={c} name={c===-1?'Noise':'Cluster '+c} data={result.points.filter((p:any)=>p.cluster===c)} fill={c<0?'#888':colors[c%colors.length]}/>)}</ScatterChart></ResponsiveContainer></div><div className="two-fields">{Object.entries(result.metrics).map(([k,v])=><p key={k}><strong>{k}</strong>: {typeof v==='number'?Number(v.toFixed(4)):String(v)}</p>)}</div><p className="fine">{result.note}</p><button className="secondary" disabled={busy||!!exportJob&&!['COMPLETED','FAILED','CANCELLED','INTERRUPTED'].includes(exportJob.state)} onClick={()=>act(async()=>{setExportId((await api('/exploration/'+selected+'/export',{})).id)})}>{t('Xuất Python độc lập')}</button>{exportJob?.state==='COMPLETED'&&<a className="primary" href={'/api/v1/runs/'+selected+'/download'}>{t('Tải ZIP')}</a>}{exportJob?.error&&<p role="alert">{exportJob.error}</p>}</>}</section><section className="card"><h2>{t('Lần chạy đã lưu')}</h2>{jobs.filter(j=>j.kind==='exploration').map(j=><button key={j.id} className="task-run" onClick={()=>{setSelected(j.id);setExportId('')}}>{j.id.slice(0,8)} · {t(j.state)}</button>)}</section></div></div></div>
+import React, { useEffect, useState } from 'react';
+import {
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Scatter,
+  ScatterChart,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { getLanguage, t } from './i18n';
+import { statusNames, terminal } from './jobLabels';
+import { useStudioRun } from './useStudioRun';
+
+const colors = ['#365edc', '#7956cf', '#187347', '#b45309', '#be185d', '#0f766e'];
+const shapes: Array<'circle' | 'diamond' | 'triangle' | 'square' | 'star' | 'wye'> = [
+  'circle',
+  'diamond',
+  'triangle',
+  'square',
+  'star',
+  'wye',
+];
+
+const builtinColumns: Record<string, string[]> = {
+  iris: ['sepal length (cm)', 'sepal width (cm)', 'petal length (cm)', 'petal width (cm)'],
+  diabetes: ['age', 'sex', 'bmi', 'bp', 's1', 's2', 's3', 's4', 's5', 's6'],
+};
+
+const metricLabels: Record<string, [string, string]> = {
+  samples: ['Số mẫu', 'Samples'],
+  clusters: ['Số cụm', 'Clusters'],
+  noise_samples: ['Điểm nhiễu', 'Noise points'],
+  features: ['Đặc trưng sau mã hóa', 'Encoded features'],
+  silhouette: ['Silhouette', 'Silhouette'],
+  davies_bouldin: ['Davies-Bouldin', 'Davies-Bouldin'],
+  inertia: ['Inertia', 'Inertia'],
+};
+
+type Props = {
+  api: (p: string, b?: any) => Promise<any>;
+  datasets: any[];
+  jobs: any[];
+  onError: (e: any) => void;
+  initial?: {id:string;target:string};
+  onSetup?: () => void;
+};
+
+export function ExplorationStudio({ api, datasets, jobs, onError, onSetup, initial }: Props) {
+  const en = getLanguage() === 'en';
+  const txt = (vi: string, english: string) => (en ? english : vi);
+
+  const [config, setConfig] = useState<any>({
+    dataset_id: initial?.id ?? 'iris',
+    target: initial?.target ?? 'target',
+    features: null as string[] | null,
+    method: 'kmeans',
+    projection: 'pca',
+    clusters: 3,
+    eps: 0.5,
+    min_samples: 5,
+    neighbors: 15,
+    perplexity: 30,
+    sample_limit: 1000,
+    seed: 42,
+  });
+  const { run, select, current, id: selected } = useStudioRun(api, onError);
+  const { run: requestedExport, select: selectExport } = useStudioRun(api, onError);
+  const [busy, setBusy] = useState(false);
+  const { run: profile, select: selectProfile, current: currentProfile, id: profileId } =
+    useStudioRun(api, onError);
+  const [requestingProfile, setRequestingProfile] = useState(false);
+  const [featuresText, setFeaturesText] = useState('');
+
+  const update = (k: string, v: any) => setConfig((c: any) => ({ ...c, [k]: v }));
+  function selectRun(id: string, initial: any = null) {
+    select(id, initial);
+    selectExport('');
+    setBusy(false);
+  }
+
+  const act = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      if (current()) onError(e);
+    } finally {
+      if (current()) setBusy(false);
+    }
+  };
+
+  // Read a matching profile once. The jobs array changes on every poll.
+  const builtin = builtinColumns[config.dataset_id];
+  const savedProfileId = !builtin && jobs.find(
+    (j) => (j.kind === 'import' || j.kind === 'profile') &&
+      j.state === 'COMPLETED' && j.dataset_id === config.dataset_id,
+  )?.id;
+  useEffect(() => {
+    if (!profileId && savedProfileId && !requestingProfile) {
+      selectProfile(savedProfileId, { id: savedProfileId, state: 'LOADING' });
+    }
+  }, [profileId, savedProfileId, requestingProfile]);
+  const profileDataset = profile?.result?.dataset?.id ?? profile?.spec?.dataset?.id;
+  const summary = profile?.result?.profile ?? profile?.result;
+  const columns: string[] = builtin ?? (
+    profileDataset === config.dataset_id && Array.isArray(summary?.columns)
+      ? summary.columns.map((c: any) => c.name) : []
+  );
+  const loadingColumns = requestingProfile || !!(profile && !terminal.includes(profile.state));
+
+  const active = run && !terminal.includes(run.state);
+  const result = run?.result;
+  const exportJob = requestedExport?.parent_id === selected
+    ? requestedExport
+    : jobs.find((j) => j.kind === 'exploration_export' && j.parent_id === selected);
+  const clusters: number[] = Array.from(
+    new Set<number>((result?.points || []).map((p: any) => p.cluster)),
+  ).sort((a, b) => a - b);
+
+  const errText = String(run?.error || '');
+  const fieldInvalid = (code: string) => errText.includes(code);
+
+  const availableFeatures = columns.filter((col) => col !== config.target);
+  const manual = featuresText.split(',').map((s) => s.trim()).filter(Boolean);
+  const features = config.features ?? manual.filter((col) => col !== config.target);
+  const emptySelection = !features.length && (
+    config.features !== null || manual.length > 0 || (columns.length > 0 && !availableFeatures.length)
+  );
+
+  function toggleFeature(col: string, checked: boolean) {
+    const base = config.features ?? availableFeatures;
+    const next = checked ? [...base, col] : base.filter((c: string) => c !== col);
+    update('features', next.length === availableFeatures.length ? null : next);
+  }
+
+  async function loadColumns() {
+    if (!config.dataset_id || loadingColumns) return;
+    setRequestingProfile(true);
+    try {
+      const job = await api('/datasets/' + config.dataset_id + '/profile', {
+        target: config.target, library: true,
+      });
+      if (!currentProfile()) return;
+      setRequestingProfile(false);
+      selectProfile(job.id, job);
+    } catch (error) {
+      if (!currentProfile()) return;
+      setRequestingProfile(false);
+      onError(error);
+    }
+  }
+
+  const number = (
+    k: string,
+    label: string,
+    min: number,
+    max: number,
+    step: any = 1,
+    invalid = false,
+  ) => (
+    <label>
+      {t(label)}
+      <input
+        aria-label={t(label)}
+        aria-invalid={invalid || undefined}
+        type="number"
+        required
+        value={config[k]}
+        min={min}
+        max={max}
+        step={step}
+        onChange={(e) => update(k, e.target.value === '' ? '' : Number(e.target.value))}
+      />
+    </label>
+  );
+
+  return (
+    <div className="content">
+      <h1>{t('Khám phá dữ liệu')}</h1>
+      <p className="subtitle">
+        {t('Tìm nhóm tương đồng và quan sát dữ liệu trong hai chiều. Đây không phải độ chính xác phân loại.')}
+      </p>
+      <div className="task-layout">
+        <form
+          className="card task-config"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (emptySelection || loadingColumns) return;
+            act(async () => {
+              const j = await api('/exploration', { ...config, features });
+              if (current()) selectRun(j.id, j);
+            });
+          }}
+        >
+          <h2>{t('Cấu hình khám phá')}</h2>
+          <label>
+            Dataset
+            <select
+              value={config.dataset_id}
+              onChange={(e) => {
+                selectProfile('');
+                setRequestingProfile(false);
+                update('dataset_id', e.target.value);
+                update('features', null);
+                setFeaturesText('');
+              }}
+            >
+              {datasets
+                .filter((d) => ['iris', 'diabetes', 'csv'].includes(d.kind))
+                .map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label>
+            {t('Cột nhãn cần loại bỏ')}
+            <input value={config.target} onChange={(e) => {
+              const target = e.target.value;
+              setConfig((c: any) => ({
+                ...c, target, features: c.features?.filter((col: string) => col !== target) ?? null,
+              }));
+            }} />
+          </label>
+
+          <div className="spaced">
+            <div className="section-head">
+              <strong>{txt('Chọn đặc trưng', 'Select features')}</strong>
+              {!builtinColumns[config.dataset_id] && (
+                <button type="button" className="text-btn" disabled={busy || loadingColumns} onClick={loadColumns}>
+                  {txt('Đọc danh sách cột', 'Load columns')}
+                </button>
+              )}
+            </div>
+            {!loadingColumns && emptySelection && <p role="alert">
+              {txt('Chọn ít nhất một đặc trưng khác cột nhãn.', 'Select at least one feature other than the target.')}
+            </p>}
+            {loadingColumns ? (
+              <p role="status">{txt('Đang đọc danh sách cột…', 'Loading columns…')}</p>
+            ) : availableFeatures.length > 0 && !featuresText ? (
+              <div className="feature-checks" role="group" aria-label={txt('Đặc trưng khám phá', 'Exploration features')}>
+                {availableFeatures.map((col) => (
+                  <label className="check" key={col}>
+                    <input
+                      type="checkbox"
+                      checked={!config.features || config.features.includes(col)}
+                      onChange={(e) => toggleFeature(col, e.target.checked)}
+                    />
+                    {col}
+                  </label>
+                ))}
+              </div>
+            ) : (
+              <label>
+                {txt('Cột đặc trưng (cách bằng dấu phẩy, để trống = dùng tất cả)', 'Feature columns (comma-separated, empty = all)')}
+                <input
+                  aria-invalid={fieldInvalid('EXPLORATION_FEATURES') || undefined}
+                  value={featuresText}
+                  onChange={(e) => {
+                    update('features', null);
+                    setFeaturesText(e.target.value);
+                  }}
+                  placeholder="x, y"
+                />
+              </label>
+            )}
+          </div>
+
+          <label>
+            {t('Thuật toán')}
+            <select value={config.method} onChange={(e) => update('method', e.target.value)}>
+              <option value="kmeans">KMeans</option>
+              <option value="dbscan">DBSCAN</option>
+              <option value="agglomerative">Agglomerative</option>
+            </select>
+          </label>
+          {config.method === 'dbscan' ? (
+            <>
+              {number('eps', t('Bán kính lân cận'), 0.001, 100, 'any')}
+              {number('min_samples', t('Số mẫu tối thiểu'), 2, 100)}
+            </>
+          ) : (
+            number('clusters', t('Số cụm'), 2, 30, 1, fieldInvalid('CLUSTERS'))
+          )}
+          <label>
+            {t('Phép chiếu')}
+            <select value={config.projection} onChange={(e) => update('projection', e.target.value)}>
+              <option value="pca">PCA</option>
+              <option value="tsne">t-SNE</option>
+              <option value="umap">UMAP</option>
+            </select>
+          </label>
+          {config.projection === 'tsne' &&
+            number('perplexity', 'Perplexity', 2, 100, 1, fieldInvalid('PERPLEXITY'))}
+          {config.projection === 'umap' && (
+            <>
+              {number('neighbors', t('Số láng giềng'), 2, 100, 1, fieldInvalid('NEIGHBORS'))}
+              <p className="fine">{t('UMAP cần gói umap-learn trong môi trường training.')}</p>
+            </>
+          )}
+          {number('sample_limit', t('Giới hạn số mẫu'), 10, 5000)}
+          {number('seed', 'Random seed', 0, 2147483647)}
+          <button className="primary spaced" disabled={busy || !!active || emptySelection || loadingColumns}>
+            {t('Bắt đầu khám phá')}
+          </button>
+        </form>
+
+        <div className="task-results">
+          <section className="card">
+            <h2>{t('Bản đồ dữ liệu')}</h2>
+            {!run ? (
+              <p>{t('Chọn dữ liệu và bắt đầu để xem các cụm.')}</p>
+            ) : (
+              <p role="status">{t(statusNames[run.state] || run.state)}</p>
+            )}
+            {run?.error && (
+              <div className="banner error" role="alert">
+                <span>{t(run.error)}</span>
+                {fieldInvalid('UMAP_REQUIRED') && (
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => update('projection', 'pca')}
+                    >
+                      {txt('Chuyển sang PCA', 'Switch to PCA')}
+                    </button>
+                    {onSetup && (
+                      <button type="button" className="secondary" onClick={onSetup}>
+                        {txt('Cài UMAP', 'Install UMAP')}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+            {active && (
+              <button
+                className="secondary"
+                onClick={() => act(() => api('/runs/' + run.id + '/cancel', {}))}
+              >
+                {t('Hủy')}
+              </button>
+            )}
+            {result && (
+              <>
+                <div style={{ height: 380 }}>
+                  <ResponsiveContainer>
+                    <ScatterChart margin={{ top: 12, right: 20, bottom: 20, left: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis type="number" dataKey="x" name="x" />
+                      <YAxis type="number" dataKey="y" name="y" />
+                      <Tooltip cursor={{ strokeDasharray: '3 3' }} />
+                      <Legend />
+                      {clusters.map((c: number, index: number) => {
+                        const groupPoints = result.points.filter((p: any) => p.cluster === c);
+                        const label =
+                          c === -1
+                            ? txt(`Nhiễu (${groupPoints.length})`, `Noise (${groupPoints.length})`)
+                            : txt(
+                                `Cụm ${c} (${groupPoints.length})`,
+                                `Cluster ${c} (${groupPoints.length})`,
+                              );
+                        return (
+                          <Scatter
+                            key={c}
+                            name={label}
+                            data={groupPoints}
+                            fill={c < 0 ? '#6b7280' : colors[index % colors.length]}
+                            shape={c < 0 ? 'cross' : shapes[index % shapes.length]}
+                          />
+                        );
+                      })}
+                    </ScatterChart>
+                  </ResponsiveContainer>
+                </div>
+
+                {result.cluster_counts && (
+                  <div className="row spaced" aria-label={txt('Số điểm theo cụm', 'Points per cluster')}>
+                    {Object.entries(result.cluster_counts).map(([cid, count]) => (
+                      <span className="pill" key={cid}>
+                        {cid === '-1' ? txt('Nhiễu (-1)', 'Noise (-1)') : `${txt('Cụm', 'Cluster')} ${cid}`}: {String(count)}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div className="two-fields spaced">
+                  {Object.entries(result.metrics).map(([k, v]) => {
+                    const pair = metricLabels[k];
+                    const name = pair ? txt(pair[0], pair[1]) : k;
+                    return (
+                      <p key={k}>
+                        <strong>{name}</strong>:{' '}
+                        {typeof v === 'number'
+                          ? Number.isInteger(v)
+                            ? String(v)
+                            : Number(v.toFixed(4))
+                          : String(v)}
+                      </p>
+                    );
+                  })}
+                </div>
+                <p className="fine">
+                  {result.note}{' '}
+                  {result.supports_new_samples &&
+                    txt(
+                      `Hỗ trợ mẫu mới: phân cụm=${result.supports_new_samples.clustering ? 'KMeans (Có)' : 'Không'}, chiếu=${result.supports_new_samples.projection ? result.projection.toUpperCase() + ' (Có)' : 't-SNE (Không)'}.`,
+                      `Out-of-sample support: cluster=${result.supports_new_samples.clustering ? 'KMeans (Yes)' : 'No'}, projection=${result.supports_new_samples.projection ? result.projection.toUpperCase() + ' (Yes)' : 't-SNE (No)'}.`,
+                    )}
+                </p>
+                <div className="row spaced">
+                  <button
+                    className="secondary"
+                    disabled={busy || (!!exportJob && !terminal.includes(exportJob.state))}
+                    onClick={() =>
+                      act(async () => {
+                        const job = await api('/exploration/' + run.id + '/export', {});
+                        if (!current()) return;
+                        if (job.parent_id !== run.id) throw Error('RUN_ID_MISMATCH');
+                        selectExport(job.id, job);
+                      })
+                    }
+                  >
+                    {t('Xuất Python độc lập')}
+                  </button>
+                  {exportJob?.state === 'COMPLETED' && (
+                    <a className="primary" href={'/api/v1/runs/' + run.id + '/download'}>
+                      {t('Tải ZIP')}
+                    </a>
+                  )}
+                </div>
+                {exportJob?.error && <p role="alert">{exportJob.error}</p>}
+              </>
+            )}
+          </section>
+
+          <section className="card">
+            <h2>{t('Lần chạy đã lưu')}</h2>
+            {jobs.filter((j) => j.kind === 'exploration').length === 0 ? (
+              <p className="fine">{t('Chưa có lần chạy nào.')}</p>
+            ) : (
+              jobs
+                .filter((j) => j.kind === 'exploration')
+                .map((j) => (
+                  <button
+                    key={j.id}
+                    className="task-run"
+                    onClick={() => selectRun(j.id)}
+                  >
+                    <span>
+                      <code>{j.id.slice(0, 8)}</code>
+                      {j.method || j.projection || j.dataset_name
+                        ? ` · ${[j.method, j.projection?.toUpperCase(), j.dataset_name].filter(Boolean).join(' · ')}`
+                        : ''}
+                    </span>
+                    <strong>{t(statusNames[j.state] || j.state)}</strong>
+                  </button>
+                ))
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
 }

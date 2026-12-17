@@ -1,9 +1,10 @@
 import messages from './messages.en.json';
 export type Language='vi'|'en';
-let current:Language=localStorage.getItem('neurostudio-language')==='en'?'en':'vi';
+function readStoredLanguage():Language{try{return localStorage.getItem('neurostudio-language')==='en'?'en':'vi'}catch{return 'vi'}}
+let current:Language=readStoredLanguage();
 document.documentElement.lang=current;
 export function getLanguage(){return current}
-export function setLanguagePreference(value:Language){current=value;localStorage.setItem('neurostudio-language',value);document.documentElement.lang=value}
+export function setLanguagePreference(value:Language){current=value;try{localStorage.setItem('neurostudio-language',value)}catch{}document.documentElement.lang=value}
 const catalog=messages as Record<string,string>;
 export function t(value:string):string{
  if(typeof value!=='string')return value;
@@ -11,7 +12,7 @@ export function t(value:string):string{
  if(current!=='en')return value;
  if(catalog[value]!==undefined)return catalog[value];
  if(value.startsWith('Value error, '))return 'Value error, '+t(value.slice(13));
- const code=value.match(/^([A-Z][A-Z0-9_]+):/);if(code&&catalog['error.'+code[1]])return code[1]+': '+catalog['error.'+code[1]];
+ const code=value.match(/^(?:[A-Za-z]+Error:\s*)?([A-Z][A-Z0-9_]+):/);if(code&&catalog['error.'+code[1]])return code[1]+': '+catalog['error.'+code[1]];
  const patterns:[RegExp,(...args:any[])=>string][]=[
  [/^(\d+) tác vụ đang chờ \/ chạy$/,(_,n)=>`${n} queued / running jobs`],
  [/^Có (\d+) dòng trùng; cần xử lý trước train để tránh overlap\.$/,(_,n)=>`${n} duplicate rows; resolve them before training to avoid split overlap.`],
@@ -26,7 +27,7 @@ const humanKeys=new Set(['message','error','reason','fallback_reason','warnings'
 export function localizePayload(value:any,key=''):any{
  if(typeof value==='string')return humanKeys.has(key)?t(value):value;
  if(Array.isArray(value))return value.map(v=>localizePayload(v,key));
- if(value&&typeof value==='object'){const result=Object.fromEntries(Object.entries(value).map(([k,v])=>[k,localizePayload(v,k)]));if(current==='en'&&typeof value.code==='string'&&graphMessages[value.code]&&typeof value.message==='string')result.message=catalog[value.message]||graphMessages[value.code];return result;}
+ if(value&&typeof value==='object'){const result=Object.fromEntries(Object.entries(value).map(([k,v])=>[k,localizePayload(v,k)]));if(current==='en'&&typeof value.code==='string'&&graphMessages[value.code]&&typeof value.message==='string'){if(value.code==='PARAMETER'&&value.message.includes(':')){const [paramName,rest]=value.message.split(/:(.+)/);const bounds=rest?.match(/\(([^)]+)\)/);result.message=`${paramName.trim()}: invalid type or out of allowed range${bounds?' ('+bounds[1].replace('cho phép:','allowed:').replace('chọn một trong:','choose one of:')+')':''}.`}else result.message=catalog[value.message]||graphMessages[value.code]}return result;}
  return value;
 }
 

@@ -1,9 +1,26 @@
 $ErrorActionPreference = 'Stop'
+if (![Environment]::Is64BitOperatingSystem -or ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -and $env:PROCESSOR_ARCHITEW6432 -ne 'AMD64')) {
+    throw "UNSUPPORTED_PLATFORM: Windows x64 (x86-64) is required for LAILA launchers (detected: $env:PROCESSOR_ARCHITECTURE)."
+}
 $root = Split-Path -Parent $PSScriptRoot
 $tools = Join-Path $root '.tools'
 $uv = Join-Path $tools 'uv.exe'
 if (!(Test-Path -LiteralPath $uv)) {
-    New-Item -ItemType Directory -Force -Path $tools | Out-Null
+    try {
+        New-Item -ItemType Directory -Force -Path $tools | Out-Null
+        $probe = [System.IO.FileStream]::new(
+            (Join-Path $tools ([System.IO.Path]::GetRandomFileName())),
+            [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write,
+            [System.IO.FileShare]::None, 4096, [System.IO.FileOptions]::DeleteOnClose
+        )
+        try {
+            $probe.WriteByte(0)
+        } finally {
+            $probe.Dispose()
+        }
+    } catch {
+        throw "WRITE_PERMISSION_DENIED: Khong co quyen ghi vao '$root'. Hay giai nen LAILA sang thu muc nguoi dung (khong mo truc tiep trong ZIP hoac Program Files) roi thu lai."
+    }
     $manifest = Get-Content -LiteralPath (Join-Path $root 'packaging/uv.json') -Raw | ConvertFrom-Json
     $asset = $manifest.files.'windows-x64'
     $stage = Join-Path $tools ([Guid]::NewGuid().ToString('N'))

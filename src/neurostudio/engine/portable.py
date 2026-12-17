@@ -23,6 +23,18 @@ except ImportError:
     from layers import make_layer,LAYER_SPECS
 
 
+if __package__:
+    from . import tabular_inference
+else:  # Generated projects place the module beside runtime.py.
+    import tabular_inference
+
+
+# Keep the original helpers importable by callers of the portable runtime.
+example_rows = tabular_inference.example_rows
+infer_feature_dtypes = tabular_inference.infer_feature_dtypes
+validate_rows = tabular_inference.validate_rows
+
+
 def dump(path, value):
     path = Path(path); path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent)
@@ -30,9 +42,20 @@ def dump(path, value):
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(value, f, ensure_ascii=False, allow_nan=False, default=str)
             f.flush(); os.fsync(f.fileno())
-        os.replace(tmp, path)
+        for attempt in range(15):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if os.name != "nt" or attempt == 14:
+                    raise
+                time.sleep(0.02 * (attempt + 1))
     finally:
-        if os.path.exists(tmp): os.unlink(tmp)
+        if os.path.exists(tmp):
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
 
 
 def digest(value):
@@ -55,7 +78,9 @@ def compatible_execution(previous,current):
     node_defaults.update({'LogisticRegression':dict(solver='lbfgs',tol=1e-4,fit_intercept=True,class_weight='none'),'KNN':dict(algorithm='auto',leaf_size=30,p=2,weights='uniform'),'Imputer':dict(strategy='median'),'StandardScaler':dict(with_mean=True,with_std=True),'MinMaxScaler':dict(clip=False),'OneHotEncoder':dict(handle_unknown='ignore',min_frequency=1)})
     def normalize(spec):
         value=copy.deepcopy(spec);value.setdefault('task','classification')
-        value['training']={**training_defaults,**value['training']};value['training'].pop('gpu_memory_fraction',None)
+        value['training']={**training_defaults,**value['training']}
+        value['training'].pop('gpu_memory_fraction',None)
+        value['training'].pop('epochs',None)
         for graph in value['graphs']:
             for node in graph['nodes']:node['params']={**node_defaults.get(node['type'],{}),**node['params']}
         return execution_digest(value)
@@ -81,9 +106,12 @@ def split_indices(y, data, seed):
     from sklearn.model_selection import train_test_split
     ix = np.arange(len(y))
     stratify = data["stratify"]
-    train, rest = train_test_split(ix, train_size=data["train"], random_state=seed, stratify=y if stratify else None)
-    val, test = train_test_split(rest, test_size=data["test"]/(data["validation"]+data["test"]), random_state=seed,
-                                 stratify=y[rest] if stratify else None)
+    try:
+        train, rest = train_test_split(ix, train_size=data["train"], random_state=seed, stratify=y if stratify else None)
+        val, test = train_test_split(rest, test_size=data["test"]/(data["validation"]+data["test"]), random_state=seed,
+                                     stratify=y[rest] if stratify else None)
+    except ValueError as e:
+        raise ValueError("SPLIT_CLASS_COUNTS: Quá ít mẫu trong một lớp để chia tập phân tầng; thêm mẫu hoặc tắt stratify. " + str(e)) from e
     # Exact duplicate samples must not cross splits; callers audit content fingerprints.
     return {"train": train.tolist(), "validation": val.tolist(), "test": test.tolist()}
 
@@ -100,32 +128,44 @@ def resolved_splits(y,data,seed,descriptor):
     return splits
 
 
+def tabular_frame(descriptor, *, nrows=None):
+    """Expose the same named columns to the data preview and the exported trainer."""
+    import pandas as pd
+    if descriptor["kind"] == "iris":
+        from sklearn.datasets import load_iris
+        iris = load_iris(as_frame=True)
+        return iris.data.assign(target=iris.target_names[iris.target])
+    if descriptor["kind"] == "diabetes":
+        from sklearn.datasets import load_diabetes
+        return load_diabetes(as_frame=True).frame
+    return pd.read_csv(descriptor["path"], nrows=nrows, encoding="utf-8-sig")
+
+
 def tabular_data(spec, descriptor):
     import numpy as np
     import pandas as pd
-    from sklearn.datasets import load_iris
     from sklearn.preprocessing import LabelEncoder
-    if descriptor["kind"] == "iris":
-        ds = load_iris(as_frame=True)
-        frame = ds.data; target = pd.Series([ds.target_names[i] for i in ds.target], name="target")
-    elif descriptor['kind']=='diabetes':
-        from sklearn.datasets import load_diabetes
-        ds=load_diabetes(as_frame=True);frame=ds.data;target=ds.target
-    else:
-        raw = pd.read_csv(descriptor["path"])
-        col = spec["data"]["target"]
-        if col not in raw.columns: raise ValueError(f"TARGET_MISSING: Không tìm thấy cột {col}.")
-        target = raw[col]; frame = raw.drop(columns=[col])
+    frame = tabular_frame(descriptor)
+    col = spec["data"]["target"]
+    if col not in frame.columns:
+        raise ValueError(f"TARGET_MISSING: Không tìm thấy cột {col}.")
+    target = frame.pop(col)
     if target.isna().any(): raise ValueError("TARGET_MISSING: Nhãn không được để trống.")
-    if spec["data"]["features"]: frame = frame[spec["data"]["features"]]
+    if spec["data"]["features"]:
+        missing_features = [c for c in spec["data"]["features"] if c not in frame.columns]
+        if missing_features: raise ValueError(f"FEATURE_MISSING: Không tìm thấy cột đặc trưng: {', '.join(missing_features)}.")
+        frame = frame[spec["data"]["features"]]
     if frame.empty: raise ValueError("EMPTY_FEATURES: Chọn ít nhất một đặc trưng.")
+    frame = tabular_inference.categorical_booleans(frame)
     if spec.get('task')=='regression':
-        y=pd.to_numeric(target,errors='raise').to_numpy(dtype=float)
+        try: y=pd.to_numeric(target,errors='raise').to_numpy(dtype=float)
+        except (TypeError,ValueError) as e: raise ValueError(f"INVALID_TARGET: Cột nhãn hồi quy cần là số hợp lệ ({e}).") from e
         if not np.isfinite(y).all():raise ValueError('NONFINITE_TARGET: Nhãn hồi quy cần là số hữu hạn.')
         numeric=frame.select_dtypes(include='number').to_numpy(dtype=float)
         if np.isinf(numeric).any():raise ValueError('NONFINITE: Dữ liệu chứa infinity.')
         return frame,y,[]
     enc = LabelEncoder(); y = enc.fit_transform(target.astype(str))
+    if len(enc.classes_) < 2: raise ValueError(f"CLASS_COUNT: Phân loại cần ít nhất 2 lớp; dữ liệu hiện chỉ có {len(enc.classes_)} lớp.")
     if len(enc.classes_) != spec["classes"]: raise ValueError(f"CLASS_COUNT: Dữ liệu có {len(enc.classes_)} lớp; cấu hình có {spec['classes']}.")
     if not np.isfinite(frame.select_dtypes(include="number").to_numpy(dtype=float)).all():
         if np.isinf(frame.select_dtypes(include="number").to_numpy(dtype=float)).any(): raise ValueError("NONFINITE: Dữ liệu chứa infinity.")
@@ -183,7 +223,7 @@ def sklearn_model(spec, frame):
     steps=[("preprocess",ColumnTransformer(transforms))]
     if 'PCA' in types:
         from sklearn.decomposition import PCA
-        steps.append(('reduce',PCA(**settings['PCA'],svd_solver='arpack',random_state=spec['training']['seed'])))
+        steps.append(('reduce',PCA(**settings['PCA'],svd_solver='auto',random_state=spec['training']['seed'])))
     return Pipeline([*steps,("model",estimator)])
 
 
@@ -191,11 +231,16 @@ def classification_result(y, pred, labels, scores=None, sample_ids=None):
     import numpy as np
     from sklearn.metrics import accuracy_score, f1_score, confusion_matrix, classification_report, roc_curve, auc, precision_recall_curve
     ids = list(range(len(y))) if sample_ids is None else sample_ids
+    # sklearn reserves keys such as "accuracy" and "macro avg" for its aggregates.
+    # Collect the indexed rows first so arbitrary CSV labels always get their own scores.
+    report = classification_report(y, pred, labels=list(range(len(labels))), output_dict=True, zero_division=0)
+    per_class = {name: report.pop(str(i)) for i, name in enumerate(labels)}
+    report.update(per_class)
     result = dict(accuracy=float(accuracy_score(y, pred)), macro_f1=float(f1_score(y, pred, average="macro", zero_division=0)),
         confusion_matrix=confusion_matrix(y,pred,labels=list(range(len(labels)))).tolist(), labels=labels,
-        report=classification_report(y,pred,labels=list(range(len(labels))),target_names=labels,output_dict=True,zero_division=0),
+        report=report,
         predictions=[dict(index=int(ids[i]),actual=labels[int(a)],predicted=labels[int(b)],correct=bool(a==b),
-                     confidence=float(max(scores[i])) if scores is not None else None) for i,(a,b) in enumerate(zip(y,pred))])
+                     confidence=float(scores[i][int(b)]) if scores is not None else None) for i,(a,b) in enumerate(zip(y,pred))])
     if scores is not None:
         curves = []
         for k, label in enumerate(labels):
@@ -351,6 +396,21 @@ def verify_dataset(descriptor):
             if sha(Path(descriptor['path'])/name)!=expected:raise ValueError('DATASET_CHANGED: Nội dung ảnh đã thay đổi.')
 
 
+def _restore_scheduler(scheduler, saved):
+    from torch.optim.lr_scheduler import CosineAnnealingLR
+
+    if isinstance(scheduler, CosineAnnealingLR) and saved["T_max"] != scheduler.T_max:
+        # Checkpoints follow scheduler.step(). The next epoch must start at
+        # the same position on the new curve, even if the old LR reached zero.
+        factor = (1 + math.cos(math.pi * saved["last_epoch"] / scheduler.T_max)) / 2
+        floor = scheduler.eta_min
+        rates = [floor + (base - floor) * factor for base in saved["base_lrs"]]
+        for group, rate in zip(scheduler.optimizer.param_groups, rates, strict=True):
+            group["lr"] = rate
+        saved = {**saved, "T_max": scheduler.T_max, "_last_lr": rates}
+    scheduler.load_state_dict(saved)
+
+
 def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, stop_requested=lambda:False, resume=None, force_cpu_reason=None):
     import numpy as np
     out=Path(out);out.mkdir(parents=True,exist_ok=True)
@@ -373,10 +433,14 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
         splits=resolved_splits(y,{**spec["data"],"stratify":False} if spec.get("task")=="regression" else spec["data"],t["seed"],descriptor)
         # Duplicates can inflate validation/test scores; fail rather than silently leak.
         audit_duplicate_splits(frame.astype(str).apply(lambda r:digest(r.tolist()),axis=1).tolist(),splits)
-        dump(out/"splits.json",splits);manifest.update(effective_device="cpu",fallback_reason="scikit-learn CPU backend",split_hash=digest(splits),labels=labels,features=frame.columns.tolist())
+        feature_dtypes=tabular_inference.feature_dtypes(frame)
+        manifest["feature_dtypes_version"]=tabular_inference.FEATURE_DTYPES_VERSION
+        dump(out/"splits.json",splits);manifest.update(effective_device="cpu",fallback_reason="scikit-learn CPU backend",split_hash=digest(splits),labels=labels,features=frame.columns.tolist(),feature_dtypes=feature_dtypes)
         dump(out/"manifest.json",manifest);emit("device",manifest)
         model=sklearn_model(spec,frame)
         estimator=model.named_steps['model']
+        if labels and len(np.unique(y[splits['train']])) < len(labels):
+            emit("log", dict(message="Tập huấn luyện thiếu lớp. Xác suất của lớp thiếu sẽ bằng 0. Hãy kiểm tra cách chia tập hoặc bật chia phân tầng."))
         if hasattr(estimator,'n_neighbors') and estimator.n_neighbors>len(splits['train']):raise ValueError('KNN_NEIGHBORS: Số láng giềng không được lớn hơn số mẫu train.')
         control();emit("status",dict(state="RUNNING"))
         model.fit(frame.iloc[splits["train"]],y[splits["train"]]);control()
@@ -387,11 +451,12 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
             primary_score(result,t,'regression')
             emit('metric',dict(epoch=1,train_r2=float(model.score(frame.iloc[splits['train']],y[splits['train']])),val_r2=result['r2'],val_rmse=result['rmse'],validation={k:v for k,v in result.items() if isinstance(v,(int,float))},elapsed=time.monotonic()-started,ram_mb=process_ram()))
         else:
-            scores=model.predict_proba(frame.iloc[ix]);result=add_custom(classification_result(y[ix],pred,labels,scores,ix),t,y[ix],pred,scores)
+            scores=tabular_inference.class_probabilities(model,frame.iloc[ix],labels)
+            result=add_custom(classification_result(y[ix],pred,labels,scores,ix),t,y[ix],pred,scores)
             primary_score(result,t,'classification')
             emit('metric',dict(epoch=1,train_accuracy=float(model.score(frame.iloc[splits['train']],y[splits['train']])),val_accuracy=result['accuracy'],val_f1=result['macro_f1'],validation={k:v for k,v in result.items() if isinstance(v,(int,float))},elapsed=time.monotonic()-started,ram_mb=process_ram(),samples_per_second=len(splits['train'])/max(time.monotonic()-started,.001)))
         manifest["estimator_parameters"]=estimator.get_params(deep=False)
-        dump(out/"sample.json",frame.iloc[[ix[0]]].to_dict(orient="records"))
+        dump(out/"sample.json",example_rows(frame.columns, feature_dtypes))
     else:
         import torch
         from torch.utils.data import DataLoader,Subset
@@ -427,6 +492,8 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
         try:
             loss_fn(model(x0.to(device)),y0.to(device)).backward()
             if device.type=="cuda":torch.cuda.synchronize(device)
+        except MemoryError as e:
+            raise ValueError("MEMORY_BUDGET: Không đủ RAM cho cấu hình mạng và batch size hiện tại. Hãy giảm batch size, image size hoặc số kênh.") from e
         except torch.cuda.OutOfMemoryError:raise RuntimeError("CUDA_OOM: Giảm batch size hoặc chọn CPU.")
         except RuntimeError as e:
             device_failures=("no kernel image", "invalid device function", "cuda driver", "cudnn_status_not_supported", "cuda error: initialization error")
@@ -477,9 +544,12 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
                 import shutil
                 shutil.copy2(parent_best,out/'best.pt')
             model.load_state_dict(state["model"]);optimizer.load_state_dict(state["optimizer"])
-            if scheduler:scheduler.load_state_dict(state["scheduler"])
+            if scheduler:
+                _restore_scheduler(scheduler, state["scheduler"])
             if amp and state["scaler"]:scaler.load_state_dict(state["scaler"])
             start_epoch=state["epoch"];best=state["best"];bad=state["bad"]
+            if start_epoch >= t["epochs"]:
+                raise ValueError(f"RESUME_COMPLETED: Checkpoint đã chạy đủ {start_epoch}/{t['epochs']} epoch. Tăng số epochs lớn hơn {start_epoch} hoặc bắt đầu lần chạy mới.")
             generator.set_state(state["loader_rng"].cpu());torch.set_rng_state(state["torch_rng"].cpu());np.random.set_state(state["numpy_rng"]);random.setstate(state["python_rng"])
             if device.type=="cuda" and state.get("cuda_rng"):torch.cuda.set_rng_state_all(state["cuda_rng"][:torch.cuda.device_count()])
         # workers=0 provides epoch-boundary replay; multi-worker seeds follow DataLoader generator.
@@ -488,27 +558,30 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
         train_loader=DataLoader(Subset(train_ds,splits["train"]),shuffle=True,generator=generator,drop_last=t.get('drop_last',False),**kwargs)
         val_loader=DataLoader(Subset(ds,splits["validation"]),shuffle=False,**kwargs)
         emit("status",dict(state="RUNNING"))
-        for epoch in range(start_epoch,t["epochs"]):
-            control();tick=time.monotonic()
-            tr=_epoch(model,train_loader,device,loss_fn,optimizer,scaler,amp,t["grad_clip"],control,config=t)
-            va=_epoch(model,val_loader,device,loss_fn,amp=amp,control=control,config=t)
-            lr=optimizer.param_groups[0]["lr"]
-            if scheduler:
-                if t['scheduler']=='ReduceLROnPlateau':scheduler.step(va['loss'])
-                else:scheduler.step()
-            score=primary_score(va,t,'classification');improved=score>best
-            if improved:best=score;bad=0
-            else:bad+=1
-            state=dict(backend_version=torch.__version__,model=model.state_dict(),optimizer=optimizer.state_dict(),scheduler=scheduler.state_dict() if scheduler else None,scaler=scaler.state_dict(),epoch=epoch+1,best=best,bad=bad,
-                torch_rng=torch.get_rng_state(),cuda_rng=torch.cuda.get_rng_state_all() if device.type=="cuda" else None,numpy_rng=np.random.get_state(),python_rng=random.getstate(),loader_rng=generator.get_state(),
-                spec_hash=digest(spec),execution_hash=execution_digest(spec),dataset_hash=descriptor.get("hash"),split_hash=digest(splits))
-            atomic_torch_save(out/"last.pt",state)
-            if improved:atomic_torch_save(out/"best.pt",state)
-            emit("metric",dict(epoch=epoch+1,train_loss=tr["loss"],train_accuracy=tr["accuracy"],val_loss=va["loss"],val_accuracy=va["accuracy"],train_metrics=tr,validation=va,primary_metric=t.get("primary_metric") or "accuracy",lr=lr,
-                elapsed=time.monotonic()-started,epoch_seconds=time.monotonic()-tick,samples_per_second=tr["samples"]/max(time.monotonic()-tick,0.001),
-                ram_mb=process_ram(),vram_mb=torch.cuda.max_memory_allocated(device)/1024**2 if device.type=="cuda" else None))
-            if stop_requested():raise Stopped("Đã lưu checkpoint tại cuối epoch.")
-            if bad>=t["patience"]:emit("log",dict(message="Early stopping based on the primary validation metric."));break
+        try:
+            for epoch in range(start_epoch,t["epochs"]):
+                control();tick=time.monotonic()
+                tr=_epoch(model,train_loader,device,loss_fn,optimizer,scaler,amp,t["grad_clip"],control,config=t)
+                va=_epoch(model,val_loader,device,loss_fn,amp=amp,control=control,config=t)
+                lr=optimizer.param_groups[0]["lr"]
+                if scheduler:
+                    if t['scheduler']=='ReduceLROnPlateau':scheduler.step(va['loss'])
+                    else:scheduler.step()
+                score=primary_score(va,t,'classification');improved=score>best
+                if improved:best=score;bad=0
+                else:bad+=1
+                state=dict(backend_version=torch.__version__,model=model.state_dict(),optimizer=optimizer.state_dict(),scheduler=scheduler.state_dict() if scheduler else None,scaler=scaler.state_dict(),epoch=epoch+1,best=best,bad=bad,
+                    torch_rng=torch.get_rng_state(),cuda_rng=torch.cuda.get_rng_state_all() if device.type=="cuda" else None,numpy_rng=np.random.get_state(),python_rng=random.getstate(),loader_rng=generator.get_state(),
+                    spec_hash=digest(spec),execution_hash=execution_digest(spec),dataset_hash=descriptor.get("hash"),split_hash=digest(splits))
+                atomic_torch_save(out/"last.pt",state)
+                if improved:atomic_torch_save(out/"best.pt",state)
+                emit("metric",dict(epoch=epoch+1,train_loss=tr["loss"],train_accuracy=tr["accuracy"],val_loss=va["loss"],val_accuracy=va["accuracy"],train_metrics=tr,validation=va,primary_metric=t.get("primary_metric") or "accuracy",lr=lr,
+                    elapsed=time.monotonic()-started,epoch_seconds=time.monotonic()-tick,samples_per_second=tr["samples"]/max(time.monotonic()-tick,0.001),
+                    ram_mb=process_ram(),vram_mb=torch.cuda.max_memory_allocated(device)/1024**2 if device.type=="cuda" else None))
+                if stop_requested():raise Stopped("Đã lưu checkpoint tại cuối epoch.")
+                if bad>=t["patience"]:emit("log",dict(message="Early stopping based on the primary validation metric."));break
+        except MemoryError as e:
+            raise ValueError("MEMORY_BUDGET: Không đủ RAM trong khi huấn luyện PyTorch CPU. Giảm batch size, image size hoặc dùng mạng nhỏ hơn.") from e
         if not (out/"best.pt").exists() and resume:
             # Preserve the best model of the parent attempt when no new epoch improved.
             import shutil
@@ -527,11 +600,19 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
 
 def audit_duplicate_splits(hashes,splits):
     owners={}
+    overlaps={}
     for group,indices in splits.items():
         for i in indices:
             h=hashes[i]
-            if h in owners and owners[h]!=group:raise ValueError("DATA_LEAKAGE: Sample trùng nội dung giữa các tập. Loại duplicate trước khi train.")
-            owners[h]=group
+            if h in owners and owners[h]!=group:
+                pair=tuple(sorted((owners[h],group)))
+                overlaps[pair]=overlaps.get(pair,0)+1
+            else:
+                owners[h]=group
+    if overlaps:
+        total=sum(overlaps.values())
+        detail=", ".join(f"{a}↔{b} ({count})" for (a,b),count in sorted(overlaps.items()))
+        raise ValueError(f"DATA_LEAKAGE: Phát hiện {total} mẫu trùng nội dung giữa các tập ({detail}). Hãy loại dòng trùng trước khi huấn luyện.")
 
 
 def process_ram():
@@ -559,7 +640,8 @@ def evaluate_holdout(spec,descriptor,out,*,save=True):
     if spec["backend"]=="sklearn":
         import joblib
         frame,y,labels=tabular_data(spec,descriptor);model=joblib.load(out/"pipeline.joblib");ix=splits["test"]
-        predicted=model.predict(frame.iloc[ix]);scores=None if spec.get('task')=='regression' else model.predict_proba(frame.iloc[ix])
+        predicted=model.predict(frame.iloc[ix])
+        scores=None if spec.get('task')=='regression' else tabular_inference.class_probabilities(model,frame.iloc[ix],labels)
         result=regression_result(y[ix],predicted,ix) if spec.get('task')=='regression' else classification_result(y[ix],predicted,labels,scores,ix)
         result=add_custom(result,spec['training'],y[ix],predicted,scores)
     else:
@@ -572,24 +654,19 @@ def evaluate_holdout(spec,descriptor,out,*,save=True):
     return result
 
 
-def inference(out, sample=None):
-    out=Path(out);spec=json.loads((out/"config.json").read_text(encoding='utf-8'));manifest=json.loads((out/"manifest.json").read_text(encoding='utf-8'))
-    labels=manifest["labels"]
+def inference(out, sample=None, *, row_errors=False):
+    out=Path(out);spec=json.loads((out/"config.json").read_text(encoding='utf-8'))
     if spec["backend"]=="sklearn":
-        import joblib
-        import pandas as pd
-        rows=json.loads((out/"sample.json").read_text(encoding='utf-8')) if sample is None else sample
-        model=joblib.load(out/"pipeline.joblib");frame=pd.DataFrame(rows)[manifest["features"]]
-        if spec.get('task')=='regression':return [dict(value=float(value)) for value in model.predict(frame)]
-        scores=model.predict_proba(frame)
-    else:
-        import numpy as np
-        import torch
-        from safetensors.torch import load_file
-        x=np.load(out/"sample.npy",allow_pickle=False) if sample is None else np.asarray(sample,dtype=np.float32)
-        if x.ndim==3:x=x[None]
-        model=build_model(spec);model.load_state_dict(load_file(str(out/"model.safetensors")));model.eval()
-        with torch.inference_mode():scores=model(torch.from_numpy(x).float()).softmax(1).numpy()
+        return tabular_inference.inference(out, sample, row_errors=row_errors)
+    manifest=json.loads((out/"manifest.json").read_text(encoding='utf-8'))
+    labels=manifest["labels"]
+    import numpy as np
+    import torch
+    from safetensors.torch import load_file
+    x=np.load(out/"sample.npy",allow_pickle=False) if sample is None else np.asarray(sample,dtype=np.float32)
+    if x.ndim==3:x=x[None]
+    model=build_model(spec);model.load_state_dict(load_file(str(out/"model.safetensors")));model.eval()
+    with torch.inference_mode():scores=model(torch.from_numpy(x).float()).softmax(1).numpy()
     return [dict(label=labels[int(row.argmax())],scores=[float(x) for x in row]) for row in scores]
 
 

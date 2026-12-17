@@ -1,6 +1,45 @@
-# Bàn giao Neuro Studio · 15/12/2026
+# Bàn giao Neuro Studio · 16/12/2026
 
-**[Prompt sao chép cho agent tiếp theo](NEXT_AGENT_PROMPT.md)** · [Hướng dẫn từng bước](HUONG_DAN_TIEP_QUAN.md) · [Bảng đối chiếu issue](TEAM_ISSUES.md) · [Kiểm thử](WEB_TEST_REPORT.md). Luôn lấy đầu nhánh hiện tại. Phần “Ghi chú bàn giao trước đây” bên dưới chỉ là lịch sử.
+[Tiếp quản](HUONG_DAN_TIEP_QUAN.md) · [Kế hoạch](MASTERPLAN.md) · [Nghiệm thu Local 1–8](LOCAL_ACCEPTANCE.md) · [Báo cáo kiểm thử](WEB_TEST_REPORT.md) · [Việc nhóm](TEAM_ISSUES.md) · [Cài đặt](LOCAL.md) · [Thử với người mới](NOVICE_USABILITY_SCRIPT.md)
+
+## Tiếp tục review PR #91
+
+**Bước đầu tiên** là đối chiếu đầu nhánh `fix/local-issues` với [#91](https://github.com/maithedung79/NeuroStudio-LAILA/pull/91) và xem CI cùng các nhận xét mới. Lúc bàn giao, `main` ở `13c8305` và [#75](https://github.com/maithedung79/NeuroStudio-LAILA/pull/75) ở `88e8501` đã nằm trong lịch sử #91. Đã đối chiếu 10 luồng nhận xét của mỗi PR với mã ở `40ed883`. Các sửa đổi có trên #91. Trạng thái thảo luận trên GitHub vẫn để người review quyết định.
+
+### Các thay đổi sau `fdd1ae9`
+
+| Phạm vi | Commit và kết quả |
+|---|---|
+| Cài đặt · [#56](https://github.com/maithedung79/NeuroStudio-LAILA/issues/56) | Sau `9159833`, trình khởi động tạo tệp tạm riêng để kiểm tra quyền ghi. [Bài cài mới](../tests/ops/local_launch.py) đã bắt được việc xóa tệp có sẵn trên cả mã nguồn và ZIP trước khi sửa. Trên Linux, cả hai bản đã giữ nguyên tệp, huấn luyện Iris và CSV rồi mở lại ngoại tuyến. Kiểm tra thêm `.tools/.write-probe` trong bước cài từ mã nguồn của CI Windows. |
+| Dự đoán và xuất dữ liệu | `e215ba6` dùng nhãn do SVM dự đoán ngay cả khi xác suất lớn nhất thuộc lớp khác. `37853b6` tách cột gốc trùng tên khỏi cột kết quả. `8e7480b` giữ kiểu boolean khi phân cụm. `b23fdc3` khôi phục kiểu theo hồ sơ CSV đúng chủ sở hữu cho lượt cũ. |
+| Bản nháp | `53c3e53` giữ thay đổi khi chờ nhân bản dự án. `12c6191` giữ nháp ghi chú theo lượt khi đổi bước. |
+| Khám phá dữ liệu | `cd9ffc9` gắn kết quả và ZIP về muộn với đúng lượt. `8265493` xử lý UMAP với ba mẫu. `774a804` cập nhật đặc trưng khi đổi CSV hoặc cột đích. |
+| Dự báo | `b202d1a` giữ đánh giá và dự báo đúng lượt khi đổi lựa chọn. `40ed883` đọc cửa sổ và số bước dự báo đã huấn luyện từ cấu hình khi dùng ZIP tùy chỉnh. |
+| Năm commit được đồng bộ từ nhánh chung | `8544176` và `e6003fb` xử lý văn bản trùng giữa các tập ở #63. `c65c578` sửa lịch học khi tăng số epoch ở #60. `8e16b52` phân biệt nhãn `(missing)` và ô trống ở #52. `cb2a31c` xuất lại được lượt phân cụm cũ ở #82. |
+
+**Bằng chứng** · [CI của `40ed883`](https://github.com/maithedung79/NeuroStudio-LAILA/actions/runs/49772922018) đạt trên Ubuntu và Windows. Trên Linux, 257 bài Python với các thành phần tùy chọn, 42 bài Node và 11 kịch bản Chromium đều đạt. Xem [cách kiểm tra và giới hạn](WEB_TEST_REPORT.md#kiểm-thử-40ed883) trước khi dùng các kết quả này để nghiệm thu.
+
+**Việc tiếp theo** · [Kế hoạch `88d4085`](MASTERPLAN.md) bổ sung [#105](https://github.com/maithedung79/NeuroStudio-LAILA/issues/105) và [#106](https://github.com/maithedung79/NeuroStudio-LAILA/issues/106) ở mức P1, [#107](https://github.com/maithedung79/NeuroStudio-LAILA/issues/107) ở mức P2 cho lộ trình [#92](https://github.com/maithedung79/NeuroStudio-LAILA/issues/92). Lỗi [#105](https://github.com/maithedung79/NeuroStudio-LAILA/issues/105) vẫn tái hiện được. Nếu danh sách báo trống, kiểm tra lượt theo mã trước khi kết luận mất dữ liệu. Các bước lấy và đẩy mã ở [hướng dẫn `bcf758b`](HUONG_DAN_TIEP_QUAN.md) đã chuyển sang nhánh #91.
+
+---
+
+## Mốc 15/12/2026 · Hoàn thiện Local 1–8 (`#49`–`#68`, `#76`–`#90`) trên `fix/local-issues`
+
+Các mục từ đây trở xuống ghi lại kết quả và chỉ dẫn của các đợt trước.
+
+- **Nhánh & PR:** `fix/local-issues` chồng trực tiếp lên `feat/49-thedung-local-complete@88e8501` (đang mở PR `#75` vào `main@13c8305`). Đã mở PR từ `fix/local-issues` vào `main` để review (**không tự merge PR nào và không tự đóng PR `#75` hay các issue `#49`–`#90`**).
+- **Các mốc chính sau `88e8501`:**
+  - Local 6 (`#77`–`#84`): `67dbd30` → `6123c4e` (xử lý đủ 8 nhận xét review PR `#75`: giữ nháp 2 tab, race backup copy, gắn retry đúng dự án/revision, cô lập inference theo run, phục hồi lỗi đọc import, mẫu synthetic không `NaN`, tách hướng dẫn mã nguồn/offline, chặn JSON `null` và hiển thị đủ mảng dự đoán).
+  - Local 7–8 (`#85`–`#90`): `d90123b` → `88421a8` (Thư viện dữ liệu tại trang chủ, Sổ thí nghiệm có revision & diff snapshot, Dự đoán CSV theo lô trong trình duyệt, Kiểm tra sẵn sàng ngoại tuyến chặn mạng bằng `addaudithook`, Báo cáo thí nghiệm HTML độc lập song ngữ in A4, Khôi phục ZIP sao lưu hai pha từ giao diện).
+  - Bổ sung & gia cố: `463fd55` (`#67` kịch bản & CSV tiếng Việt `diem_thi_mau.csv`), `c410cf6` (`#60` assert số tham số, từ chối GPU/thiếu RAM/resume không khớp), `be5bfea` → `f00f2d4` (sửa nháp split sai khi khôi phục, thống nhất `tabular_frame`, chống phản hồi so sánh/xuất về muộn, ghi chú tách theo run, bảo vệ điểm lớp trùng tên `accuracy` kể cả run cũ, diễn tập nâng cấp/quay lui `local_upgrade.py`), `5d496ea` (`#82` khôi phục `feature_dtypes` từ `pipeline.joblib` khi xuất run cũ), `04800e2` (`#66`/`#76` kiểm tra A11y/320px cho bảng Local 6–8 trên 3 trình duyệt), `af59907` (`#66` ngắt request/timer/`EventSource` tại `pagehide` giúp WebKit 26.5 đạt 0 `pageerror`).
+- **Kiểm chứng mới nhất (Windows 11 x64, `04800e2` → `af59907`):** `npm test` 42/42, `vite build` sạch (`LF`), Ruff 0 lỗi, `pytest` 220 passed / 11 skipped, wheel + offline bundle `115.2 MB` + `local_launch.py` (source & bundle) PASS, toàn bộ E2E Chromium (`local_journey`, `local_import`, `local_tabular_e2e`, `local_4a_e2e`, `local_extensions`, `web_journey`, `local_upgrade`) PASS, `local_a11y_and_help` PASS trên Chromium/Firefox/WebKit, `local_journey` **PASS 15/15 với 0 `pageerror`** trên Chromium, Firefox và WebKit (2/2 lượt liên tiếp), PyTorch CPU + UMAP cô lập PASS 17/17 (0 skip).
+- **Việc còn lại cần quyết định / phần cứng / con người:** review & quyết định giữ/đóng PR `#75` sau khi review PR từ `fix/local-issues` (**không tự merge**), thử nghiệm người dùng mới thật (`#67`), máy thứ hai thật sự tách mạng (`#56`), GPU NVIDIA CUDA thật, điện thoại/Apple Safari thật, và sign-off `#68`.
+
+## Hoàn thành Local 1–5 (`#49`–`#68`) trên `feat/49-thedung-local-complete`
+
+- **Nhánh & PR:** tách từ `main` (`13c8305`) sang `feat/49-thedung-local-complete`, triển khai trọn vẹn cả **20 issue (`#49`–`#68`)** và mở **1 PR chờ review** (**không merge, không đóng issue**).
+- **Các mốc chính:** `e863696` (#50 import CSV/ảnh) → `1ba154f` (#51–#55 bảng/validation/provenance/so sánh/export parity) → `5f27e7f` (#56–#57 offline bundle & atomic backup/restore) → `ecfc44c` (#58–#59 Exploration Studio & Learning Studio) → `d51c12d` (#60–#65 ModelGraph PyTorch & 8 Task Studio workflows) → `16ec153` & `5677a9d` (#66–#67 a11y/contrast/responsive, WebKit local sync, redaction `/api/v1/system/diagnostics`, đa trình duyệt) → tài liệu nghiệm thu & CI.
+- **Việc còn lại cần phần cứng/con người bên ngoài máy hiện tại:** test PyTorch CUDA trên GPU NVIDIA thật, thử nghiệm chuyển sang máy thứ hai thật sự tách mạng, test trên điện thoại vật lý & Apple Safari thật, buổi thử nghiệm với người dùng mới theo [NOVICE_USABILITY_SCRIPT.md](NOVICE_USABILITY_SCRIPT.md), và review + sign-off PR từ con người.
 
 ## Mục tiêu hiện tại · Hoàn thiện local trước khi mở web
 

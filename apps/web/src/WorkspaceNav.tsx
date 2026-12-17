@@ -141,7 +141,7 @@ export function WorkspaceHeader({
   const menu = useRef<HTMLButtonElement>(null);
   const labels: Record<string, string> = {
     studio: name ?? 'Studio',
-    setup: en ? 'Environment' : 'Môi trường',
+    setup: user ? (en ? 'Environment' : 'Môi trường') : (en ? 'Local setup' : 'Cài đặt cục bộ'),
     tasks: 'Task Studio',
     learn: en ? 'Learn with LAILA' : 'Học cùng LAILA',
     guide: en ? 'User guide' : 'Hướng dẫn',
