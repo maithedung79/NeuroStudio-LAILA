@@ -111,6 +111,8 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
 
   const navigation = useRef(0);
   const [ready, setReady] = useState(false);
+  const [resourceErrors, setResourceErrors] = useState<string[]>([]);
+  const resourceRequests = useRef(new Set<string>());
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [taskPreset, setTaskPreset] = useState('segmentation');
@@ -409,20 +411,18 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
   );
 
   useEffect(() => {
+    let current = true;
+    const controller = new AbortController();
     setError('');
     (async () => {
       try {
-        const [p, tpls, r, d, s, c, pr, j] = await Promise.all([
-          api<SavedProjectRecord[]>('/projects'),
-          api<TemplateMap>('/templates'),
-          api<BlockSpec[]>('/catalog/blocks'),
-          api<DatasetDescriptor[]>('/datasets'),
-          api<SystemStatus>('/system/status'),
-          api<Curriculum>('/curriculum'),
-          api<LearningProgressMap>('/learning'),
-          api<RunSummary[]>('/runs'),
+        const [p, s, j, localState] = await Promise.all([
+          api<SavedProjectRecord[]>('/projects', undefined, 'GET', controller.signal),
+          api<SystemStatus>('/system/status', undefined, 'GET', controller.signal),
+          api<RunSummary[]>('/runs', undefined, 'GET', controller.signal),
+          user ? Promise.resolve({} as LocalUiState) : api<LocalUiState>('/local/state', undefined, 'GET', controller.signal),
         ]);
-        const localState: LocalUiState = !user ? await api<LocalUiState>('/local/state').catch(() => ({})) : {};
+        if (!current) return;
         if (localState.project_labs && typeof localState.project_labs === 'object') {
           projectLabsRef.current = { ...localState.project_labs };
         }
@@ -434,14 +434,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
         const savedLesson = localState.last_lesson_id || readStepStore<{ id?: string }>('neurostudio-lesson:' + scope)?.id;
         if (typeof savedLesson === 'string' && savedLesson) setLessonPath(savedLesson);
         setProjects(p);
-        setTemplates(tpls);
-        setRegistry(r);
-        setDatasets(d);
         setSystem(s);
-        api<TrashedProjectItem[]>('/project-trash').then(setTrashed).catch(() => {});
-        api<HardwareInfo>('/system/hardware').then(setHardware).catch(() => {});
-        setCurriculum(c);
-        setProgress(pr);
         setJobs(j);
         setBackupJobs(j.filter((x) => x.kind === 'backup'));
         seen.current = new Set(j.filter((x) => terminal.includes(x.state)).map((x) => x.id));
@@ -466,13 +459,36 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
             ).catch(() => null);
             initialRunId = fallback?.items?.[0]?.id;
           }
-          if (initialRunId) await selectExperiment(initialRunId);
+          if (current && initialRunId && recordRef.current?.id === initial.id && !selectedRun.current) await selectExperiment(initialRunId);
         }
       } catch (err) {
-        alertError(err);
+        if (current) alertError(err);
       }
     })();
+    return () => { current = false; controller.abort(); };
   }, [retry]);
+
+  async function loadResource(path: string) {
+    if (resourceRequests.current.has(path)) return;
+    resourceRequests.current.add(path);
+    try {
+      switch (path) {
+        case '/templates': setTemplates(await api<TemplateMap>(path)); break;
+        case '/catalog/blocks': setRegistry(await api<BlockSpec[]>(path)); break;
+        case '/datasets': setDatasets(await api<DatasetDescriptor[]>(path)); break;
+        case '/curriculum': setCurriculum(await api<Curriculum>(path)); break;
+        case '/learning': setProgress(await api<LearningProgressMap>(path)); break;
+        case '/project-trash': setTrashed(await api<TrashedProjectItem[]>(path)); break;
+        case '/system/hardware': setHardware(await api<HardwareInfo>(path)); break;
+      }
+      setResourceErrors(previous => previous.filter(item => item !== path));
+    } catch (err) {
+      if (asErrorLike(err).name !== 'AbortError') setResourceErrors(previous => [...new Set([...previous, path])]);
+    } finally { resourceRequests.current.delete(path); }
+  }
+  useEffect(() => {
+    for (const path of ['/templates', '/catalog/blocks', '/datasets', '/curriculum', '/learning', '/project-trash', '/system/hardware']) void loadResource(path);
+  }, []);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -1119,6 +1135,19 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
         )}
         <main id="main-content" tabIndex={-1}>
           <WorkspaceHeader prefs={props} nav={nav} name={draft?.name} device={device} />
+        {resourceErrors.map(path => <div className="banner warning" key={path} role="status" data-resource={path}>
+          {txt('Chưa tải được tài nguyên phụ', 'Supporting resource unavailable')} {({
+            '/templates': txt('Mẫu dự án', 'Project templates'),
+            '/catalog/blocks': txt('Khối mô hình', 'Model blocks'),
+            '/datasets': txt('Tập dữ liệu', 'Datasets'),
+            '/curriculum': txt('Bài học', 'Lessons'),
+            '/learning': txt('Tiến độ học', 'Learning progress'),
+            '/project-trash': txt('Thùng rác', 'Trash'),
+            '/system/hardware': txt('Thông tin máy', 'Hardware information'),
+          } as Record<string, string>)[path]}
+          <button className="secondary" onClick={() => void loadResource(path)}>{txt('Thử lại', 'Try again')}</button>
+        </div>)}
+
           {draftScopeKey && dirty && !conflict && (saveFailed || draftUnavailable) && (
             <div className="banner warning save-conflict local-draft" role="alert">
               <span>
@@ -1286,6 +1315,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
               importing={importing}
               tabularOnly={tabularOnly}
               workerOffline={workerOffline}
+              templatesReady={Object.keys(templates).length > 0}
               draftRef={draftRef}
               pageRef={pageRef}
               importRef={importRef}
