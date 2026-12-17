@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import { terminal } from '../../jobLabels';
 import type { RunDetail, RunEvent } from '../../types';
@@ -27,16 +27,20 @@ export function useRunEvents({
   onError,
 }: UseRunEventsOptions): void {
   const runId = run?.id;
+  const completeHistory = useRef<string | undefined>(undefined);
   const finished = !!run && terminal.includes(run.state);
 
   useEffect(() => {
+    completeHistory.current = undefined;
     setEvents([]);
   }, [runId]);
 
   // Polling can observe completion even if the last SSE message was lost.
   // Refresh the history on that transition without opening another stream.
   useEffect(() => {
-    if (!runId) return;
+    // The terminal event is already in the current log when SSE wins the race.
+    // Re-fetch only when polling saw completion before the stream did.
+    if (!runId || (finished && completeHistory.current === runId)) return;
     let generation = 0;
     let retryDelay = 1000;
     let reportedFailure = false;
@@ -87,8 +91,11 @@ export function useRunEvents({
       reportedFailure = false;
       setEvents(old);
       const last = old.at(-1);
+      if (last?.type === 'status' && last.data.state && terminal.includes(last.data.state)) {
+        completeHistory.current = runId;
+        return;
+      }
       if (finished) return;
-      if (last?.type === 'status' && last.data.state && terminal.includes(last.data.state)) return;
 
       const stream = new EventSource('/api/v1/runs/' + runId + '/events?stream=true&after_seq=' + (last?.seq ?? 0));
       source = stream;
@@ -98,6 +105,7 @@ export function useRunEvents({
         retryDelay = 1000;
         setEvents((prev) => (prev.some((v) => v.seq === parsed.seq) ? prev : [...prev, parsed]));
         if (parsed.type === 'status' && parsed.data.state && terminal.includes(parsed.data.state)) {
+          completeHistory.current = runId;
           stream.close();
           source = undefined;
           api<RunDetail>('/runs/' + runId)
