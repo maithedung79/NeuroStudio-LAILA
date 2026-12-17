@@ -28,10 +28,13 @@ def connect(path, timeout=5):
 
 
 def available(path) -> bool:
+    if not hasattr(socket, "AF_UNIX"):
+        return False
     try:
         with connect(path, timeout=1) as (_, reader, writer):
             wire.send(writer, {"v": 1, "op": "ping"})
-            return wire.receive(reader, 1024) == {"v": 1, "ready": True}
+            reply = wire.receive(reader, 1024)
+            return isinstance(reply, dict) and reply.get("v") == 1 and reply.get("ready") is True
     except (OSError, EOFError, ValueError):
         return False
 

@@ -12,20 +12,21 @@ from .docker_worker import validate_task
 from .util import atomic_json, read_json
 
 
-def compile_tabular(spec, dest):
+def compile_tabular(spec, dest, *, profile="tabular"):
     from .compiler import compile_project
     from .core.schema import Project
 
     project = Project.model_validate(
         {k: v for k, v in spec.items() if k in Project.model_fields}
     )
-    validate_task("train", {"project": project.model_dump()})
+    validate_task("train", {"project": project.model_dump()}, profile=profile)
     compile_project(project, dest)
 
 
-def execute(root: Path, reader, writer, kind: str, run_id: str):
+def execute(root: Path, reader, writer, kind: str, run_id: str, *, profile: str | None = None):
     from .worker import main as worker
 
+    active_profile = profile or os.environ.get("NEUROSTUDIO_WORKER_PROFILE", "tabular")
     task = wire.receive(reader)
     if (
         task.get("kind") != kind
@@ -33,7 +34,7 @@ def execute(root: Path, reader, writer, kind: str, run_id: str):
         or not wire.valid_id(run_id)
     ):
         raise ValueError("WORKER_ID")
-    validate_task(kind, task)
+    validate_task(kind, task, profile=active_profile)
     inputs = root / "input"
     inputs.mkdir()
     files = wire.receive_files(reader, inputs, wire.INPUT_FILES)
@@ -55,7 +56,9 @@ def execute(root: Path, reader, writer, kind: str, run_id: str):
         task["run_directory"] = str(previous)
         if kind == "export":
             compile_tabular(
-                read_json(previous / "config.json"), previous / "compiled-project"
+                read_json(previous / "config.json"),
+                previous / "compiled-project",
+                profile=active_profile,
             )
     elif kind in {
         "export",
@@ -66,7 +69,7 @@ def execute(root: Path, reader, writer, kind: str, run_id: str):
     }:
         raise ValueError("MISSING_PARENT")
     if kind == "train":
-        compile_tabular(task["project"], out / "compiled-project")
+        compile_tabular(task["project"], out / "compiled-project", profile=active_profile)
     split = task.get("split_import")
     if split:
         if kind != "import" or not set(split["files"]) <= {
@@ -94,7 +97,7 @@ def execute(root: Path, reader, writer, kind: str, run_id: str):
     if read_json(out / "status.json", {}).get("state") == "COMPLETED":
         if split:
             shutil.move(root / "prepared" / "data.csv", out / "data.csv")
-        for name in sorted(wire.output_files(kind)):
+        for name in sorted(wire.output_files(kind, profile=active_profile)):
             if (out / name).is_file():
                 results[name] = out / name
     wire.send_files(writer, results)
