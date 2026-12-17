@@ -1,9 +1,11 @@
 """Tests for SQLite Store persistence, idempotency, and workspace backup/restore."""
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
+from neurostudio.auth.contracts import AuthError
 from neurostudio.backup import backup_workspace, restore_workspace
 from neurostudio.core.templates import template
 from neurostudio.storage import Conflict, Store
@@ -30,6 +32,36 @@ def test_store_enqueue_idempotency_and_claim(tmp_path: Path) -> None:
     j3 = store.enqueue("profile", {"dataset": {"id": "iris"}})
     assert store.cancel_queued(j3["id"]) is True
     assert store.job(j3["id"])["state"] == "CANCELLED"
+
+
+@pytest.mark.parametrize("spec", [{"dataset": {"id": "new"}}, {"split_import": {"dataset_id": "new"}}])
+def test_one_project_per_completed_import(tmp_path, spec):
+    store = Store(tmp_path)
+    body = template("iris").model_dump()
+    body["data"]["dataset_id"] = "new"
+    job = store.enqueue("import", spec)
+
+    def create():
+        return store.create(body, import_job=job["id"])
+
+    with pytest.raises(Conflict):
+        create()
+    store.state(job["id"], "COMPLETED")
+    with pytest.raises(AuthError, match="quyền"):
+        store.for_owner("other").create(body, import_job=job["id"])
+    with pytest.raises(Conflict):
+        store.create(template("iris").model_dump(), import_job=job["id"])
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attempts = [pool.submit(create) for _ in range(2)]
+        first, second = [attempt.result(timeout=15) for attempt in attempts]
+    assert first == second and store.projects() == [first]
+    assert store.job(job["id"])["project_id"] == first["id"]
+    changed = store.update(first["id"], first["revision"], {**body, "name": "Sửa sau khi nhập"})
+    assert create() == changed
+    store.archive_project(changed["id"], changed["revision"])
+    with pytest.raises(KeyError):
+        create()
+    assert not store.projects()
 
 
 def test_store_blocks_archive_when_job_active(tmp_path: Path) -> None:

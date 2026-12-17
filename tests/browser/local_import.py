@@ -278,27 +278,44 @@ def test_import_response_recovery(page, python, work):
         source = work / "recover.csv"
         source.write_text(VALID_CSV, encoding="utf-8")
         writes = []
+        created = []
 
         def lost_ack(route):
             if route.request.method == "POST":
                 writes.append(route.request.post_data_json)
-                assert route.fetch().ok
+                response = route.fetch()
+                assert response.ok
+                created.append(response.json())
+                # A separate tab creates another project with the same dataset.
+                other = route.fetch(
+                    url=url + "/api/v1/projects",
+                    post_data={**writes[0], "name": "Other project"},
+                )
+                assert other.ok and other.json()["id"] != created[0]["id"]
                 route.abort()
             else:
                 route.continue_()
 
         page.route("**/api/v1/runs/*", lambda route: route.abort(), times=1)
         page.route("**/api/v1/datasets", lambda route: route.abort(), times=2)
-        page.route("**/api/v1/projects", lost_ack)
+        page.route("**/api/v1/projects*", lost_ack)
         _upload_via_button(page, "Nhập CSV", source)
         retry = page.get_by_role("button", name="Lấy lại kết quả")
         expect(retry).to_be_visible(timeout=25000)
         expect(page.get_by_role("button", name="Nhập CSV", exact=True)).to_be_enabled()
         retry.click()
         expect(page.locator(".studio")).to_be_visible(timeout=15000)
-        page.unroute("**/api/v1/projects")
+        page.unroute("**/api/v1/projects*")
         saved = _projects(page)
-        assert len(saved) == len(writes) == 1
+        assert len(saved) == 2 and len(writes) == 1
+        page.get_by_role("button", name="Đổi tên dự án").click()
+        expect(page.locator("#project-name")).to_have_value(created[0]["project"]["name"])
+        page.locator("#project-name").press("Escape")
+        job = next(j for j in _runs(page) if j["kind"] == "import")
+        assert job["project_id"] == created[0]["id"]
+        duplicate = LocalApi(page, url).write("projects?import_job=" + job["id"], data=writes[0])
+        assert duplicate["id"] == created[0]["id"]
+        assert len(_projects(page)) == 2
         dataset = saved[0]["project"]["data"]["dataset_id"]
         assert dataset != "iris" and dataset == writes[0]["data"]["dataset_id"]
         assert len([j for j in _runs(page) if j["kind"] == "import"]) == 1

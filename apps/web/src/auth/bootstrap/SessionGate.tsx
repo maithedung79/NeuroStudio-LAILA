@@ -259,9 +259,9 @@ function BoundWorkspace({
       if (ended) clearAccountDrafts();
       void sync();
     });
-    return async <T = unknown>(path: string, body?: unknown, method?: string): Promise<T> => {
+    return async <T = unknown>(path: string, body?: unknown, method?: string, signal?: AbortSignal): Promise<T> => {
       try {
-        const data = await request<T>(path, body, method);
+        const data = await request<T>(path, body, method, signal);
         return (data instanceof Blob ? data : localizePayload(data)) as T;
       } catch (error) {
         if (error instanceof WorkspaceError) error.message = t(error.message);

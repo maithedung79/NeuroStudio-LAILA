@@ -1,5 +1,13 @@
 # Kết quả kiểm thử web
 
+## Kiểm tra #120 · 17/12/2026
+
+Trên Debian 13, Chromium 156 chạy `tests/browser/local_upgrade.py` với hai wheel `9adb00b` và `172f229`. Khi nâng cấp và quay lui, cả hai phiên bản dự án, lịch sử và khả năng huấn luyện lại đều được giữ. Cả năm kịch bản của `tests/browser/local_import.py` đạt.
+
+- `tests/ops/load_rehearsal.py` với 3 tài khoản giả và 2 lượt mỗi tài khoản ghi nhận 6 lần lưu, p50 13,24 ms và p95 21,38 ms. Thời gian chờ p95 là 3,186 giây. Không có lỗi HTTP 5xx trong bước đo tải.
+- Khi ngắt broker, đọc và lưu dự án trả 200, yêu cầu tính toán trả 503, không có lần chuyển sang chạy ML trên máy chủ web. Sau khi khôi phục, trạng thái sẵn sàng trả 200.
+- `tests/ops/disk_full.py` trên hai tmpfs 16 MiB và 1 MiB xác nhận cả sao lưu và khôi phục đều giữ nguyên nguồn khi gặp ENOSPC. Lần thử lại khớp từng byte. Hai service và hai timer qua `systemd-analyze --user verify` với đường dẫn wheel thử nghiệm. Cần hoàn thành phần staging của #110.
+
 ## Kiểm tra #119 · 17/12/2026
 
 Tại `2e095b5` trên Linux, bộ Python cơ bản đạt 311 bài và bỏ qua 24 bài cần thành phần tùy chọn. Ruff đạt. Chromium 156 tái hiện nút đọc cột vẫn bật khi Docker CPU mất kết nối. Tại `b63cc12`, ca `exploration_features` kiểm tra nút bị khóa khi mất kết nối và bật lại sau phục hồi đã đạt. Cả 77 bài Node, kiểm tra kiểu và Vite đều đạt.

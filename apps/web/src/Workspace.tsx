@@ -680,9 +680,11 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
     };
   }, [ready]);
 
+  // Polling tracks the selected run across labs. Only TrainLab reads the log.
+  // Re-entering it reloads the full history before opening a live stream.
   useRunEvents({
     api,
-    run,
+    run: page === 'studio' && lab === 2 ? run : null,
     selectedRunRef: selectedRun,
     setEvents,
     setRun,

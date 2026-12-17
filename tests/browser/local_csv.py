@@ -182,8 +182,24 @@ def csv_roundtrip(page, python, directory):
         api = LocalApi(page, url)
         project, runs = train_pair(api)
         page.goto(url)
+        event_reads = []
+
+        def record_events(request):
+            if request.url.split("?")[0].endswith("/events"):
+                event_reads.append(request.url)
+
+        page.on("request", record_events)
         compare(page, runs)
         prediction_switch(page, runs)
+        page.remove_listener("request", record_events)
+        assert not event_reads, "Switching evaluation runs requested hidden logs"
+        nav(page, "Huấn luyện")
+        expect(page.locator(".run-status h2")).to_have_text("Run " + runs[-1]["id"][:8])
+        expect(page.locator(".training-main details pre").first).to_contain_text(
+            '"state":"COMPLETED"', timeout=15000
+        )
+        nav(page, "Đánh giá")
+        print("PASS #103 event history only loads when training is visible")
         json_predictions(page, api, runs[-1])
         check_export(api, runs[-1], python, directory / "Python export")
         backup = api.job("system/backup")

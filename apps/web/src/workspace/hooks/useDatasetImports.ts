@@ -302,11 +302,13 @@ export function useDatasetImports({
           // The server may have committed before the response was lost. Never replay the POST.
           let saved: SavedProjectRecord | undefined;
           try {
-            saved = await api<SavedProjectRecord>('/projects', project);
+            saved = await api<SavedProjectRecord>('/projects?import_job=' + encodeURIComponent(job.id), project);
           } catch (error) {
+            // Different projects can share this CSV. Only the import's own link is authoritative.
+            const linked = await api<RunDetail>('/runs/' + job.id);
             const entries = await api<SavedProjectRecord[]>('/projects');
             setProjects(entries);
-            saved = entries.find((p) => p.project.data.dataset_id === data.id);
+            saved = entries.find((p) => p.id === linked.project_id);
             if (!saved) {
               setNotice('');
               throw error;
