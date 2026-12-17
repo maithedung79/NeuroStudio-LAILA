@@ -353,6 +353,15 @@ jobs:
       - name: Sync dev dependencies
         run: uv sync --extra engine --extra dev --locked
 
+      - name: Validate maintenance services and timers with the CI installation
+        shell: bash
+        run: |
+          units=$(mktemp -d)
+          for unit in docs/deploy/neurostudio-{ops-check,backup}.{service,timer}; do
+            sed "s|/opt/laila/venv|$PWD/.venv|g" "$unit" > "$units/$(basename "$unit")"
+          done
+          systemd-analyze verify "$units"/*
+
       - name: Build isolated CPU Docker worker image
         run: |
           uv venv --python 3.12 --seed .venv-packaging
@@ -364,10 +373,11 @@ jobs:
         run: |
           mkdir -p /tmp/laila-ci-broker reports
           chmod 750 /tmp/laila-ci-broker
-          uv run --no-sync neurostudio-broker --socket /tmp/laila-ci-broker/worker.sock --image neurostudio-worker:cpu &
+          uv run --no-sync neurostudio-broker --socket /tmp/laila-ci-broker/worker.sock --image neurostudio-worker:cpu --require-limits &
           broker_pid=$!
           trap 'kill "$broker_pid" 2>/dev/null || true; rm -rf /tmp/laila-ci-broker' EXIT
-          for _ in $(seq 1 30); do
+          for _ in $(seq 1 180); do
+            kill -0 "$broker_pid" || exit 1
             [[ -S /tmp/laila-ci-broker/worker.sock ]] && break
             sleep 0.5
           done
