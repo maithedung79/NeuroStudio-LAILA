@@ -33,15 +33,22 @@ def check(browser, python, root, local):
                 register(page, "card.user", "example-card-pass")
             page.locator(".demo-card").first.click()
             nav(page, "Huấn luyện")
-            for _ in range(2):
+            for _ in range(6):
                 _start_and_wait_run(page)
             nav(page, "Đánh giá")
             panel = page.locator(".multi-run")
             panel.locator("summary").click()
             checks = panel.get_by_role("checkbox")
-            expect(checks).to_have_count(2)
+            expect(checks).to_have_count(6)
             panel.get_by_label("Trạng thái lượt").select_option("COMPLETED")
             panel.get_by_label("Lọc theo chỉ số").select_option("accuracy")
+            event_reads = []
+            page.on("request", lambda request: event_reads.append(request.url) if request.url.endswith("/events") else None)
+            failed = []
+            def fail_history(route):
+                failed.append(route.request.url)
+                route.fulfill(status=503, content_type="application/json", body="{}")
+            page.route("**/api/v1/runs/*/events", fail_history, times=1)
             for size in (DESKTOP, SMALL):
                 page.set_viewport_size(size)
                 checks.first.check()
@@ -50,6 +57,18 @@ def check(browser, python, root, local):
                 expect(panel.locator("tbody")).to_contain_text(
                     "Accuracy", timeout=15000
                 )
+                if not failed:
+                    page.wait_for_timeout(100)
+                error = panel.locator(".comparison-status > div").filter(has_text="Không tải được")
+                if size == DESKTOP:
+                    expect(error).to_have_count(1)
+                    # Both final scores survive a failure in just one history.
+                    expect(panel.locator("thead th")).to_have_count(3)
+                    before = len(event_reads)
+                    error.get_by_role("button", name="Thử lại").click()
+                    expect(error).to_have_count(0)
+                    assert len(event_reads) == before + 1
+                    assert event_reads[-1] == failed[0]
                 expect(panel.locator(".recharts-line")).to_have_count(2)
                 fits(page)
                 with page.expect_download() as report:
@@ -70,6 +89,11 @@ def check(browser, python, root, local):
                     else:
                         assert "Giới hạn" in value and "SHA-256" in value
                 panel.get_by_role("button", name="Bỏ chọn tất cả").click()
+            for box in checks.all():
+                box.check()
+            panel.get_by_role("button", name="Đối chiếu").click()
+            expect(panel.locator("thead th")).to_have_count(7)
+            expect(panel.locator(".recharts-line")).to_have_count(6)
             assert not errors, errors
         finally:
             context.close()
