@@ -375,7 +375,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
     if (busy || importing) return;
     if (!error || !importTrigger.current?.isConnected) {
       importTrigger.current = null;
-    } else if (document.activeElement === document.body) {
+    } else if ((document.activeElement === document.body || document.activeElement === importTrigger.current)) {
       errorBanner.current?.focus();
     }
   }, [busy, importing, error, page]);
