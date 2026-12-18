@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import base64
+import hashlib
 from dataclasses import dataclass
 import json
 import math
@@ -163,6 +164,21 @@ class Workspace:
             if import_job is not None:
                 db.execute("UPDATE jobs SET project_id=? WHERE id=?", (identifier, import_job))
             return _project(project_row(db, identifier, self.owner_id))
+
+    def create_local_copy_once(self, body, *, key, source_job, candidate):
+        if self.owner_id is not None:
+            raise ValueError("LOCAL_ONLY")
+        signature = hashlib.sha256(canonical([body, source_job, candidate]).encode()).hexdigest()
+        with self.connect(charge=True) as db:
+            db.execute("CREATE TABLE IF NOT EXISTS local_project_copies (operation TEXT PRIMARY KEY, signature TEXT NOT NULL, project_id TEXT NOT NULL)")
+            previous = db.execute("SELECT * FROM local_project_copies WHERE operation=?", (key,)).fetchone()
+            if previous:
+                if previous["signature"] != signature:
+                    raise Conflict("IDEMPOTENCY_CONFLICT")
+                return _project(project_row(db, previous["project_id"], None))
+            identifier = create_project(db, body, None)
+            db.execute("INSERT INTO local_project_copies VALUES(?,?,?)", (key, signature, identifier))
+            return _project(project_row(db, identifier, None))
 
     def clone(self, identifier, *, name=None):
         with self.connect(charge=True) as db:

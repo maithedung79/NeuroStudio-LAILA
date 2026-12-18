@@ -18,6 +18,7 @@ import { ProjectSwitcher } from './ProjectSwitcher';
 import { AboutUs, PrivacyPage, UserGuide } from './ProductPages';
 import { TaskManager } from './TaskManager';
 import { terminal } from './jobLabels';
+import { AutomlPanel } from './AutomlPanel';
 import { CsvPreflightDialog } from './CsvPreflightDialog';
 import { csvCheckKey, type CsvPreflight } from './csvPreflight';
 import { pollScheduler } from './pollScheduler';
@@ -1746,6 +1747,11 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
                     retryRunJob={retryRunJob}
                     selectExperiment={selectExperiment}
                   />
+                )}
+                {lab === 2 && !user && run?.state === 'COMPLETED' && run.spec.project?.backend === 'sklearn' && (
+                  <AutomlPanel key={run.id} api={api} source={run}
+                    created={entry => setProjects(previous => [entry, ...previous.filter(item => item.id !== entry.id)])}
+                    openProject={id => { void select(id); }} />
                 )}
                 {lab === 3 && (
                   <EvalLab

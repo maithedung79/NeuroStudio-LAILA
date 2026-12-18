@@ -2,6 +2,7 @@
 from copy import deepcopy
 import hashlib
 import json
+import math
 from pathlib import Path
 import random
 import re
@@ -15,6 +16,7 @@ from .core.schema import Project
 from .core.validation import resolve
 from .storage import Conflict
 from .util import read_json
+from .engine.portable import verify_dataset
 
 SPACE = {
     'LogisticRegression': [{'C': value} for value in [.1, 1., 10.]],
@@ -108,6 +110,14 @@ def make_plan(store, directory, request):
     return plan
 
 
+class CopyInput(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    candidate_id: str = Field(pattern=r'^[a-f0-9]{16}$')
+    name: str = Field(min_length=1, max_length=120)
+    idempotency_key: str = Field(min_length=1, max_length=128)
+    allow_partial: bool = Field(default=False, strict=True)
+
+
 def routes(store, supervisor, *, enable_jobs=False):
     router = APIRouter(prefix='/api/v1/local/automl')
 
@@ -128,4 +138,30 @@ def routes(store, supervisor, *, enable_jobs=False):
                 source['project_id'], source['id'], 'automl-'+body.idempotency_key)
             supervisor.ready(job['id'])
             return job
+    @router.post('/jobs/{identifier}/copy')
+    def copy_candidate(identifier: str, body: CopyInput):
+        job = store.job(identifier)
+        if job['kind'] != 'automl' or job['state'] not in {'COMPLETED', 'CANCELLED', 'INTERRUPTED', 'FAILED'}:
+            raise ValueError('AUTOML_REPORT_NOT_FINAL')
+        report = read_json(store.root / 'runs' / identifier / 'result.json', {})
+        if report.get('schema_version') != 1 or report.get('plan') != job['spec'].get('plan'):
+            raise ValueError('AUTOML_REPORT_SCHEMA')
+        if (job['state'] != 'COMPLETED' or report.get('reason') != 'COMPLETED') and not body.allow_partial:
+            raise Conflict('AUTOML_PARTIAL_CONFIRMATION')
+        trial = next((trial for trial in report.get('candidates', []) if trial.get('candidate_id') == body.candidate_id), None)
+        candidate = next((item for item in job['spec']['plan']['candidates'] if item['candidate_id'] == body.candidate_id), None)
+        if not trial or trial.get('state') != 'COMPLETED' or not candidate or len(trial.get('folds', [])) != job['spec']['plan']['folds']:
+            raise ValueError('AUTOML_CANDIDATE_INCOMPLETE')
+        if not isinstance(trial.get('mean'), (int, float)) or not math.isfinite(trial['mean']) or any(not isinstance(fold.get('score'), (int,float)) or not math.isfinite(fold['score']) for fold in trial['folds']):
+            raise ValueError('AUTOML_CANDIDATE_INCOMPLETE')
+        spec = job['spec']['source_spec']
+        source = store.job(job['parent_id'])
+        if source['spec'] != spec or source['kind'] != 'train' or digest(spec['project']) != job['spec']['plan']['source_spec_hash']:
+            raise Conflict('AUTOML_SOURCE_CHANGED')
+        verify_dataset(spec['dataset'])
+        project = candidate_project(spec['project'], candidate)
+        project = Project.model_validate({key:value for key,value in project.items() if key in Project.model_fields}).model_dump()
+        project['name'] = body.name
+        return store.create_local_copy_once(project, key='automl-copy-'+body.idempotency_key, source_job=identifier, candidate=body.candidate_id)
+
     return router
