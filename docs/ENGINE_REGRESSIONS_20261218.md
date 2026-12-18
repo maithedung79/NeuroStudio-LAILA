@@ -26,14 +26,17 @@ Debian 13 x86_64, Python 3.12.14, NumPy 2.2.6, pandas 2.2.3, scikit-learn 1.6.1,
 - AG News thật: tải 29,9 MB từ các nguồn đã ghim checksum, tạo/nạp thành công 101.842/17.990/7.600 mẫu. Một epoch BiGRU CPU, hidden_size=16, max_length=32, train_limit=128, validation_limit=64 hoàn tất; không dùng kết quả này làm tuyên bố chất lượng trên toàn bộ benchmark.
 - `npm test --prefix apps/web`: 92/92 đạt. `npm run build --prefix apps/web`: TypeScript/Vite đạt; asset build đã cập nhật trong commit. `uv lock --check`, Ruff và diff check đạt. Wheel build và cài vào môi trường riêng cùng engine CPU đạt.
 
-Kết quả pytest đầy đủ và kiểm tra trình duyệt sẽ được ghi sau khi hoàn tất trên mã nguồn đã cố định. Các lượt thử trong khi còn sửa file không được dùng làm kết quả nghiệm thu vì compiler dùng inspect để lấy nguồn hàm khi sinh mã.
+Bộ pytest đầy đủ cuối, trên working tree kết hợp phần engine `f96240d` và phần tài khoản `af81203`: **476 đạt, 6 skip, không lỗi**, 544,93 giây. Lệnh: `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 uv run --no-sync pytest -x -q --basetemp=work/pytest-verified`. Gồm 84 ca mới của engine và 4 ca mới của account. Account cũng đã chạy riêng trên worktree dựa main, 4/4 đạt. Hai phần được commit và mở thành hai PR độc lập.
+
+Sáu ca skip: Docker cancel, broker recovery sau abrupt exit, UMAP ba mẫu, exploration qua broker Linux thật, PyTorch hai chủ sở hữu qua container và cancel qua broker riêng. Môi trường local chưa cấu hình Docker/broker thử và chưa cài extra UMAP. Không coi skip là pass. CI Docker, browser local/account và Ubuntu đã đạt trên head PR ban đầu; Windows còn chạy lúc ghi kết quả. Commit chỉ cập nhật báo cáo sẽ khởi động CI mới; xem trạng thái hiện tại ngay trong PR.
+
+Wheel build/cài riêng đã đạt; đọc wheel đối chiếu từng byte toàn bộ static resources với bản build. SHA-256 wheel thử kết hợp hai thay đổi: `b613ead5440cde5127aaaee2695538a6fc6dbc32b3fc97abf39ed4a003b8fabf`. Đây là artifact thử, không phải bản phát hành đã ký.
 
 ## Phần còn phụ thuộc môi trường khác
 
 Đợt này không nghiệm thu Windows, GPU/CUDA, đủ ba profile trên máy sạch thật sự ngắt mạng, người mới dùng thử, hay staging có SMTP/HTTPS và cgroup cưỡng chế. Giữ các issue nghiệm thu/kế hoạch tương ứng mở. Xem [kiểm kê 47 issue](ISSUE_AUDIT_20261218.md). CI và review của từng PR cần đối chiếu đúng head, không dùng kết quả của PR khác.
 
-## Kiểm tra tiếp theo
+## Kiểm tra resume và trình duyệt
 
 - `f96240d` sửa guard best để vẫn chấp nhận best từ lượt cha khi tăng số epoch. Bộ cũ phát hiện hash toàn cấu hình thay đổi theo epochs; không dùng hash này để từ chối checkpoint đã được kiểm tra tương thích. Chạy lại 5 ca resume/ENOSPC đạt, gồm cosine scheduler, tăng epochs, best thuộc epoch trước và hai vị trí lỗi công bố best.
 - Chromium 151.0.7922.34 với Playwright 1.62.0 trên wheel đã cài riêng: `local_a11y_and_help.py` đạt, qua các màn hình, Việt/Anh, ba theme, 1440/320 px, bàn phím và chẩn đoán. Lượt đầu timeout khi chờ bảng readiness; lượt chạy lại giữ nguyên assertion và timeout đã đạt.
-- Lượt pytest trước sửa guard: 332 đạt, 3 skip, 1 lỗi guard ở test resume trước khi dừng. Lượt pytest cuối đang chạy từ đầu trên mã đã cố định, không dùng lượt đang dở để tuyên bố toàn bộ suite đạt.

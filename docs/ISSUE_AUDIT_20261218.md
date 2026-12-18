@@ -4,24 +4,24 @@ Mốc ban đầu: `main c24f814`. Đọc toàn bộ 47 issue đang mở, comment
 
 | Issue | Trạng thái sau rà soát |
 |---|---|
-| [#195](https://github.com/maithedung79/NeuroStudio-LAILA/issues/195) | Đã sửa trong PR engine/dữ liệu của đợt này; kiểm thử theo cả mô tả và comment. |
-| [#194](https://github.com/maithedung79/NeuroStudio-LAILA/issues/194) | Đã sửa trong PR engine/dữ liệu của đợt này; kiểm thử theo cả mô tả và comment. |
-| [#193](https://github.com/maithedung79/NeuroStudio-LAILA/issues/193) | Đã sửa trong PR engine/dữ liệu của đợt này; kiểm thử theo cả mô tả và comment. |
-| [#191](https://github.com/maithedung79/NeuroStudio-LAILA/issues/191) | Đã sửa trong PR engine/dữ liệu của đợt này; kiểm thử theo cả mô tả và comment. |
-| [#190](https://github.com/maithedung79/NeuroStudio-LAILA/issues/190) | Đã sửa trong PR engine/dữ liệu của đợt này; kiểm thử theo cả mô tả và comment. |
-| [#189](https://github.com/maithedung79/NeuroStudio-LAILA/issues/189) | Đã sửa trong PR engine/dữ liệu của đợt này; kiểm thử theo cả mô tả và comment. |
-| [#188](https://github.com/maithedung79/NeuroStudio-LAILA/issues/188) | Đã sửa trong PR engine/dữ liệu của đợt này; kiểm thử theo cả mô tả và comment. |
-| [#187](https://github.com/maithedung79/NeuroStudio-LAILA/issues/187) | Đã sửa trong PR engine/dữ liệu của đợt này; kiểm thử theo cả mô tả và comment. |
-| [#186](https://github.com/maithedung79/NeuroStudio-LAILA/issues/186) | Đã sửa trong PR engine/dữ liệu của đợt này; kiểm thử theo cả mô tả và comment. |
-| [#185](https://github.com/maithedung79/NeuroStudio-LAILA/issues/185) | Đã sửa trong PR engine/dữ liệu của đợt này; kiểm thử theo cả mô tả và comment. |
-| [#184](https://github.com/maithedung79/NeuroStudio-LAILA/issues/184) | Đã sửa trong PR engine/dữ liệu của đợt này; kiểm thử theo cả mô tả và comment. |
-| [#183](https://github.com/maithedung79/NeuroStudio-LAILA/issues/183) | Đã sửa trong PR engine/dữ liệu của đợt này; kiểm thử theo cả mô tả và comment. |
-| [#182](https://github.com/maithedung79/NeuroStudio-LAILA/issues/182) | Đã sửa trong PR engine/dữ liệu của đợt này; kiểm thử theo cả mô tả và comment. |
-| [#181](https://github.com/maithedung79/NeuroStudio-LAILA/issues/181) | Đã sửa trong PR engine/dữ liệu của đợt này; kiểm thử theo cả mô tả và comment. |
+| [#195](https://github.com/maithedung79/NeuroStudio-LAILA/issues/195) | Đã sửa trong [PR #197](https://github.com/maithedung79/NeuroStudio-LAILA/pull/197); kiểm thử theo cả mô tả và comment. |
+| [#194](https://github.com/maithedung79/NeuroStudio-LAILA/issues/194) | Đã sửa trong [PR #197](https://github.com/maithedung79/NeuroStudio-LAILA/pull/197); kiểm thử theo cả mô tả và comment. |
+| [#193](https://github.com/maithedung79/NeuroStudio-LAILA/issues/193) | Đã sửa trong [PR #197](https://github.com/maithedung79/NeuroStudio-LAILA/pull/197); kiểm thử theo cả mô tả và comment. |
+| [#191](https://github.com/maithedung79/NeuroStudio-LAILA/issues/191) | Đã sửa trong [PR #197](https://github.com/maithedung79/NeuroStudio-LAILA/pull/197); kiểm thử theo cả mô tả và comment. |
+| [#190](https://github.com/maithedung79/NeuroStudio-LAILA/issues/190) | Đã sửa trong [PR #197](https://github.com/maithedung79/NeuroStudio-LAILA/pull/197); kiểm thử theo cả mô tả và comment. |
+| [#189](https://github.com/maithedung79/NeuroStudio-LAILA/issues/189) | Đã sửa trong [PR #197](https://github.com/maithedung79/NeuroStudio-LAILA/pull/197); kiểm thử theo cả mô tả và comment. |
+| [#188](https://github.com/maithedung79/NeuroStudio-LAILA/issues/188) | Đã sửa trong [PR #197](https://github.com/maithedung79/NeuroStudio-LAILA/pull/197); kiểm thử theo cả mô tả và comment. |
+| [#187](https://github.com/maithedung79/NeuroStudio-LAILA/issues/187) | Đã sửa trong [PR #197](https://github.com/maithedung79/NeuroStudio-LAILA/pull/197); kiểm thử theo cả mô tả và comment. |
+| [#186](https://github.com/maithedung79/NeuroStudio-LAILA/issues/186) | Đã sửa trong [PR #197](https://github.com/maithedung79/NeuroStudio-LAILA/pull/197); kiểm thử theo cả mô tả và comment. |
+| [#185](https://github.com/maithedung79/NeuroStudio-LAILA/issues/185) | Đã sửa trong [PR #197](https://github.com/maithedung79/NeuroStudio-LAILA/pull/197); kiểm thử theo cả mô tả và comment. |
+| [#184](https://github.com/maithedung79/NeuroStudio-LAILA/issues/184) | Đã sửa trong [PR #197](https://github.com/maithedung79/NeuroStudio-LAILA/pull/197); kiểm thử theo cả mô tả và comment. |
+| [#183](https://github.com/maithedung79/NeuroStudio-LAILA/issues/183) | Đã sửa trong [PR #197](https://github.com/maithedung79/NeuroStudio-LAILA/pull/197); kiểm thử theo cả mô tả và comment. |
+| [#182](https://github.com/maithedung79/NeuroStudio-LAILA/issues/182) | Đã sửa trong [PR #197](https://github.com/maithedung79/NeuroStudio-LAILA/pull/197); kiểm thử theo cả mô tả và comment. |
+| [#181](https://github.com/maithedung79/NeuroStudio-LAILA/issues/181) | Đã sửa trong [PR #197](https://github.com/maithedung79/NeuroStudio-LAILA/pull/197); kiểm thử theo cả mô tả và comment. |
 | [#176](https://github.com/maithedung79/NeuroStudio-LAILA/issues/176) | Đã sửa trong [PR #196](https://github.com/maithedung79/NeuroStudio-LAILA/pull/196) về giới hạn ZIP tài khoản. |
-| [#175](https://github.com/maithedung79/NeuroStudio-LAILA/issues/175) | Đã sửa trong PR engine/dữ liệu của đợt này; kiểm thử theo cả mô tả và comment. |
-| [#174](https://github.com/maithedung79/NeuroStudio-LAILA/issues/174) | Đã sửa trong PR engine/dữ liệu của đợt này; kiểm thử theo cả mô tả và comment. |
-| [#173](https://github.com/maithedung79/NeuroStudio-LAILA/issues/173) | Đã sửa trong PR engine/dữ liệu của đợt này; kiểm thử theo cả mô tả và comment. |
+| [#175](https://github.com/maithedung79/NeuroStudio-LAILA/issues/175) | Đã sửa trong [PR #197](https://github.com/maithedung79/NeuroStudio-LAILA/pull/197); kiểm thử theo cả mô tả và comment. |
+| [#174](https://github.com/maithedung79/NeuroStudio-LAILA/issues/174) | Đã sửa trong [PR #197](https://github.com/maithedung79/NeuroStudio-LAILA/pull/197); kiểm thử theo cả mô tả và comment. |
+| [#173](https://github.com/maithedung79/NeuroStudio-LAILA/issues/173) | Đã sửa trong [PR #197](https://github.com/maithedung79/NeuroStudio-LAILA/pull/197); kiểm thử theo cả mô tả và comment. |
 | [#172](https://github.com/maithedung79/NeuroStudio-LAILA/issues/172) | Đã có [PR #179](https://github.com/maithedung79/NeuroStudio-LAILA/pull/179); giữ nguyên công việc đã có. |
 | [#171](https://github.com/maithedung79/NeuroStudio-LAILA/issues/171) | Đã có [PR #179](https://github.com/maithedung79/NeuroStudio-LAILA/pull/179); giữ nguyên công việc đã có. |
 | [#169](https://github.com/maithedung79/NeuroStudio-LAILA/issues/169) | Đã có [PR #192](https://github.com/maithedung79/NeuroStudio-LAILA/pull/192); giữ nguyên công việc đã có. |
