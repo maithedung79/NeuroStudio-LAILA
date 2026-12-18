@@ -159,6 +159,11 @@ def _start_and_wait_run(page) -> None:
         timeout=20000,
     ) as resp_info:
         page.get_by_role("button", name="Bắt đầu huấn luyện").click()
+        dialog = page.get_by_role("dialog", name="Kiểm tra CSV trước khi huấn luyện")
+        if dialog.is_visible():
+            confirm = dialog.get_by_role("button", name="Xác nhận và huấn luyện")
+            expect(confirm).to_be_enabled(timeout=30000)
+            confirm.click()
     assert resp_info.value.ok, resp_info.value.text()
     run_id = resp_info.value.json()["id"]
     expect(page.locator(".run-status")).to_contain_text(f"Run {run_id[:8]}", timeout=15000)

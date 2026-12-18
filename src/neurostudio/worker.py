@@ -99,7 +99,11 @@ def main(directory=None, *, on_event=None):
             study(task,out,emit,control)
         elif kind=='profile':
             from neurostudio.engine.data import profile
-            atomic_json(out/'result.json',profile(task['dataset'],task.get('target','target')))
+            if task.get('preflight'):
+                from neurostudio.engine.preflight import csv_preflight
+                atomic_json(out/'result.json',csv_preflight(task['project'],task['dataset']))
+            else:
+                atomic_json(out/'result.json',profile(task['dataset'],task.get('target','target')))
         elif kind=='import':
             from neurostudio.engine.data import profile,extract_images
             desc=task['dataset']
