@@ -72,6 +72,6 @@ def profile(descriptor, target="target"):
     if duplicates:warnings.append(f"Có {duplicates} dòng trùng; cần xử lý trước train để tránh overlap.")
     if feature_duplicates>duplicates:warnings.append(f"DATA_LEAKAGE: Có {feature_duplicates-duplicates} dòng trùng đặc trưng nhưng khác nhãn; có thể gây rò rỉ giữa các tập.")
     if valid_counts and len(valid_counts)>=2 and min(valid_counts.values())/max(valid_counts.values())<0.2:warnings.append("Dữ liệu mất cân bằng lớp; xem macro-F1 và per-class report.")
-    return dict(kind="tabular",rows=len(frame),columns=[dict(name=c,dtype=str(frame[c].dtype),missing=int(frame[c].isna().sum())) for c in frame],
+    return dict(kind="tabular",rows=len(frame),columns=[dict(name=c,dtype=str(frame[c].dtype),missing=int(frame[c].isna().sum()),nonfinite=int(np.isinf(numeric[c].to_numpy(dtype=float)).sum()) if c in numeric else 0) for c in frame],
         class_counts=counts,classes=len(valid_counts),target_missing=target_missing,duplicates=duplicates,feature_duplicates=feature_duplicates,summary=summaries,histograms=histograms,
         correlation=json.loads(numeric.iloc[:,:12].sample(n=min(len(numeric),10000),random_state=42).corr().to_json()),correlation_policy='First 12 numeric columns; deterministic sample up to 10,000 rows',preview=json.loads(frame.head(30).to_json(orient="records")),warnings=warnings)

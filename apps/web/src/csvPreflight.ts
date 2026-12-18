@@ -17,6 +17,8 @@ export const preflightText: Record<string,[string,string]> = {
   EMPTY_FEATURES:['Giữ ít nhất một đặc trưng ngoài cột nhãn.','Keep at least one feature besides the target.'],
   INVALID_TARGET:['Nhãn hồi quy phải là số.','Regression targets must be numeric.'],
   NONFINITE_TARGET:['Nhãn hồi quy phải là số hữu hạn.','Regression targets must be finite.'],
+  REGRESSION_VALIDATION_SAMPLES:['Tập validation cần ít nhất hai dòng để tính R². Thêm dữ liệu hoặc tăng tỷ lệ validation trước khi huấn luyện.','Validation needs at least two rows to compute R². Add data or increase the validation fraction before training.'],
+  REGRESSION_TEST_SAMPLES:['Tập test chưa đủ hai dòng để tính R². Thêm dữ liệu hoặc điều chỉnh cách chia trước khi đánh giá test. Chưa đánh giá test ở bước này.','Test needs at least two rows to compute R². Add data or adjust the split before evaluating test. Test has not been evaluated in this check.'],
   FEATURE_MISSING_VALUES:['Ô đặc trưng trống sẽ được xử lý bởi bước điền thiếu đã cấu hình.','Missing feature values use the configured imputation step.'],
   DUPLICATE_FEATURES:['Đặc trưng trùng có thể làm điểm cao giả nếu nằm ở các tập khác nhau.','Repeated features across splits can inflate scores.'],
   IMBALANCE:['Lớp ít mẫu có thể bị accuracy bỏ qua. Xem thêm macro-F1.','Accuracy can overlook rare classes. Also inspect macro-F1.'],
