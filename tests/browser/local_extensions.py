@@ -603,8 +603,12 @@ def offline_reports(page, python, root):
     note = "Nhận xét <img src=x> & kết quả"
     with studio(python, root, free_port(), local=True) as url:
         api = LocalApi(page, url)
-        for template in ["iris", "regression"]:
-            spec = api.get("templates").json()[template]
+        for template in ["iris", "regression", "csv"]:
+            spec = api.get("templates").json()['iris' if template == 'csv' else template]
+            if template == 'csv':
+                imported = api.job('datasets/import', multipart={'file': {'name': 'report.csv', 'mimeType': 'text/csv', 'buffer': VALID_CSV.encode()}})
+                spec['data']['dataset_id'] = imported['result']['dataset']['id']
+                spec['classes'] = 2
             spec["name"] = "Thử <img src=x> & kết quả " + template + " dài" * 12
             project = api.write("projects", data=spec)
             run = api.train(project)
@@ -634,6 +638,10 @@ def offline_reports(page, python, root):
             panel.locator("summary").click()
             preview = panel.frame_locator("iframe")
             expect(preview.locator("h2").first).to_have_text(spec["name"])
+            content_hash = api.get('runs/'+run['id']+'/model-card.json').json()['dataset']['sha256']
+            assert content_hash == (run['manifest'].get('dataset_sha256') or run['manifest']['dataset_hash'])
+            hash_row = preview.locator('tr').filter(has_text='Mã băm dữ liệu / chia tập').first
+            expect(hash_row).to_contain_text(content_hash[:12])
             expect(preview.locator("aside")).to_have_count(0)
             if other:
                 panel.get_by_role("checkbox").check()
@@ -683,12 +691,17 @@ def offline_reports(page, python, root):
             assert (note in body) == bool(other)
             assert (
                 str(root) not in body
-                and "predictions" not in body
+                # English prose describes confusion-matrix predictions; the
+                # private raw JSON field must still never be embedded.
+                and '"predictions"' not in path.read_text(encoding='utf-8')
                 and "New name" not in body
-            )
+            ), dict(file=path.name, root_present=str(root) in body,
+                    predictions_present='predictions' in body, renamed='New name' in body)
             for index, current in enumerate([run, other] if other else [run]):
                 article = articles.nth(index)
                 expect(article).to_contain_text(current["id"])
+                expected_hash = current['manifest'].get('dataset_sha256') or current['manifest']['dataset_hash']
+                expect(article.locator('tr').filter(has_text='Mã băm dữ liệu / chia tập' if other else 'Data / split hashes')).to_contain_text(expected_hash[:12])
                 for key, heading in [
                     ("evaluation", "Validation"),
                     ("test_evaluation", "Test"),
@@ -720,7 +733,7 @@ def offline_reports(page, python, root):
     )
 
 
-def file_restore(page, python, root, *, lost_ack=False):
+def file_restore(page, python, root, *, lost_ack=False, folder_name="Kho khôi phục"):
     from local_csv import train_pair
     from hashlib import sha256
 
@@ -736,7 +749,7 @@ def file_restore(page, python, root, *, lost_ack=False):
         )
         digest = sha256(archive.read_bytes()).hexdigest()
         assert saved["result"]["sha256"] == digest
-    destination = root.parent / "Kho khôi phục"
+    destination = root.parent / folder_name
     with studio(python, root.parent / "empty-B", free_port(), local=True) as url:
         page.goto(url)
         api = LocalApi(page, url)
@@ -790,12 +803,17 @@ def file_restore(page, python, root, *, lost_ack=False):
             page.evaluate("entries => entries.forEach(([k,v]) => localStorage.setItem(k,v))", saved_entries)
             page.reload()
             nav(page, "Máy & cài đặt")
-            if card.get_by_role("button", name="Tra cứu kết quả").is_visible():
-                card.get_by_role("button", name="Tra cứu kết quả").click()
+            # Automatic lookup can finish between an is_visible() check and a
+            # click. If it has already completed, no manual lookup is needed.
+            card.get_by_role("button", name="Tra cứu kết quả").evaluate_all('(buttons) => buttons[0]?.click()')
             assert not uploads
             jobs = api.get("runs").json()
             assert [job["id"] for job in jobs if job["kind"] == "restore"] == restores
         expect(card).to_contain_text("Đã khôi phục vào kho mới.", timeout=35000)
+        expect(card.locator('code')).to_have_text([
+            f'--data-dir "{destination}"', f'--data-dir "{root.parent / "empty-B"}"'
+        ])
+        assert len([job for job in api.get('runs').json() if job['kind'] == 'restore']) == 1
         assert not api.get("projects").json()
         assert not [d for d in api.get("datasets").json() if d["kind"] == "csv"]
         page.goto("about:blank")
