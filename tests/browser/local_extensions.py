@@ -776,6 +776,18 @@ def file_restore(page, python, root, *, lost_ack=False):
             # Only a lookup marker survives. No upload token or path is stored.
             markers = page.evaluate("() => Object.entries(localStorage).filter(([key]) => key.startsWith('neurostudio-restore-')).map(([,value])=>JSON.parse(value))")
             assert len(markers) == 1 and set(markers[0]) == {"id", "expires"}
+            saved_entries = page.evaluate("() => Object.entries(localStorage).filter(([key]) => key.startsWith('neurostudio-restore-'))")
+            # Discard an in-flight read without letting its late reply lock the form.
+            held = []
+            page.route("**/api/v1/system/restore-file/operations/*", held.append, times=1)
+            with page.expect_request("**/api/v1/system/restore-file/operations/*"):
+                card.get_by_role("button", name="Tra cứu kết quả").click()
+            card.get_by_role("button", name="Bỏ theo dõi trên trình duyệt").click()
+            with page.expect_response("**/api/v1/system/restore-file/operations/*"):
+                held[0].fulfill(json={"id": restores[0], "state": "RUNNING", "folder": "late", "restored": False})
+            page.wait_for_timeout(150)
+            expect(check).to_be_visible()
+            page.evaluate("entries => entries.forEach(([k,v]) => localStorage.setItem(k,v))", saved_entries)
             page.reload()
             nav(page, "Máy & cài đặt")
             if card.get_by_role("button", name="Tra cứu kết quả").is_visible():

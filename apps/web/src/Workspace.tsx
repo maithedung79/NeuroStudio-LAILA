@@ -18,7 +18,7 @@ import { ProjectSwitcher } from './ProjectSwitcher';
 import { AboutUs, PrivacyPage, UserGuide } from './ProductPages';
 import { TaskManager } from './TaskManager';
 import { terminal } from './jobLabels';
-import { ContextHelp } from './ContextHelp';
+import { ContextHelp } from './ContextHelpPanel';
 import type { HelpFacts } from './contextHelp';
 import { AutomlPanel } from './AutomlPanel';
 import { CsvPreflightDialog } from './CsvPreflightDialog';
