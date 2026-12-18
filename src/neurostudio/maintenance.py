@@ -13,6 +13,14 @@ from .workspace_lock import WorkspaceBusy, workspace_lock
 
 
 def snapshot(root: Path, output: Path, *, write_sha256=False):
+    if not (root / "studio.db").is_file():
+        raise ValueError("WORKSPACE_NOT_FOUND")
+    with workspace_lock(root):
+        return snapshot_locked(root, output, write_sha256=write_sha256)
+
+
+def snapshot_locked(root: Path, output: Path, *, write_sha256=False):
+    """Snapshot while the caller holds workspace_lock for the entire operation."""
     root, output = root.resolve(), output.absolute()
     if not (root / "studio.db").is_file():
         raise ValueError(
@@ -20,13 +28,7 @@ def snapshot(root: Path, output: Path, *, write_sha256=False):
         )
     if output.resolve().is_relative_to(root):
         raise ValueError("BACKUP_OUTSIDE_WORKSPACE_REQUIRED")
-    try:
-        with workspace_lock(root):
-            return backup_workspace(root, output, write_sha256=write_sha256)
-    except WorkspaceBusy as exc:
-        raise WorkspaceBusy(
-            "WORKSPACE_BUSY: Kho dữ liệu đang được mở bởi một phiên LAILA khác. Dừng launcher trước khi sao lưu."
-        ) from exc
+    return backup_workspace(root, output, write_sha256=write_sha256)
 
 
 def _run_backup(args):
@@ -67,6 +69,17 @@ def _run_verify_update(args):
     except (OSError, ValueError, KeyError, BadZipFile):
         code = "UPDATE_INPUT"
     return dict(schema_version=1, status="rejected", code=code)
+
+
+def _run_upgrade(args):
+    from .upgrade import apply_upgrade, plan, status
+    if args.upgrade_action in {"status", "rollback"}:
+        return status(args.operation_dir)
+    keys = ("data_dir", "installation", "destination", "backup", "bundle",
+            "release", "signature", "trust", "profile", "current_sequence")
+    values = {key: getattr(args, key) for key in keys}
+    values["operation"] = args.operation_dir
+    return apply_upgrade(confirm=args.confirm, **values) if args.upgrade_action == "apply" else plan(**values)
 
 
 def main():
@@ -132,6 +145,18 @@ def main():
     verify.add_argument("--profile", choices=["tabular","analysis","cpu"], required=True)
     verify.add_argument("--current-sequence", type=int, required=True)
     verify.set_defaults(operation=_run_verify_update, is_verification=True)
+    upgrade = commands.add_parser("upgrade", help="Offline side-by-side upgrade; never overwrite the old workspace")
+    actions = upgrade.add_subparsers(dest="upgrade_action", required=True)
+    for name in ("plan", "apply", "status", "rollback"):
+        action = actions.add_parser(name)
+        action.add_argument("--operation", type=Path, required=True, dest="operation_dir")
+        if name in {"plan", "apply"}:
+            for flag in ("data-dir", "installation", "destination", "backup", "bundle", "release", "signature", "trust"):
+                action.add_argument("--" + flag, type=Path, required=True)
+            action.add_argument("--profile", choices=["tabular", "analysis", "cpu"], required=True)
+            action.add_argument("--current-sequence", type=int, required=True)
+            action.add_argument("--confirm", action="store_true")
+        action.set_defaults(operation=_run_upgrade)
     args = parser.parse_args()
     try:
         result = args.operation(args)
@@ -147,7 +172,8 @@ def main():
         KeyError,
     ) as error:
         parser.error(str(error))
-    print(json.dumps(result, ensure_ascii=False))
+    # ASCII JSON also works when Windows redirects stdout with a legacy codec.
+    print(json.dumps(result, ensure_ascii=True))
     if getattr(args, "is_verification", False) and result.get("status") == "rejected":
         sys.exit(2)
     if getattr(args, "is_check", False) and not result.get("ok", False):

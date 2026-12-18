@@ -81,7 +81,7 @@ python=root/'.venv'/('Scripts/python.exe' if os.name=='nt' else 'bin/python')
 marker=root/'.venv'/'offline-ready'
 identity=check_hash(root/'OFFLINE_MANIFEST.json')
 if marker.exists() and (not python.exists() or marker.read_text(encoding='utf-8')!=identity):
-    raise SystemExit('OFFLINE_UPGRADE: Hãy giải nén gói mới vào thư mục trống và dùng lại kho dữ liệu cũ.')
+    raise SystemExit('OFFLINE_UPGRADE: Giải nén gói mới vào thư mục trống. Khi nâng cấp, mở kho sao chép riêng; giữ cặp ứng dụng cũ và kho cũ để quay lui.')
 if not python.exists() or not marker.exists():
     try:
         with tempfile.NamedTemporaryFile(dir=root, prefix=".laila-write-") as probe:
@@ -98,7 +98,11 @@ if not marker.exists():
     subprocess.run(install_cmd,env=env,check=True)
     marker.write_text(identity,encoding='utf-8')
 env['PYTHONPATH']=str(root/'app');env['NEUROSTUDIO_ENGINE_PYTHON']=str(python);env['NEUROSTUDIO_UV']=str(uv)
-raise SystemExit(subprocess.call([str(python),'-m','neurostudio.launcher',*sys.argv[1:]],env=env))
+maintenance=sys.argv[1:2]==['--maintenance']
+module='neurostudio.maintenance' if maintenance else 'neurostudio.launcher'
+arguments=sys.argv[2:] if maintenance else sys.argv[1:]
+command=[str(python),*(['-B'] if maintenance else []),'-m',module,*arguments]
+raise SystemExit(subprocess.call(command,env=env))
 ''', encoding='utf-8')
         (dest/'Start Offline.sh').write_text('''#!/usr/bin/env bash
 set -euo pipefail
@@ -128,7 +132,7 @@ exit $LASTEXITCODE
             encoding="utf-8",
             newline="",
         )
-        (dest/'README.txt').write_text('Neuro Studio offline bundle\nBuilt for '+sys.platform+' '+platform.machine()+', profile '+profile+'.\nPersonal workspace without sign-in: bash "Start Local.sh" (Linux) or open "Start Local.cmd" (Windows).\nAccounts: bash "Start Offline.sh" (Linux) or open "Start Offline.cmd" (Windows).\nPython, application, uv and selected dependency wheels are included. No Node or online package index is needed.\nModel weights and datasets are excluded: download/import them before going offline. GPU profiles and pretrained-model caches are not included in this bundle.\nThis bundle uses its own selected training engine. Pass --data-dir to choose a workspace; existing project data is retained.\n', encoding='utf-8')
+        (dest/'README.txt').write_text('Neuro Studio offline bundle\nBuilt for '+sys.platform+' '+platform.machine()+', profile '+profile+'.\nPersonal workspace without sign-in: bash "Start Local.sh" (Linux) or open "Start Local.cmd" (Windows).\nAccounts: bash "Start Offline.sh" (Linux) or open "Start Offline.cmd" (Windows).\nPython, application, uv and selected dependency wheels are included. No Node or online package index is needed.\nModel weights and datasets are excluded: download/import them before going offline. GPU profiles and pretrained-model caches are not included in this bundle.\nFor upgrades keep the old app with the old workspace; open a restored COPY with the new app.\n\n'+(package/'static'/'upgrade-guide.txt').read_text(encoding='utf-8'), encoding='utf-8')
         build=get_build_info()
         files={p.relative_to(dest).as_posix():file_hash(p) for p in dest.rglob('*') if p.is_file() and p.name!='OFFLINE_MANIFEST.json' and p.suffix!='.pyc' and '__pycache__' not in p.parts}
         atomic_json(dest/'OFFLINE_MANIFEST.json',dict(platform=sys.platform,architecture=platform.machine(),profile=profile,build=build,files=files))
