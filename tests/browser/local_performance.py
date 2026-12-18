@@ -239,7 +239,7 @@ def sample(page, url, api, ready, run, csv):
         page.get_by_role("button", name="Bắt đầu huấn luyện").click()
         confirm = page.get_by_role("button", name="Xác nhận và huấn luyện")
         score = page.locator(".stat").filter(has_text="VAL ACCURACY").locator("strong")
-        expect(confirm.or_(score).first).to_be_visible(timeout=60000)
+        expect(confirm.or_(score.filter(has_text=re.compile(r"\d+.*%"))).first).to_be_visible(timeout=60000)
         if confirm.is_visible():
             confirm.click(timeout=60000)
         expect(score).to_have_text(re.compile(r"\d+.*%"), timeout=60000)
