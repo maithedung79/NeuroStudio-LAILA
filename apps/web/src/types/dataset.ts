@@ -22,6 +22,7 @@ export interface DatasetColumnStat {
   name: string;
   dtype: string;
   missing: number;
+  nonfinite?: number;
 }
 
 export interface DatasetHistogram {

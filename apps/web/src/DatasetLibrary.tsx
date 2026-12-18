@@ -52,7 +52,9 @@ export function DatasetLibrary({api,datasets,projects,jobs,create,explore,disabl
   const cols=profile?.columns??[];
   const previewRows=((profile?.kind==='tabular'&&Array.isArray(profile.preview))?profile.preview:[]) as DatasetPreviewRow[];
   const label=target||'target';
-  const invalid=!!profile&&((profile.target_missing??0)>0||!cols.some((c:DatasetColumnStat)=>c.name===label)||
+  const noFeatures=!!profile&&!cols.some(c=>c.name!==label);
+  const infiniteTarget=task==='regression'&&(cols.find(c=>c.name===label)?.nonfinite??0)>0;
+  const invalid=!!profile&&(noFeatures||infiniteTarget||(profile.target_missing??0)>0||!cols.some((c:DatasetColumnStat)=>c.name===label)||
     (task==='classification'?((profile.classes??0)<2||(profile.classes??0)>1000):!profile.summary?.[label]));
   return <details className="card dataset-library">
     <summary><strong>{accountMode?t('Thư viện dữ liệu của bạn','Your datasets'):t('Dữ liệu trên máy','Local datasets')}</strong></summary>
@@ -90,7 +92,9 @@ export function DatasetLibrary({api,datasets,projects,jobs,create,explore,disabl
             <label>{t('Cột đích','Target')}<select value={label} onChange={e=>{setProfile(null);setTarget(e.target.value)}}>
               {cols.map((c:DatasetColumnStat)=><option key={c.name}>{c.name}</option>)}</select></label>
           </div>
-          {invalid&&<p role="alert">{t('Chọn cột không thiếu nhãn, có 2–1000 lớp hoặc giá trị số cho hồi quy.','Choose a complete target with 2–1000 classes or numeric values for regression.')}</p>}
+          {noFeatures?<p role="alert">{t('Cần ít nhất một cột đặc trưng ngoài cột đích. Thêm cột dữ liệu trước khi tạo dự án.','At least one feature column besides the target is required. Add an input column before creating a project.')}</p>:
+            infiniteTarget?<p role="alert">{t('Cột đích chứa giá trị vô hạn. Sửa nhãn hoặc chọn cột đích hữu hạn trước khi tạo dự án.','The target contains infinite values. Fix the targets or select a finite target column before creating a project.')}</p>:
+            invalid&&<p role="alert">{t('Chọn cột không thiếu nhãn, có 2–1000 lớp hoặc giá trị số cho hồi quy.','Choose a complete target with 2–1000 classes or numeric values for regression.')}</p>}
           <div className="row spaced">
             <button className="primary" disabled={disabled||offline||invalid} onClick={()=>create(data,profile,label,task)}>{t('Tạo dự án từ dữ liệu','Create project from dataset')}</button>
             <button className="secondary" disabled={disabled||offline} onClick={()=>explore(data.id,label)}>{t('Khám phá dữ liệu','Explore data')}</button>
