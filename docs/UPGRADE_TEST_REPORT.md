@@ -21,3 +21,11 @@ Hai lỗi được bài thật tìm ra và sửa: chọn nhầm python.exe mẫu
 CI của `38a26e9`: Ubuntu build, browser local, browser account và Docker CPU đạt; Windows frontend lỗi TS1149/TS1261 do cặp tên `ContextHelp.tsx` / `contextHelp.ts` kế thừa từ nhánh trước. Đã đổi tên component thành `ContextHelpPanel.tsx` và dựng lại assets. Tại Windows, 92 bài Node đạt, TypeScript/Vite đạt sau sửa. CI sẽ chạy lại ở SHA cập nhật; không coi kết quả ở SHA cũ là kết quả cho commit mới.
 
 Phục hồi sau gián đoạn hiện dùng **lượt mới với các đích mới**, giữ nguyên thư mục dở để kiểm tra; chưa có tiếp tục cài vào cùng đích hoặc xóa tự động. Nhật ký có mốc và danh sách đường dẫn do công cụ tạo nhưng không được dùng làm lệnh xóa. Chưa đủ điều kiện đóng #56/#68 hoặc phát hành bộ cài có chữ ký thật. Hướng dẫn và mã lỗi ở [SIDE_BY_SIDE_UPGRADE.md](SIDE_BY_SIDE_UPGRADE.md).
+
+## Sửa theo review độc lập 18/12
+
+- Đối chiếu inventory đích với **nguồn**, trước và sau probe. Ngoài số lượng, kiểm tra dấu kiểm khóa dự án/revision/jobs/datasets/progress; thêm hồi quy xóa revision và đổi revision nhưng giữ nguyên số dòng. Đều dừng bằng UPGRADE_HISTORY_MISMATCH, không cấp receipt.
+- Đưa `<backup>.sha256` vào kiểm tra trùng/lồng đích ngay trong plan. Sáu ca trùng/lồng installation, destination và operation bị chặn trước khi ghi.
+- Chưa có snapshot đã xác minh thì status trả source_changed_since_snapshot=null, kể cả đã ghi source_digest trước bước backup. Các checkpoint sau snapshot mới trả boolean.
+- ZIP có chế độ `offline_bootstrap.py --maintenance`, đặt app path rõ ràng và dùng -B cho tiến trình bảo trì. Lệnh ZIP trong tài liệu dùng Python của ZIP, -I -B và bootstrap, không dựa vào checkout/PYTHONPATH.
+- Nhóm side-by-side/update verification/local install/maintenance: **62 đạt, 3 bỏ qua** trên Windows. Smoke dispatch bootstrap có fixture; bài ZIP Windows thật build `0.0.1b1+6aad07e4995f` đã chạy plan hai lần, apply, status và rollback từ thư mục ngoài checkout với PYTHONPATH bỏ trống; hai revision/hai CSV/inference/train mới/quay lui đều đạt. Driver đã chuyển sang CLI qua ZIP thật thay vì gọi thẳng hàm Python. Ca PowerShell/Bash có trong driver để kiểm chứng lệnh shell ở lượt đóng gói tiếp theo.

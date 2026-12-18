@@ -7,6 +7,7 @@ import errno
 import json
 import os
 from pathlib import Path
+import runpy
 import sqlite3
 import subprocess
 import sys
@@ -43,7 +44,9 @@ def _write_fake_uv(path: Path) -> Path:
     return target
 
 
-def test_offline_bundle_validation_and_bootstrap_checks(tmp_path: Path, monkeypatch) -> None:
+def test_offline_bundle_validation_and_bootstrap_checks(
+    tmp_path: Path, monkeypatch
+) -> None:
     # 1. Invalid profile / platform / uv / write permission errors
     with pytest.raises(ValueError, match="OFFLINE_PROFILE"):
         offline.build_offline(tmp_path / "out", profile="cuda")
@@ -86,7 +89,9 @@ def test_offline_bundle_validation_and_bootstrap_checks(tmp_path: Path, monkeypa
         if "python" in cmd and "install" in cmd:
             install_dir = Path(cmd[cmd.index("--install-dir") + 1])
             install_dir.mkdir(parents=True, exist_ok=True)
-            (install_dir / ("python.exe" if os.name == "nt" else "python3.12")).write_bytes(b"py")
+            (
+                install_dir / ("python.exe" if os.name == "nt" else "python3.12")
+            ).write_bytes(b"py")
 
     monkeypatch.setattr(offline.subprocess, "run", ok_run)
     result = offline.build_offline(dest, profile="tabular")
@@ -106,6 +111,52 @@ def test_offline_bundle_validation_and_bootstrap_checks(tmp_path: Path, monkeypa
         assert b"\r\n" not in z.read("Start Local.sh")
         assert b"-LiteralPath" in z.read("Start Offline.ps1")
         z.extractall(unpack)
+
+    # The documented ZIP maintenance entry point supplies its own app path,
+    # even when invoked from outside the checkout with no package installed.
+    interpreter = (
+        unpack / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    )
+    interpreter.parent.mkdir(parents=True)
+    interpreter.write_bytes(b"runtime fixture")
+    (unpack / ".venv/offline-ready").write_text(
+        file_hash(unpack / "OFFLINE_MANIFEST.json"), encoding="utf-8"
+    )
+    calls = []
+    outside = tmp_path / "outside checkout"
+    outside.mkdir()
+    with monkeypatch.context() as scoped:
+        scoped.chdir(outside)
+        scoped.delenv("PYTHONPATH", raising=False)
+        scoped.setattr(
+            sys,
+            "argv",
+            [
+                str(unpack / "offline_bootstrap.py"),
+                "--maintenance",
+                "upgrade",
+                "plan",
+                "--help",
+            ],
+        )
+        scoped.setattr(
+            subprocess,
+            "call",
+            lambda command, **kw: calls.append((command, kw["env"])) or 0,
+        )
+        with pytest.raises(SystemExit) as result_exit:
+            runpy.run_path(str(unpack / "offline_bootstrap.py"), run_name="__main__")
+        assert result_exit.value.code == 0
+    assert calls[0][0] == [
+        str(interpreter),
+        "-B",
+        "-m",
+        "neurostudio.maintenance",
+        "upgrade",
+        "plan",
+        "--help",
+    ]
+    assert calls[0][1]["PYTHONPATH"] == str(unpack / "app")
 
     # Exercise the generated offline_bootstrap.py script on failure cases
     # OS mismatch
@@ -194,7 +245,9 @@ def _build_rich_local_workspace(root: Path):
     proj = store.create(cfg1)
 
     runs = []
-    job1 = store.enqueue("train", {"project": cfg1, "dataset": desc, "project_revision": 1}, proj["id"])
+    job1 = store.enqueue(
+        "train", {"project": cfg1, "dataset": desc, "project_revision": 1}, proj["id"]
+    )
     run1_dir = root / "runs" / job1["id"]
     spec1 = compile_project(Project.model_validate(cfg1), run1_dir / "compiled-project")
     ev1 = train(spec1, desc, run1_dir)
@@ -209,7 +262,9 @@ def _build_rich_local_workspace(root: Path):
     proj = store.update(proj["id"], proj["revision"], cfg2)
     assert proj["revision"] == 2
 
-    job2 = store.enqueue("train", {"project": cfg2, "dataset": desc, "project_revision": 2}, proj["id"])
+    job2 = store.enqueue(
+        "train", {"project": cfg2, "dataset": desc, "project_revision": 2}, proj["id"]
+    )
     run2_dir = root / "runs" / job2["id"]
     spec2 = compile_project(Project.model_validate(cfg2), run2_dir / "compiled-project")
     ev2 = train(spec2, desc, run2_dir)
@@ -220,7 +275,10 @@ def _build_rich_local_workspace(root: Path):
 
     store.save_progress("data", {"completed": True, "quiz_answer": 0})
     store.save_progress("regression", {"completed": True, "quiz_answer": 0})
-    atomic_json(root / "settings.json", {"last_project_id": proj["id"], "project_labs": {proj["id"]: 3}})
+    atomic_json(
+        root / "settings.json",
+        {"last_project_id": proj["id"], "project_labs": {proj["id"]: 3}},
+    )
     return store, proj, desc, runs
 
 
@@ -248,24 +306,36 @@ def test_local_full_backup_restore_verify_and_retrain(tmp_path: Path) -> None:
         "regression": {"completed": True, "quiz_answer": 0},
     }
     restored_desc = copy.dataset("csv1")
-    assert Path(restored_desc["path"]) == (dest / "datasets" / "csv1" / "khảo_sát.csv").resolve()
+    assert (
+        Path(restored_desc["path"])
+        == (dest / "datasets" / "csv1" / "khảo_sát.csv").resolve()
+    )
 
     # Check both historical runs and holdout evaluation + retrain from restored CSV
     for run_id, _ev, run_spec in runs:
         run_dir = dest / "runs" / run_id
         assert (run_dir / "evaluation.json").is_file()
         assert (run_dir / "pipeline.joblib").is_file()
-        assert json.loads((run_dir / "result.json").read_text(encoding="utf-8"))["dataset"]["path"] == restored_desc["path"]
+        assert (
+            json.loads((run_dir / "result.json").read_text(encoding="utf-8"))[
+                "dataset"
+            ]["path"]
+            == restored_desc["path"]
+        )
         holdout = evaluate_holdout(run_spec, restored_desc, run_dir, save=False)
         assert holdout["split"] == "test"
 
     retrain_dir = dest / "runs" / "retrained"
-    retrain_spec = compile_project(Project.model_validate(proj["project"]), retrain_dir / "compiled-project")
+    retrain_spec = compile_project(
+        Project.model_validate(proj["project"]), retrain_dir / "compiled-project"
+    )
     retrained = train(retrain_spec, restored_desc, retrain_dir)
     assert retrained["split"] == "validation"
 
 
-def test_restore_failure_modes_corrupt_interrupt_enospc_readonly(tmp_path: Path, monkeypatch) -> None:
+def test_restore_failure_modes_corrupt_interrupt_enospc_readonly(
+    tmp_path: Path, monkeypatch
+) -> None:
     src = tmp_path / "src"
     Store(src)
     archive = tmp_path / "backup.zip"
@@ -310,7 +380,9 @@ def test_restore_failure_modes_corrupt_interrupt_enospc_readonly(tmp_path: Path,
     with monkeypatch.context() as patch:
         patch.setattr(
             "neurostudio.backup.tempfile.mkdtemp",
-            lambda *a, **kw: (_ for _ in ()).throw(PermissionError("Permission denied")),
+            lambda *a, **kw: (_ for _ in ()).throw(
+                PermissionError("Permission denied")
+            ),
         )
         with pytest.raises(PermissionError):
             restore_workspace(archive, dest_ro, info["sha256"])
@@ -318,7 +390,9 @@ def test_restore_failure_modes_corrupt_interrupt_enospc_readonly(tmp_path: Path,
     assert (src / "studio.db").is_file()
 
 
-def test_legacy_upgrade_rollback_and_two_local_workspaces_isolated(tmp_path: Path) -> None:
+def test_legacy_upgrade_rollback_and_two_local_workspaces_isolated(
+    tmp_path: Path,
+) -> None:
     legacy_dir = tmp_path / "legacy-v1"
     legacy_dir.mkdir(parents=True)
     with closing(sqlite3.connect(legacy_dir / "studio.db")) as db:
@@ -349,14 +423,20 @@ def test_legacy_upgrade_rollback_and_two_local_workspaces_isolated(tmp_path: Pat
         assert client.get(API + "/learning").json() == {"data": {"completed": True}}
 
     with closing(sqlite3.connect(legacy_dir / "studio.db")) as db:
-        assert db.execute("SELECT value FROM meta WHERE key='schema'").fetchone() == ("2",)
-        assert db.execute("SELECT owner_id FROM projects WHERE id='p1'").fetchone() == (None,)
+        assert db.execute("SELECT value FROM meta WHERE key='schema'").fetchone() == (
+            "2",
+        )
+        assert db.execute("SELECT owner_id FROM projects WHERE id='p1'").fetchone() == (
+            None,
+        )
 
     # Rollback drill: restore pre-upgrade snapshot into a clean directory -> retains schema 1 for old version
     rollback_dir = tmp_path / "rollback-v1"
     restore_workspace(pre_upgrade_zip, rollback_dir, pre_info["sha256"])
     with closing(sqlite3.connect(rollback_dir / "studio.db")) as db:
-        assert db.execute("SELECT value FROM meta WHERE key='schema'").fetchone() == ("1",)
+        assert db.execute("SELECT value FROM meta WHERE key='schema'").fetchone() == (
+            "1",
+        )
         assert db.execute("SELECT id FROM projects").fetchall() == [("p1",)]
 
     # Second independent local workspace stays completely isolated
@@ -374,7 +454,18 @@ def test_maintenance_cli_clear_error_guidance(tmp_path: Path, monkeypatch) -> No
     # Missing studio.db gives clear WORKSPACE_NOT_FOUND guidance
     empty = tmp_path / "empty-folder"
     empty.mkdir()
-    monkeypatch.setattr(sys, "argv", ["neurostudio-maintenance", "backup", "--data-dir", str(empty), "--output", str(tmp_path / "out.zip")])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "neurostudio-maintenance",
+            "backup",
+            "--data-dir",
+            str(empty),
+            "--output",
+            str(tmp_path / "out.zip"),
+        ],
+    )
     with pytest.raises(SystemExit):
         maintenance.main()
 

@@ -16,33 +16,35 @@ Lần nâng cấp/             journal.json, receipt.json, bản tạm gói đã
 
 ## Xem trước và áp dụng
 
-Thay **tất cả** chỗ `CAN_DIEN` bằng đường dẫn của bạn. Dùng Python của bản đã tin cậy. Các thư mục cha phải có sẵn và có quyền ghi. `installation`, `destination`, `backup`, `operation` phải là tên mới, không trùng hoặc lồng nhau và không đi qua symlink/junction.
+Thay **tất cả** chỗ `CAN_DIEN` bằng đường dẫn của bạn. Lệnh dưới dành cho **ZIP đã khởi tạo bằng Start Local** của bản đã tin cậy: dùng Python của chính ZIP với `-I` và `offline_bootstrap.py --maintenance`. Bootstrap kiểm tra tệp và đặt đường dẫn app rõ ràng nên không phụ thuộc thư mục hiện hành/PYTHONPATH. Với wheel hoặc môi trường mã nguồn đã cài package, có thể dùng Python đã tin cậy với `-I -m neurostudio.maintenance` thay phần bootstrap. ZIP cũ chưa hỗ trợ maintenance dùng quy trình thủ công ở cuối tài liệu.
+
+Các thư mục cha phải có sẵn và có quyền ghi. `installation`, `destination`, `backup`, `operation` và tệp checksum `<backup>.sha256` phải độc lập, không trùng/lồng nhau hoặc đi qua symlink/junction.
 
 PowerShell, một dòng:
 
 ```powershell
-& "C:\CAN_DIEN\LAILA cu\.venv\Scripts\python.exe" -m neurostudio.maintenance upgrade plan --data-dir "D:\CAN_DIEN\Kho cu" --installation "D:\CAN_DIEN\LAILA moi" --destination "D:\CAN_DIEN\Kho sao chep" --backup "D:\CAN_DIEN\Truoc cap nhat.zip" --operation "D:\CAN_DIEN\Lan nang cap" --bundle "E:\CAN_DIEN\LAILA.zip" --release "E:\CAN_DIEN\release.json" --signature "E:\CAN_DIEN\release.sig" --trust "C:\CAN_DIEN\khoa da tin cay.json" --profile tabular --current-sequence 1
+& "C:\CAN_DIEN\LAILA cu\.venv\Scripts\python.exe" -I -B "C:\CAN_DIEN\LAILA cu\offline_bootstrap.py" --maintenance upgrade plan --data-dir "D:\CAN_DIEN\Kho cu" --installation "D:\CAN_DIEN\LAILA moi" --destination "D:\CAN_DIEN\Kho sao chep" --backup "D:\CAN_DIEN\Truoc cap nhat.zip" --operation "D:\CAN_DIEN\Lan nang cap" --bundle "E:\CAN_DIEN\LAILA.zip" --release "E:\CAN_DIEN\release.json" --signature "E:\CAN_DIEN\release.sig" --trust "C:\CAN_DIEN\khoa da tin cay.json" --profile tabular --current-sequence 1
 ```
 
 Linux, một dòng:
 
 ```bash
-"/CAN_DIEN/LAILA cu/.venv/bin/python" -m neurostudio.maintenance upgrade plan --data-dir "/CAN_DIEN/Kho cu" --installation "/CAN_DIEN/LAILA moi" --destination "/CAN_DIEN/Kho sao chep" --backup "/CAN_DIEN/Truoc cap nhat.zip" --operation "/CAN_DIEN/Lan nang cap" --bundle "/USB_CAN_DIEN/LAILA.zip" --release "/USB_CAN_DIEN/release.json" --signature "/USB_CAN_DIEN/release.sig" --trust "/KHOA_CAN_DIEN/trusted.json" --profile tabular --current-sequence 1
+"/CAN_DIEN/LAILA cu/.venv/bin/python" -I -B "/CAN_DIEN/LAILA cu/offline_bootstrap.py" --maintenance upgrade plan --data-dir "/CAN_DIEN/Kho cu" --installation "/CAN_DIEN/LAILA moi" --destination "/CAN_DIEN/Kho sao chep" --backup "/CAN_DIEN/Truoc cap nhat.zip" --operation "/CAN_DIEN/Lan nang cap" --bundle "/USB_CAN_DIEN/LAILA.zip" --release "/USB_CAN_DIEN/release.json" --signature "/USB_CAN_DIEN/release.sig" --trust "/KHOA_CAN_DIEN/trusted.json" --profile tabular --current-sequence 1
 ```
 
 `current-sequence` phải lấy từ biên nhận phát hành đã tin cậy, không đoán từ version. `plan` không ghi tệp hay tạo đích; số dung lượng là dự trù thận trọng theo từng filesystem, không bảo đảm chống đầy đĩa sau khi kiểm tra. Đầu ra có đường dẫn riêng: giữ trên máy, không dán nguyên lên issue.
 
 Đối chiếu bản cũ → Build ID mới, profile, kho nguồn và bốn đích. Để thực thi, dùng lại đúng lệnh, đổi `plan` thành `apply` và thêm `--confirm`. Công cụ kiểm tra lại đường dẫn, dung lượng, chữ ký và bản sao riêng của cả bốn đầu vào, giữ khóa kho suốt quá trình. ZIP và sidecar được đọc lại trước khi cài. Môi trường mới dùng Python và dependencies đóng gói sẵn; các cờ uv chặn tải mạng. Mã từ gói chỉ chạy sau xác minh nguồn.
 
-Ứng dụng mới được mở tạm trên loopback để kiểm tra Build ID, đúng kho sao chép, engine sẵn sàng và số bản ghi dự án/revision/lượt chạy/dữ liệu/bài học. Không tự train hay mở trình duyệt. Chỉ biên nhận `status=verified` cùng journal `stage=ready` mới xác nhận bước này đạt. Vẫn cần nghiệm thu dự đoán, chỉ số, bài học và một lần train trên kho mẫu trước khi dùng hằng ngày.
+Ứng dụng mới được mở tạm trên loopback để kiểm tra Build ID, đúng kho sao chép và engine sẵn sàng. Số bản ghi cùng dấu kiểm khóa dự án/revision/lượt chạy/dữ liệu/bài học của kho nguồn được đối chiếu với đích cả trước và sau probe. Thiếu bản ghi hoặc đổi revision dù số lượng không đổi đều dừng, không cấp biên nhận. Không tự train hay mở trình duyệt. Chỉ biên nhận `status=verified` cùng journal `stage=ready` mới xác nhận bước này đạt. Vẫn cần nghiệm thu dự đoán, chỉ số, bài học và một lần train trên kho mẫu trước khi dùng hằng ngày.
 
 ## Xem trạng thái, mở bản mới và quay lui
 
 ```powershell
-& "C:\CAN_DIEN\LAILA cu\.venv\Scripts\python.exe" -m neurostudio.maintenance upgrade status --operation "D:\CAN_DIEN\Lan nang cap"
+& "C:\CAN_DIEN\LAILA cu\.venv\Scripts\python.exe" -I -B "C:\CAN_DIEN\LAILA cu\offline_bootstrap.py" --maintenance upgrade status --operation "D:\CAN_DIEN\Lan nang cap"
 ```
 
-Trên Linux thay Python và đường dẫn tương ứng. `upgrade rollback --operation ...` chỉ đưa hướng dẫn, không đổi tệp. Đầu ra báo kho cũ đã thay đổi sau mốc sao lưu hay chưa. Trước khi kiểm tra trạng thái, dừng launcher đang dùng kho cũ; khóa kho đang bận sẽ bị từ chối.
+Trên Linux thay Python và đường dẫn bootstrap tương ứng. Giữ nguyên `-I .../offline_bootstrap.py --maintenance` khi dùng `upgrade rollback --operation ...`; rollback chỉ đưa hướng dẫn, không đổi tệp. `source_changed_since_snapshot=null` nghĩa là chưa có snapshot để so sánh, không phải đã thay đổi. Trước khi kiểm tra trạng thái đã có snapshot, dừng launcher đang dùng kho cũ; khóa kho đang bận sẽ bị từ chối.
 
 Chỉ khi tự quyết định dùng bản mới, chạy `Start Local.cmd` hoặc `bash "Start Local.sh"` **của bản mới**, truyền `--data-dir` trỏ tới **Kho sao chép**. Giữ nguyên vị trí cài vì đường dẫn Python trong môi trường có thể là tuyệt đối. Ghi lại Build ID, profile và SHA-256 của ZIP sao lưu. `receipt.json` đã lọc không chứa đường dẫn, tên dự án, token hay khóa; `journal.json` và `upgrade-probe.log` có đường dẫn riêng, không chia sẻ nguyên tệp.
 

@@ -1,8 +1,10 @@
 """Preserve the old installation across failures at each upgrade boundary."""
 
 import json
+from contextlib import closing
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 
@@ -107,7 +109,60 @@ def test_interruption_at_each_checkpoint_never_reuses_or_deletes_destinations(
     with pytest.raises(upgrade.UpgradeError, match="DESTINATION_EXISTS"):
         upgrade.apply_upgrade(confirm=True, **inputs)
     assert files(inputs["data_dir"].parent) == remaining
-    assert upgrade.status(inputs["operation"])["stage"] == stage
+    observed = upgrade.status(inputs["operation"])
+    assert observed["stage"] == stage
+    assert observed["source_changed_since_snapshot"] is (
+        None if stage in {"reserved", "verified_package"} else False
+    )
+
+
+@pytest.mark.parametrize("target", ["installation", "destination", "operation"])
+@pytest.mark.parametrize("nested", [False, True])
+def test_checksum_path_is_reserved_before_any_write(inputs, target, nested):
+    checksum = Path(str(inputs["backup"]) + ".sha256")
+    inputs[target] = checksum / "nested" if nested else checksum
+    before = files(inputs["data_dir"].parent)
+    with pytest.raises(upgrade.UpgradeError, match="PATH_OVERLAP"):
+        upgrade.plan(**inputs)
+    assert files(inputs["data_dir"].parent) == before
+    assert not inputs["backup"].exists()
+    assert not checksum.exists()
+
+
+@pytest.mark.parametrize("mutation", ["missing_revision", "different_revision"])
+@pytest.mark.parametrize("when", ["restored", "probe"])
+def test_source_history_is_checked_before_and_after_probe(
+    inputs, monkeypatch, mutation, when
+):
+    calls = []
+
+    def corrupt():
+        with closing(sqlite3.connect(inputs["destination"] / "studio.db")) as db, db:
+            sql = (
+                "DELETE FROM versions WHERE revision=(SELECT min(revision) FROM versions)"
+                if mutation == "missing_revision"
+                else "UPDATE versions SET revision=99 WHERE revision=(SELECT min(revision) FROM versions)"
+            )
+            db.execute(sql)
+
+    def checkpoint(stage):
+        if stage == "restored" and when == "restored":
+            corrupt()
+
+    def probe(*args):
+        calls.append(True)
+        if when == "probe":
+            corrupt()
+        return fake_probe(*args)
+
+    monkeypatch.setattr(upgrade, "probe", probe)
+    before = files(inputs["data_dir"])
+    with pytest.raises(upgrade.UpgradeError, match="UPGRADE_HISTORY_MISMATCH"):
+        upgrade.apply_upgrade(confirm=True, checkpoint=checkpoint, **inputs)
+    assert bool(calls) is (when == "probe")
+    assert files(inputs["data_dir"]) == before
+    assert not (inputs["operation"] / "receipt.json").exists()
+    assert upgrade.status(inputs["operation"])["stage"] == "restored"
 
 
 def test_confirmation_busy_workspace_existing_sidecar_and_low_space_stop_before_install(

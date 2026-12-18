@@ -76,19 +76,38 @@ def inventory(root):
             row[0]
             for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
-        counts = {
-            name: db.execute(f'SELECT count(*) FROM "{name}"').fetchone()[0]
-            for name in (
-                "projects",
-                "versions",
-                "jobs",
-                "datasets",
-                "progress",
-            )
-            if name in names
+        keys = {
+            "projects": ("id", "revision"),
+            "versions": ("project_id", "revision"),
+            "jobs": ("id",),
+            "datasets": ("id",),
+            "progress": ("id",),
         }
+        counts, identities = {}, {}
+        for name, columns in keys.items():
+            # Fixed identifiers only. Empty tables added by a migration have the
+            # same inventory as an absent table in an older workspace.
+            fields = ",".join('"' + column + '"' for column in columns)
+            rows = (
+                db.execute(
+                    f'SELECT {fields} FROM "{name}" ORDER BY {fields}'
+                ).fetchall()
+                if name in names
+                else []
+            )
+            counts[name] = len(rows)
+            identities[name] = hashlib.sha256(
+                json.dumps(rows, separators=(",", ":")).encode()
+            ).hexdigest()
         schema = db.execute("SELECT value FROM meta WHERE key='schema'").fetchone()
-    return dict(counts=counts, schema=schema[0] if schema else None)
+    return dict(
+        counts=counts, identities=identities, schema=schema[0] if schema else None
+    )
+
+
+def check_inventory(expected, observed):
+    if any(expected[key] != observed[key] for key in ("counts", "identities")):
+        raise UpgradeError("UPGRADE_HISTORY_MISMATCH")
 
 
 def plan(
@@ -118,7 +137,8 @@ def plan(
     source = paths["source"]
     if not (source / "studio.db").is_file():
         raise UpgradeError("WORKSPACE_NOT_FOUND")
-    all_paths = list(paths.values())
+    checksum = checked_path(str(paths["backup"]) + ".sha256")
+    all_paths = [*paths.values(), checksum]
     for index, left in enumerate(all_paths):
         if any(
             left.is_relative_to(right) or right.is_relative_to(left)
@@ -132,7 +152,7 @@ def plan(
             raise UpgradeError("UPGRADE_DESTINATION_EXISTS")
         if not path.parent.is_dir() or not os.access(path.parent, os.W_OK):
             raise UpgradeError("UPGRADE_PARENT_NOT_WRITABLE")
-    if Path(str(paths["backup"]) + ".sha256").exists():
+    if checksum.exists():
         raise UpgradeError("BACKUP_CHECKSUM_EXISTS")
     inputs = [checked_path(value) for value in (bundle, release, signature, trust)]
     for item in inputs:
@@ -178,7 +198,10 @@ def plan(
         current_build=get_build_info(),
         target_build_id=verified["target_build_id"],
         profile=profile,
-        paths={key: str(value) for key, value in paths.items()},
+        paths={
+            key: str(value)
+            for key, value in dict(paths, backup_checksum=checksum).items()
+        },
         volumes=list(volumes.values()),
         source=inventory(source),
         inputs={
@@ -226,8 +249,8 @@ def stop_process(process):
     psutil.wait_procs(children, timeout=5)
 
 
-def probe(installation, destination, expected_build, profile, *, timeout=300):
-    """Build only a fresh bundled environment; start on loopback, never a browser."""
+def bundled_python(installation):
+    """Select the runtime, excluding Python's bundled venv executable templates."""
     name = "python.exe" if os.name == "nt" else "python3.12"
     runtime = installation / "tools" / "python"
     pythons = sorted(
@@ -241,6 +264,12 @@ def probe(installation, destination, expected_build, profile, *, timeout=300):
     )
     if len(pythons) != 1 or not (installation / "offline_bootstrap.py").is_file():
         raise UpgradeError("UPGRADE_RUNTIME_MISSING")
+    return pythons[0]
+
+
+def probe(installation, destination, expected_build, profile, *, timeout=300):
+    """Build only a fresh bundled environment; start on loopback, never a browser."""
+    python = bundled_python(installation)
     with socket.socket() as server:
         server.bind(("127.0.0.1", 0))
         port = server.getsockname()[1]
@@ -256,7 +285,7 @@ def probe(installation, destination, expected_build, profile, *, timeout=300):
         UV_CACHE_DIR=str(installation / ".cache"),
     )
     command = [
-        str(pythons[0]),
+        str(python),
         str(installation / "offline_bootstrap.py"),
         "--local",
         "--no-browser",
@@ -377,6 +406,7 @@ def apply_upgrade(*, confirm=False, checkpoint=lambda stage: None, **kwargs):
         journal["created_paths"].append(str(paths["destination"]))
         save("restored")
         before = inventory(paths["destination"])
+        check_inventory(journal["source_inventory"], before)
         result = probe(
             paths["installation"],
             paths["destination"],
@@ -384,10 +414,8 @@ def apply_upgrade(*, confirm=False, checkpoint=lambda stage: None, **kwargs):
             preview["profile"],
         )
         after = inventory(paths["destination"])
-        if (
-            before["counts"] != after["counts"]
-            or workspace_digest(paths["source"]) != journal["source_digest"]
-        ):
+        check_inventory(journal["source_inventory"], after)
+        if workspace_digest(paths["source"]) != journal["source_digest"]:
             raise UpgradeError("UPGRADE_HISTORY_MISMATCH")
         journal["target_inventory"] = after
         receipt = dict(
@@ -417,8 +445,11 @@ def status(operation):
     }
     if paths["operation"] != operation:
         raise UpgradeError("UPGRADE_JOURNAL_OWNER")
-    with workspace_lock(operation), workspace_lock(paths["source"]):
-        changed = workspace_digest(paths["source"]) != journal.get("source_digest")
+    changed = None
+    with workspace_lock(operation):
+        if journal.get("backup_sha256") and journal.get("source_digest"):
+            with workspace_lock(paths["source"]):
+                changed = workspace_digest(paths["source"]) != journal["source_digest"]
     return dict(
         schema_version=1,
         stage=journal["stage"],
