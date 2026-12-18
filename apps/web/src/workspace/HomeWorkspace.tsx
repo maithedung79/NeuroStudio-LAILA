@@ -44,6 +44,7 @@ export interface HomeWorkspaceProps {
   importing: boolean;
   tabularOnly: boolean;
   workerOffline: boolean;
+  templatesReady: boolean;
   draftRef: MutableRefObject<Project | null>;
   pageRef: MutableRefObject<string>;
   importRef: RefObject<HTMLInputElement | null>;
@@ -107,6 +108,7 @@ export function HomeWorkspace({
   showHistory,
   create,
   uploadSplits,
+  templatesReady,
 }: HomeWorkspaceProps) {
   return (
     <>
@@ -206,7 +208,7 @@ export function HomeWorkspace({
           history={(entry) => showHistory(entry as SavedProjectRecord)}
           importProject={() => projectImportRef.current?.click()}
         />
-        <DemoGallery tabularOnly={tabularOnly} onCreate={create} busy={busy} />
+        <DemoGallery tabularOnly={tabularOnly} onCreate={create} busy={busy || !templatesReady} />
         <section className="card custom-import">
           <div>
             <h2>{t('Dùng dữ liệu của bạn')}</h2>
