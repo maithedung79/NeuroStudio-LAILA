@@ -64,6 +64,7 @@ def test_unrestorable_archive_never_replaces_last_restorable_backup(tmp_path, fa
 def test_snapshot_refuses_unrestorable_linux_filename(tmp_path):
     ws = tmp_path / "ws"
     create_app(ws, start_worker=False)
+    (ws / "datasets").mkdir(exist_ok=True)
     (ws / "datasets" / r"demo\file.csv").write_text("x\n1\n")
     archive = tmp_path / "new.zip"
     with pytest.raises(ValueError, match=r"BACKUP_UNKNOWN_FILE: datasets/demo"):
