@@ -810,9 +810,14 @@ def file_restore(page, python, root, *, lost_ack=False, folder_name="Kho khôi p
             jobs = api.get("runs").json()
             assert [job["id"] for job in jobs if job["kind"] == "restore"] == restores
         expect(card).to_contain_text("Đã khôi phục vào kho mới.", timeout=35000)
-        expect(card.locator('code')).to_have_text([
+        expected_codes = [
             f'--data-dir "{destination}"', f'--data-dir "{root.parent / "empty-B"}"'
-        ])
+        ]
+        # The uninterrupted page retains its preview destination. After reload,
+        # only the lookup marker is restored, so the preview is absent.
+        if not lost_ack:
+            expected_codes.insert(0, str(destination))
+        expect(card.locator('code')).to_have_text(expected_codes)
         assert len([job for job in api.get('runs').json() if job['kind'] == 'restore']) == 1
         assert not api.get("projects").json()
         assert not [d for d in api.get("datasets").json() if d["kind"] == "csv"]
