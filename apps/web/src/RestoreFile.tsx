@@ -6,7 +6,8 @@ import {terminal,statusNames} from './jobLabels';
 const path='/system/restore-file';
 const tr=(vi:string,en:string)=>getLanguage()==='en'?en:vi;
 const errText=(e:unknown)=>e instanceof Error?e.message:String(e);
-interface RestoreTicket{token:string;chunk:number}
+interface RestoreTicket{token:string;chunk:number;operation_id:string}
+interface RestoreOperation {id:string;state:string;folder:string;restored:boolean}
 interface RestoreChunkResponse{received:number;destination?:string;expanded?:number}
 interface RestoreJobResponse{id:string;state:string;error?:string|null;result?:{directory?:string}}
 function explain(message:string){
@@ -23,9 +24,12 @@ export function RestoreFile({api,current}:{api:StudioApi;current:string}){
   const [folder,setFolder]=useState(()=> 'LAILA-'+crypto.randomUUID().slice(0,8));
   const [progress,update]=useState(0);
   const [preview,review]=useState<{destination:string;expanded:number}|null>(null);
-  const [stage,move]=useState<'idle'|'upload'|'confirm'|'submitting'|'restore'|'complete'>('idle');
+  const [stage,move]=useState<'idle'|'upload'|'confirm'|'submitting'|'restore'|'complete'|'unknown'>('idle');
   const [error,fail]=useState('');
   const [status,setStatus]=useState('');
+  const [readVersion,setReadVersion]=useState(0);
+  const markerKey = 'neurostudio-restore-' + Array.from(current).reduce((hash, char) => Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0, 2166136261).toString(16);
+  const operation=useRef('');
   const token=useRef('');
   const job=useRef('');
   const version=useRef(0);
@@ -35,7 +39,20 @@ export function RestoreFile({api,current}:{api:StudioApi;current:string}){
     token.current='';
     if(pending)void api(path+'/'+pending,undefined,'DELETE').catch(()=>{});
   };
-  useEffect(()=>()=>discard(),[]);
+  const saveMarker = () => {
+    try { localStorage.setItem(markerKey, JSON.stringify({id:operation.current, expires:Date.now()+7*86400000})); } catch { /* Lookup remains available through task history. */ }
+  };
+  const clearMarker = () => { try { localStorage.removeItem(markerKey); } catch { /* Storage may be unavailable. */ } };
+  useEffect(()=>{
+    try {
+      const marker = JSON.parse(localStorage.getItem(markerKey) || 'null');
+      if (marker && /^[a-f0-9]{32}$/.test(marker.id) && marker.expires > Date.now()) {
+        operation.current=marker.id;move('unknown');
+        void lookup();
+      } else clearMarker();
+    } catch { clearMarker(); }
+    return () => discard();
+  },[markerKey]);
   async function inspect(){
     if(!file)return;
     const id=++version.current;
@@ -43,7 +60,7 @@ export function RestoreFile({api,current}:{api:StudioApi;current:string}){
     try{
       const ticket=await api<RestoreTicket>(path,{folder,size:file.size,sha256:hash.trim()});
       if(id!==version.current){await api(path+'/'+ticket.token,undefined,'DELETE');return}
-      token.current=ticket.token;
+      token.current=ticket.token;operation.current=ticket.operation_id;
       let offset=0;
       while(offset<file.size){
         const body=new FormData();
@@ -57,30 +74,46 @@ export function RestoreFile({api,current}:{api:StudioApi;current:string}){
       if(id===version.current){discard();fail(explain(errText(e)));move('idle')}
     }
   }
-  async function restore(){
-    const id=version.current;
-    move('submitting');fail('');
-    try{
-      const submitted=await api<RestoreJobResponse>(path+'/'+token.current+'/confirm',{});
+  async function lookup(){
+    const id=++version.current;
+    fail('');
+    try {
+      const result=await api<RestoreOperation>(path+'/operations/'+operation.current);
       if(id!==version.current)return;
-      token.current='';job.current=submitted.id;
-      move('restore');
-      let result=submitted;
-      while(!terminal.includes(result.state)){
-        setStatus(getLanguage()==='en'?result.state:statusNames[result.state]);
-        await new Promise(resolve=>setTimeout(resolve,750));
-        if(id!==version.current)return;
-        result=await api<RestoreJobResponse>('/runs/'+submitted.id);
-        if(id!==version.current)return;
-      }
-      job.current='';
-      if(result.state==='CANCELLED'){move('idle');fail(tr('Đã hủy. Có thể kiểm tra lại ZIP.','Cancelled. You can check the ZIP again.'));return}
-      if(result.state!=='COMPLETED'||result.result?.directory!==preview?.destination)throw Error(result.error||result.state);
-      move('complete');
+      job.current=result.id;
+      setFolder(result.folder);
+      setStatus(getLanguage()==='en'?result.state:statusNames[result.state]);
+      if(result.state==='COMPLETED'){
+        if(!result.restored)throw Error('RESTORE_VERIFICATION');
+        move('complete');clearMarker();
+      }else if(terminal.includes(result.state)){
+        move('idle');clearMarker();job.current='';
+        fail(tr('Tác vụ đã dừng. Kiểm tra Quản lý tác vụ trước khi chọn ZIP lại.','The job has stopped. Check Task manager before selecting the ZIP again.'));
+      }else {move('restore');setReadVersion(value=>value+1);}
     }catch(e:unknown){
-      if(id===version.current){discard();move('idle');fail(explain(errText(e)))}
+      if(id===version.current){move('unknown');fail(tr('Chưa xác định được kết quả. Thử tra cứu lại hoặc mở Quản lý tác vụ. Không cần tải lại ZIP.','Result unknown. Look up again or open Task manager. No ZIP re-upload is needed.'));}
     }
   }
+  async function restore(){
+    if(stage!=='confirm'||!token.current)return;
+    const id=version.current;
+    const upload=token.current;
+    // Once confirm may have reached the server, only the worker owns the upload.
+    token.current='';saveMarker();move('submitting');fail('');
+    try{
+      const submitted=await api<RestoreJobResponse>(path+'/'+upload+'/confirm?operation_id='+operation.current,{});
+      if(id!==version.current)return;
+      job.current=submitted.id;move('restore');
+    }catch{
+      if(id===version.current){move('unknown');void lookup();}
+    }
+  }
+  useEffect(()=>{
+    if(stage!=='restore')return;
+    let live=true;
+    const timer=window.setTimeout(()=>{if(live)void lookup();},1000);
+    return ()=>{live=false;window.clearTimeout(timer);};
+  },[stage,readVersion]);
   const locked=stage!=='idle';
   return <section className="card restore-file">
     <h3>{tr('Khôi phục từ tệp','Restore from file')}</h3>
@@ -97,6 +130,7 @@ export function RestoreFile({api,current}:{api:StudioApi;current:string}){
     {preview&&locked&&<p>{tr('Kho mới','New workspace')} · <code>{preview.destination}</code> · {Math.ceil(preview.expanded/1048576)} MiB</p>}
     {stage==='confirm'&&<button className="primary" onClick={restore}>{tr('Xác nhận khôi phục','Confirm restore')}</button>}
     {['upload','confirm'].includes(stage)&&<button className="secondary" onClick={()=>{discard();move('idle');review(null)}}>{tr('Hủy','Cancel')}</button>}
+    {stage==='unknown'&&<div role="status"><p>{tr('Đang giữ mã tra cứu cho lần khôi phục trước.','A lookup code is saved for the previous restore.')}</p><button className="secondary" onClick={()=>void lookup()}>{tr('Tra cứu kết quả','Look up result')}</button><p>{tr('Có thể tìm tác vụ trong Quản lý tác vụ. Không gửi xác nhận lần nữa.','You can also find the job in Task manager. Do not confirm it again.')}</p><button className="text-btn" onClick={()=>{discard();clearMarker();job.current='';review(null);fail('');move('idle');}}>{tr('Bỏ theo dõi trên trình duyệt','Stop tracking in this browser')}</button></div>}
     {stage==='submitting'&&<p role="status">{tr('Đang tạo tác vụ…','Submitting…')}</p>}
     {stage==='restore'&&<div role="status">{status} · {job.current.slice(0,8)}
       <button className="secondary" onClick={()=>api('/runs/'+job.current+'/cancel',{}).catch((e:unknown)=>fail(explain(errText(e))))}>{tr('Hủy khôi phục','Cancel restore')}</button>
@@ -104,7 +138,7 @@ export function RestoreFile({api,current}:{api:StudioApi;current:string}){
     {stage==='complete'&&<div role="status">
       <strong>{tr('Đã khôi phục vào kho mới.','Restored to a new workspace.')}</strong>
       <p>{tr('Dừng ứng dụng, chạy lại launcher cá nhân với tham số bên dưới. Kho đang mở không tự đổi.','Stop the app and restart the personal launcher with this argument. The current workspace is unchanged.')}</p>
-      <code>--data-dir "{preview?.destination}"</code>
+      <code>--data-dir "{preview?.destination || current.replace(/[^/\\]+$/, folder)}"</code>
       <p>{tr('Quay lại kho cũ','Return to the original workspace')} · <code>--data-dir "{current}"</code></p>
       <button className="text-btn" onClick={()=>{move('idle');review(null)}}>{tr('Xong','Done')}</button>
     </div>}

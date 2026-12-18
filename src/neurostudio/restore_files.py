@@ -38,6 +38,7 @@ class Upload:
     size: int
     sha256: str
     digest: object = field(default_factory=hashlib.sha256)
+    operation_id: str = ""
     received: int = 0
     expanded: int = 0
     updated: float = field(default_factory=time.monotonic)
@@ -189,8 +190,9 @@ def routes(store, enqueue):
             token = secrets.token_hex(16)
             path = inbox / (token + ".zip")
             path.touch(mode=0o600, exist_ok=False)
-            pending[token] = Upload(path, dest, body.size, body.sha256.lower())
-        return {"token": token, "chunk": CHUNK}
+            operation = secrets.token_hex(16)
+            pending[token] = Upload(path, dest, body.size, body.sha256.lower(), operation_id=operation)
+        return {"token": token, "chunk": CHUNK, "operation_id": operation}
 
     @router.post("/{token}/chunk")
     def chunk(token: str, offset: int, file: UploadFile):
@@ -232,12 +234,41 @@ def routes(store, enqueue):
         with lock:
             return {"discarded": forget(token)}
 
+    @router.get("/operations/{operation_id}")
+    def operation(operation_id: str):
+        from .util import read_json
+        if not TOKEN.fullmatch(operation_id):
+            raise KeyError("operation")
+        job = store.job_by_key("restore-operation-" + operation_id)
+        if job["kind"] != "restore":
+            raise KeyError("operation")
+        destination = Path(job["spec"]["destination"])
+        result = read_json(store.root / "runs" / job["id"] / "result.json", {})
+        return dict(id=job["id"], state=job["state"], folder=destination.name,
+                    restored=job["state"] == "COMPLETED" and result.get("directory") == str(destination) and destination.is_dir())
+
     @router.post("/{token}/confirm")
-    def confirm(token: str):
+    def confirm(token: str, operation_id: str | None = None):
         with lock:
+            if operation_id is not None:
+                if not TOKEN.fullmatch(operation_id):
+                    raise ValueError("RESTORE_OPERATION")
+                try:
+                    existing = store.job_by_key("restore-operation-" + operation_id)
+                except KeyError:
+                    pass
+                else:
+                    if existing["kind"] != "restore" or existing["spec"].get("upload_token") != token:
+                        raise ValueError("RESTORE_OPERATION")
+                    return existing
             item = pending.get(token)
             if not item or not item.expanded:
                 raise ValueError("RESTORE_UPLOAD")
+            if operation_id is not None and operation_id != item.operation_id:
+                raise ValueError("RESTORE_OPERATION")
+            if time.monotonic() - item.updated > UPLOAD_TTL:
+                forget(token)
+                raise ValueError("RESTORE_UPLOAD_EXPIRED")
             check_destination(item.destination, item.expanded)
             job = enqueue(
                 store,
@@ -248,7 +279,7 @@ def routes(store, enqueue):
                     sha256=item.sha256,
                     upload_token=token,
                 ),
-                key="restore-file-" + token,
+                key="restore-operation-" + item.operation_id,
             )
             pending.pop(token)
             return job

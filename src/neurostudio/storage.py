@@ -275,6 +275,16 @@ class Workspace:
         with self.connect() as db:
             return _job(_owned_job_row(db, id, self.owner_id))
 
+    def job_by_key(self, key):
+        if self.owner_id:
+            key = self.owner_id + ":" + key
+        with self.connect() as db:
+            row = db.execute(f"{_JOB_SELECT} WHERE j.idempotency=?", (key,)).fetchone()
+            if row is None:
+                raise KeyError("operation")
+            check_owner(row["owner_id"], self.owner_id)
+            return _job(row)
+
     def jobs(self):
         with self.connect() as db:
             return [

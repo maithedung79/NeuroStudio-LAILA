@@ -346,3 +346,9 @@ Khi `email_enabled` là true, đăng ký bắt đầu bước xác minh. Dùng `
 `GET /api/v1/system/status` trả `worker_service=true` khi dùng broker riêng. `engine_ready` trong chế độ này phản ánh khả năng nhận tác vụ. Khi web `--production` mất broker, yêu cầu tính toán mới nhận HTTP 503 và `Retry-After: 10`. Vẫn có thể xem và lưu dự án.
 
 Hai probe nằm **ngoài** tiền tố `/api/v1`, dùng Host đã cấu hình, không tạo phiên. Mẫu Nginx chỉ cho phép gọi từ loopback. `GET /health/live` trả 200 nếu tiến trình phản hồi. `GET /health/ready` kiểm tra các phụ thuộc theo [tài liệu vận hành](PRODUCTION.md) và trả 200 `{"status":"ok"}` hoặc 503 `{"status":"unavailable"}`. Cả hai đặt `Cache-Control: no-store`.
+
+### Tra cứu khôi phục local
+
+`POST /api/v1/system/restore-file` trả thêm `operation_id` ngẫu nhiên, tách khỏi token tải tệp. Client lưu mã và hạn dùng theo kho trước khi xác nhận. Gửi `POST /api/v1/system/restore-file/{token}/confirm?operation_id=...` dùng cùng mã để nhận cùng tác vụ khi gửi lặp. Mã khác token hoặc kho bị từ chối.
+
+`GET /api/v1/system/restore-file/operations/{operation_id}` chỉ đọc, trả `id`, `state`, tên thư mục `folder` và cờ `restored`. Liên kết nằm trong giao dịch tạo job, tồn tại qua khởi động lại. Mã tra cứu không cho phép xác nhận hay hủy. Khi không đọc được trạng thái, trình duyệt giữ mã và cho thử tra cứu lại. Không tải lại ZIP hoặc tự xác nhận. Giao diện cũ vẫn có thể gửi confirm không có query và đọc lịch sử tác vụ.
