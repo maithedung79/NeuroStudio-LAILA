@@ -1,5 +1,7 @@
 # Đối chiếu issue còn mở — 18/12/2026
 
+Đây là bản chụp trước review. Trạng thái mới sau khi #146–#156 được merge và đóng năm issue nằm ở [ISSUE_REVIEW_STATUS_20261218.md](ISSUE_REVIEW_STATUS_20261218.md).
+
 Đã đọc issue/PR và danh sách nhánh remote trước khi làm. Hai issue triển khai chưa có commit/PR là #140 và #141. Không tạo lại 11 PR đã tồn tại, không merge hoặc bật auto-merge.
 
 | Issue | Commit/PR đã có hoặc bổ sung | Phần còn mở |

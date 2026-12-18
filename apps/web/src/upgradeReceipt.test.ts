@@ -19,6 +19,7 @@ test('compares full Build IDs, profiles and workspace identifiers', () => {
 test('rejects unknown schemas, HTML, private fields and invalid or missing metadata', () => {
   for (const value of [null, [], '<script>alert(1)</script>', {...receipt, schema_version: 2},
     {...receipt, token: 'private'}, {...receipt, build_id: '<img src=x>'}, {...receipt, profile: 'unknown'},
+    {...receipt, profile: ['tabular']}, {...receipt, profile: {value: 'tabular'}},
     {...receipt, workspace_digest: null}, {...receipt, release_sequence: true}, {...receipt, release_sequence: 0},
     {...receipt, release_sequence: Number.MAX_SAFE_INTEGER + 1}, {...receipt, engine_ready: false},
     {...receipt, previous_build_id: undefined}]) assert.throws(() => parseUpgradeReceipt(JSON.stringify(value)));

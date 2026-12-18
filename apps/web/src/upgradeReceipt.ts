@@ -19,7 +19,7 @@ export function parseUpgradeReceipt(text: string): UpgradeReceipt {
       typeof data.operation_id !== 'string' || !/^[a-f0-9]{32}$/.test(data.operation_id) ||
       typeof data.build_id !== 'string' || !build.test(data.build_id) ||
       typeof data.previous_build_id !== 'string' || !build.test(data.previous_build_id) ||
-      !['tabular', 'analysis', 'cpu'].includes(String(data.profile)) ||
+      typeof data.profile !== 'string' || !['tabular', 'analysis', 'cpu'].includes(data.profile) ||
       typeof data.workspace_digest !== 'string' || !digest.test(data.workspace_digest) ||
       typeof data.backup_sha256 !== 'string' || !digest.test(data.backup_sha256) ||
       typeof data.release_sequence !== 'number' || !Number.isSafeInteger(data.release_sequence) || data.release_sequence < 1
