@@ -321,7 +321,8 @@ def test_import_response_recovery(page, python, work):
         retry = page.get_by_role("button", name="Lấy lại kết quả")
         expect(retry).to_be_visible(timeout=25000)
         expect(page.get_by_role("button", name="Nhập CSV", exact=True)).to_be_enabled()
-        retry.click()
+        with page.expect_request("**/api/v1/runs", timeout=5000):
+            retry.click()
         expect(page.locator(".studio")).to_be_visible(timeout=15000)
         page.unroute("**/api/v1/projects*")
         saved = _projects(page)
