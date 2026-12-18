@@ -18,4 +18,6 @@ Bài bộ cài dùng thư mục Unicode có khoảng trắng, không quyền qu�
 
 Hai lỗi được bài thật tìm ra và sửa: chọn nhầm python.exe mẫu của venv trong gói Windows; probe thiếu cookie phiên local. Ca CLI bổ sung phát hiện stdout cp1252 lỗi khi đường dẫn tiếng Việt; JSON CLI giờ escape Unicode, vẫn giữ nguyên giá trị khi đọc JSON.
 
+CI của `38a26e9`: Ubuntu build, browser local, browser account và Docker CPU đạt; Windows frontend lỗi TS1149/TS1261 do cặp tên `ContextHelp.tsx` / `contextHelp.ts` kế thừa từ nhánh trước. Đã đổi tên component thành `ContextHelpPanel.tsx` và dựng lại assets. Tại Windows, 92 bài Node đạt, TypeScript/Vite đạt sau sửa. CI sẽ chạy lại ở SHA cập nhật; không coi kết quả ở SHA cũ là kết quả cho commit mới.
+
 Phục hồi sau gián đoạn hiện dùng **lượt mới với các đích mới**, giữ nguyên thư mục dở để kiểm tra; chưa có tiếp tục cài vào cùng đích hoặc xóa tự động. Nhật ký có mốc và danh sách đường dẫn do công cụ tạo nhưng không được dùng làm lệnh xóa. Chưa đủ điều kiện đóng #56/#68 hoặc phát hành bộ cài có chữ ký thật. Hướng dẫn và mã lỗi ở [SIDE_BY_SIDE_UPGRADE.md](SIDE_BY_SIDE_UPGRADE.md).
