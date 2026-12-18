@@ -42,8 +42,10 @@ export async function workspacePathDigest(path: string): Promise<string> {
 
 /** Fixed placeholders only: never interpolate a user's file name into a shell command. */
 export function upgradeGuide(en: boolean): string {
+  const powershell = String.raw`& "C:\CAN_DIEN\LAILA cu\.venv\Scripts\python.exe" -I -B "C:\CAN_DIEN\LAILA cu\offline_bootstrap.py" --maintenance`;
+  const linux = '"/CAN_DIEN/LAILA cu/.venv/bin/python" -I -B "/CAN_DIEN/LAILA cu/offline_bootstrap.py" --maintenance';
   const vi = `NÂNG CẤP ỨNG DỤNG LAILA NGOẠI TUYẾN
-1. Trong trình duyệt: lưu nháp, đợi tác vụ hoàn tất, ghi version/Build ID/profile hiện tại.
+1. Trong trình duyệt: lưu nháp, đợi tác vụ hoàn tất, ghi version/Build ID/profile BỘ CÀI. Profile engine huấn luyện là giá trị riêng, không dùng để đối chiếu gói.
 2. Đóng launcher và worker đang dùng kho cũ. Giữ bản cài và kho cũ.
 3. Từ bản đã tin cậy: xác minh gói, release.json và release.sig với khóa đã nhận qua kênh tin cậy. Không lấy khóa từ USB đang kiểm tra.
 4. Thay TẤT CẢ chỗ CAN_DIEN bên dưới. Các thư mục cha phải có sẵn. Bốn đích phải mới, độc lập và đủ chỗ trên từng ổ.
@@ -55,7 +57,7 @@ export function upgradeGuide(en: boolean): string {
 Bản chưa có công cụ: sao lưu + SHA-256, giải nén vào thư mục trống, restore ZIP sang kho MỚI, dùng bản mới mở kho MỚI. OFFLINE_UPGRADE không cho tái dùng .venv/offline-ready cũ.
 Đổi môi trường huấn luyện không đổi phiên bản ứng dụng. Khôi phục dữ liệu không phải cập nhật ứng dụng.`;
   const english = `LAILA OFFLINE APPLICATION UPGRADE
-1. In the browser: save drafts, wait for jobs, record the current version, Build ID and profile.
+1. In the browser: save drafts, wait for jobs, record the current version, Build ID and INSTALLATION profile. The selected training-engine profile is separate and is not used to compare packages.
 2. Stop the old launcher and workers. Keep the old installation and workspace.
 3. From a trusted installation: verify the package, release.json and release.sig using a previously trusted public key. Never trust a key supplied by the unverified USB package.
 4. Replace EVERY CAN_DIEN placeholder below. Parent folders must exist. All four destinations must be new, separate and have enough space on every volume.
@@ -68,15 +70,20 @@ Older versions: back up with SHA-256, extract into an empty folder, restore into
 Switching a training environment is separate from updating the app. Restoring data is also separate.`;
   return (en ? english : vi) + `
 
-PowerShell (trusted Python / Python đã tin cậy):
-& "C:\\CAN_DIEN\\LAILA cu\\.venv\\Scripts\\python.exe" -m neurostudio.maintenance upgrade plan --data-dir "D:\\CAN_DIEN\\Kho cu" --installation "D:\\CAN_DIEN\\LAILA moi" --destination "D:\\CAN_DIEN\\Kho sao chep" --backup "D:\\CAN_DIEN\\Truoc cap nhat.zip" --operation "D:\\CAN_DIEN\\Lan nang cap" --bundle "E:\\CAN_DIEN\\LAILA.zip" --release "E:\\CAN_DIEN\\release.json" --signature "E:\\CAN_DIEN\\release.sig" --trust "C:\\CAN_DIEN\\khoa da tin cay.json" --profile tabular --current-sequence 1
+${en ? 'Commands below are for an initialized TRUSTED ZIP. Start Local must have created its .venv first. The bootstrap provides the app path; commands work outside the install folder without PYTHONPATH.' : 'Lệnh dưới dành cho ZIP ĐÃ TIN CẬY, đã khởi tạo .venv qua Start Local. Bootstrap đặt app path rõ ràng; lệnh dùng được ngoài thư mục cài mà không cần PYTHONPATH.'}
+PowerShell:
+${powershell} upgrade plan --data-dir "D:\\CAN_DIEN\\Kho cu" --installation "D:\\CAN_DIEN\\LAILA moi" --destination "D:\\CAN_DIEN\\Kho sao chep" --backup "D:\\CAN_DIEN\\Truoc cap nhat.zip" --operation "D:\\CAN_DIEN\\Lan nang cap" --bundle "E:\\CAN_DIEN\\LAILA.zip" --release "E:\\CAN_DIEN\\release.json" --signature "E:\\CAN_DIEN\\release.sig" --trust "C:\\CAN_DIEN\\khoa da tin cay.json" --profile tabular --current-sequence 1
 
 Linux:
-"/CAN_DIEN/LAILA cu/.venv/bin/python" -m neurostudio.maintenance upgrade plan --data-dir "/CAN_DIEN/Kho cu" --installation "/CAN_DIEN/LAILA moi" --destination "/CAN_DIEN/Kho sao chep" --backup "/CAN_DIEN/Truoc cap nhat.zip" --operation "/CAN_DIEN/Lan nang cap" --bundle "/USB_CAN_DIEN/LAILA.zip" --release "/USB_CAN_DIEN/release.json" --signature "/USB_CAN_DIEN/release.sig" --trust "/KHOA_CAN_DIEN/trusted.json" --profile tabular --current-sequence 1
+${linux} upgrade plan --data-dir "/CAN_DIEN/Kho cu" --installation "/CAN_DIEN/LAILA moi" --destination "/CAN_DIEN/Kho sao chep" --backup "/CAN_DIEN/Truoc cap nhat.zip" --operation "/CAN_DIEN/Lan nang cap" --bundle "/USB_CAN_DIEN/LAILA.zip" --release "/USB_CAN_DIEN/release.json" --signature "/USB_CAN_DIEN/release.sig" --trust "/KHOA_CAN_DIEN/trusted.json" --profile tabular --current-sequence 1
 
 current-sequence: ${en ? 'use the previously verified release sequence; 1 is an example, not a default.' : 'lấy số phát hành đã xác minh; 1 chỉ là ví dụ, không phải giá trị mặc định.'}
-${en ? 'Status / rollback: use the same trusted Python, followed by:' : 'Trạng thái / quay lui: dùng cùng Python đã tin cậy, thêm:'}
--m neurostudio.maintenance upgrade status --operation "CAN_DIEN/Lan nang cap"
--m neurostudio.maintenance upgrade rollback --operation "CAN_DIEN/Lan nang cap"
+PowerShell status / rollback:
+${powershell} upgrade status --operation "D:\\CAN_DIEN\\Lan nang cap"
+${powershell} upgrade rollback --operation "D:\\CAN_DIEN\\Lan nang cap"
+Linux status / rollback:
+${linux} upgrade status --operation "/CAN_DIEN/Lan nang cap"
+${linux} upgrade rollback --operation "/CAN_DIEN/Lan nang cap"
+${en ? 'For an installed wheel/source package, use its trusted Python with -I -B -m neurostudio.maintenance instead of the bootstrap. Older ZIPs without maintenance mode require the manual copy/restore workflow.' : 'Với wheel/mã nguồn đã cài package, dùng Python đã tin cậy với -I -B -m neurostudio.maintenance thay phần bootstrap. ZIP cũ chưa có maintenance dùng quy trình sao chép/restore thủ công.'}
 `;
 }

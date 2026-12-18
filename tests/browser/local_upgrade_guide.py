@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-from local_a11y_and_help import check_upgrade_guide
+from local_a11y_and_help import check_upgrade_guide, check_upgrade_status_states
 from web_journey import DESKTOP, browser_options, free_port, launch_browser, studio
 
 
@@ -36,6 +36,7 @@ def main():
                     expect(page.get_by_role("heading", name="Your machine learning projects")).to_be_visible(timeout=30000)
                     try:
                         check_upgrade_guide(page, url, args.screenshots or tmp / "screenshots")
+                        check_upgrade_status_states(page, url)
                     except Exception:
                         print("Headings:", page.locator("h1,h2").all_text_contents(), "Errors:", errors)
                         raise

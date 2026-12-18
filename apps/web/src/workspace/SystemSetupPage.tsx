@@ -264,7 +264,7 @@ export function SystemSetupPage({
       </section>
       <RestoreFile api={studioApi} current={system.data_directory || ''} />
       <MaintenancePanel api={studioApi} jobs={jobs} onError={alertError} />
-      <UpgradeGuide system={system} activeJobs={system.queue?.active} />
+      <UpgradeGuide system={system} activeJobs={system.local_active_jobs ?? undefined} />
       <section className="card">
         <h3>{t('Sao lưu và khôi phục workspace')}</h3>
         <p>{t('Backup chứa dataset, model weights và metadata cá nhân; không chứa môi trường Python/cache. Khôi phục luôn tạo thư mục mới, giữ workspace hiện tại.')}</p>

@@ -35,5 +35,8 @@ test('offline instructions preserve the old app/workspace pair and use fixed pla
     const guide = upgradeGuide(en);
     for (const value of ['CAN_DIEN', '--confirm', 'upgrade status', 'upgrade rollback', 'OFFLINE_UPGRADE',
       en ? 'OLD APP + OLD WORKSPACE' : 'ỨNG DỤNG CŨ + KHO CŨ']) assert.ok(guide.includes(value));
+    const commands = guide.split('\n').filter(line => line.startsWith('& ') || line.startsWith('"/CAN_DIEN/'));
+    assert.equal(commands.length, 6);
+    assert.ok(commands.every(line => line.includes('offline_bootstrap.py" --maintenance upgrade') && line.includes(' -I -B ')));
   }
 });

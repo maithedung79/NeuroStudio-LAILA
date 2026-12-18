@@ -27,7 +27,7 @@ def check_upgrade_guide(page, url: str, output: Path) -> None:
     picker = guide.locator("input[type=file]")
     receipt = dict(schema_version=1, operation_id="a" * 32, status="verified",
                    previous_build_id="0.0.1b1+aaaaaaaaaaaa", build_id=status["build"]["build_id"],
-                   profile=status.get("engine_profile") or "tabular", engine_ready=True,
+                   profile=status.get("installation_profile") or "tabular", engine_ready=True,
                    workspace_digest=hashlib.sha256(status["data_directory"].encode()).hexdigest(),
                    backup_sha256="b" * 64, release_sequence=2)
 
@@ -99,6 +99,33 @@ def check_upgrade_guide(page, url: str, output: Path) -> None:
     _open_nav(page, "About LAILA")
     _open_nav(page, "System & setup")
     expect(page.locator(".upgrade-guide")).to_contain_text("No receipt loaded")
+
+
+def check_upgrade_status_states(page, url: str) -> None:
+    """Component contract: local task count and package profile are independent of engine/queue."""
+    scenario = dict(local_active_jobs=1, installation_profile="tabular", engine_profile=None, queue=None)
+    def status_route(route):
+        response = route.fetch()
+        value = response.json()
+        value.update(scenario)
+        route.fulfill(response=response, json=value)
+    page.route("**/api/v1/system/status", status_route)
+    actual = page.request.get(url + "/api/v1/system/status").json()
+    receipt = dict(schema_version=1, operation_id="e" * 32, status="verified",
+                   previous_build_id="0.0.1b1+aaaaaaaaaaaa", build_id=actual["build"]["build_id"],
+                   profile="tabular", engine_ready=True, backup_sha256="b" * 64, release_sequence=2,
+                   workspace_digest=hashlib.sha256(actual["data_directory"].encode()).hexdigest())
+    for active in (1, 0):
+        scenario.update(local_active_jobs=active, engine_profile=None if active else "cpu")
+        page.reload()
+        _open_nav(page, "System & setup")
+        guide = page.locator(".upgrade-guide")
+        expect(guide).to_contain_text("1 active — wait before stopping" if active else "No active tasks reported")
+        guide.locator("input[type=file]").set_input_files(dict(name="receipt.json", mimeType="application/json", buffer=json.dumps(receipt).encode()))
+        expect(guide.locator(".upgrade-comparison")).to_contain_text("Installation profile: Matches")
+        if not active:
+            expect(guide.locator("dl")).to_contain_text("cpu")
+    page.unroute("**/api/v1/system/status", status_route)
 
 
 def _assert_no_horizontal_overflow(page, label: str) -> None:

@@ -98,7 +98,11 @@ if not marker.exists():
     subprocess.run(install_cmd,env=env,check=True)
     marker.write_text(identity,encoding='utf-8')
 env['PYTHONPATH']=str(root/'app');env['NEUROSTUDIO_ENGINE_PYTHON']=str(python);env['NEUROSTUDIO_UV']=str(uv)
-raise SystemExit(subprocess.call([str(python),'-m','neurostudio.launcher',*sys.argv[1:]],env=env))
+maintenance=sys.argv[1:2]==['--maintenance']
+module='neurostudio.maintenance' if maintenance else 'neurostudio.launcher'
+arguments=sys.argv[2:] if maintenance else sys.argv[1:]
+command=[str(python),*(['-B'] if maintenance else []),'-m',module,*arguments]
+raise SystemExit(subprocess.call(command,env=env))
 ''', encoding='utf-8')
         (dest/'Start Offline.sh').write_text('''#!/usr/bin/env bash
 set -euo pipefail

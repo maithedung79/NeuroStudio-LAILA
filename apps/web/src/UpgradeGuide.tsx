@@ -51,7 +51,7 @@ export function UpgradeGuide({system, activeJobs}: {system: SystemStatus; active
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   const comparison = receipt ? compareUpgradeReceipt(receipt, {buildId: system.build?.build_id,
-    profile: system.engine_profile, workspaceDigest}) : null;
+    profile: system.installation_profile, workspaceDigest}) : null;
   const label = (value: string) => value === 'match' ? (en ? 'Matches' : 'Khớp') :
     value === 'different' ? (en ? 'Different — stop and check' : 'Khác — dừng và kiểm tra') : unknown;
   return <section className="card upgrade-guide" aria-labelledby="upgrade-guide-heading">
@@ -61,7 +61,8 @@ export function UpgradeGuide({system, activeJobs}: {system: SystemStatus; active
     <dl>
       <dt>{en ? 'Running version' : 'Phiên bản đang chạy'}</dt><dd>{system.version || unknown}</dd>
       <dt>Build ID</dt><dd><code>{system.build?.build_id || unknown}</code></dd>
-      <dt>Profile</dt><dd>{system.engine_profile || unknown}</dd>
+      <dt>{en ? 'Installation profile' : 'Profile bộ cài'}</dt><dd>{system.installation_profile || (en ? 'Installation profile unknown' : 'Chưa xác định profile bộ cài')}</dd>
+      <dt>{en ? 'Selected training environment' : 'Môi trường huấn luyện đang chọn'}</dt><dd>{system.engine_profile || unknown}</dd>
       <dt>{en ? 'Tasks' : 'Tác vụ'}</dt><dd>{activeJobs === undefined ? unknown : activeJobs ? (en ? `${activeJobs} active — wait before stopping` : `${activeJobs} đang hoạt động — đợi trước khi thoát`) :
         (en ? 'No active tasks reported. Save drafts before closing.' : 'Chưa ghi nhận tác vụ đang hoạt động. Lưu nháp trước khi đóng.')}</dd>
     </dl>
@@ -96,7 +97,7 @@ export function UpgradeGuide({system, activeJobs}: {system: SystemStatus; active
       <p>{en ? 'Expected Build ID from file' : 'Build ID kỳ vọng trong tệp'}: <code>{receipt.build_id}</code></p>
       <ul>
         <li>Build ID: {label(comparison.build)}</li>
-        <li>Profile: {label(comparison.profile)}</li>
+        <li>{en ? 'Installation profile' : 'Profile bộ cài'}: {label(comparison.profile)}</li>
         <li>{en ? 'Copied workspace location' : 'Vị trí kho sao chép'}: {label(comparison.workspace)}</li>
       </ul>
       <p>{en ? 'If any field differs or is unknown, stop and check the installation and copied workspace. To roll back, close this app and open the old app with the old workspace.' :
