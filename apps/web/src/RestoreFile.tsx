@@ -75,7 +75,7 @@ export function RestoreFile({api,current}:{api:StudioApi;current:string}){
     }
   }
   async function lookup(){
-    const id=version.current;
+    const id=++version.current;
     fail('');
     try {
       const result=await api<RestoreOperation>(path+'/operations/'+operation.current);
@@ -130,7 +130,7 @@ export function RestoreFile({api,current}:{api:StudioApi;current:string}){
     {preview&&locked&&<p>{tr('Kho mới','New workspace')} · <code>{preview.destination}</code> · {Math.ceil(preview.expanded/1048576)} MiB</p>}
     {stage==='confirm'&&<button className="primary" onClick={restore}>{tr('Xác nhận khôi phục','Confirm restore')}</button>}
     {['upload','confirm'].includes(stage)&&<button className="secondary" onClick={()=>{discard();move('idle');review(null)}}>{tr('Hủy','Cancel')}</button>}
-    {stage==='unknown'&&<div role="status"><p>{tr('Đang giữ mã tra cứu cho lần khôi phục trước.','A lookup code is saved for the previous restore.')}</p><button className="secondary" onClick={()=>void lookup()}>{tr('Tra cứu kết quả','Look up result')}</button><p>{tr('Có thể tìm tác vụ trong Quản lý tác vụ. Không gửi xác nhận lần nữa.','You can also find the job in Task manager. Do not confirm it again.')}</p><button className="text-btn" onClick={()=>{clearMarker();move('idle');}}>{tr('Bỏ theo dõi trên trình duyệt','Stop tracking in this browser')}</button></div>}
+    {stage==='unknown'&&<div role="status"><p>{tr('Đang giữ mã tra cứu cho lần khôi phục trước.','A lookup code is saved for the previous restore.')}</p><button className="secondary" onClick={()=>void lookup()}>{tr('Tra cứu kết quả','Look up result')}</button><p>{tr('Có thể tìm tác vụ trong Quản lý tác vụ. Không gửi xác nhận lần nữa.','You can also find the job in Task manager. Do not confirm it again.')}</p><button className="text-btn" onClick={()=>{discard();clearMarker();job.current='';review(null);fail('');move('idle');}}>{tr('Bỏ theo dõi trên trình duyệt','Stop tracking in this browser')}</button></div>}
     {stage==='submitting'&&<p role="status">{tr('Đang tạo tác vụ…','Submitting…')}</p>}
     {stage==='restore'&&<div role="status">{status} · {job.current.slice(0,8)}
       <button className="secondary" onClick={()=>api('/runs/'+job.current+'/cancel',{}).catch((e:unknown)=>fail(explain(errText(e))))}>{tr('Hủy khôi phục','Cancel restore')}</button>

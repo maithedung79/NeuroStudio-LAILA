@@ -56,7 +56,7 @@ export function AutomlPanel({api,source,created,openProject}:{api:StudioApi;sour
     if(!plan||busy)return;setBusy(true);setError('');
     const ticket=requestGeneration.current;
     if(pending.current.hash!==plan.plan_hash)pending.current={hash:plan.plan_hash,key:crypto.randomUUID()};
-    try{const value=await api<Job>('/local/automl/jobs',{...input,plan_hash:plan.plan_hash,idempotency_key:pending.current.key});if(ticket!==requestGeneration.current)return;setJob(value);setJobId(value.id);void history.refresh();}
+    try{const value=await api<Job>('/local/automl/jobs',{...input,plan_hash:plan.plan_hash,idempotency_key:pending.current.key});if(ticket!==requestGeneration.current)return;pending.current={hash:'',key:''};setPlan(null);setJob(value);setJobId(value.id);void history.refresh();}
     catch(e){setError(e instanceof Error?e.message:tr('Chưa nhận được mã tác vụ. Gửi lại dùng cùng khóa.','No acknowledgement. Retry uses the same key.'));}
     finally{setBusy(false);}
   }

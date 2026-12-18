@@ -75,6 +75,15 @@ def check(page, python, root, regression, csv=False):
         assert len(after)==len(projects)+1
         assert next(project for project in after if project['id']==projects[0]['id'])==projects[0]
         assert len([job for job in api.get('runs').json() if job['kind']=='train'])==1
+        # A fresh confirmation after acknowledgement must not reuse the retry key.
+        if not regression and not csv:
+            panel.get_by_role('button',name='Xem trước AutoML').click()
+            with page.expect_response('**/api/v1/local/automl/jobs') as again:
+                panel.get_by_role('button',name='Xác nhận chạy AutoML').click()
+            assert again.value.ok
+            second = again.value.json()['id']
+            assert second != submitted[0]
+            api.wait_for_job({"id": second, "kind": "automl"}, timeout=30)
         panel.get_by_role('button',name='Mở dự án mới').click()
         expect(page.get_by_role('combobox',name='Chọn dự án')).to_contain_text('AutoML')
         page.set_viewport_size(DESKTOP)
