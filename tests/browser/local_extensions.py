@@ -768,7 +768,7 @@ def file_restore(page, python, root, *, lost_ack=False):
                     uploads.append(request.url)
             page.on("request", watch_upload)
             page.route("**/api/v1/system/restore-file/*/confirm?*", lose_confirm, times=1)
-            page.route("**/api/v1/system/restore-file/operations/*", lambda route: route.abort(), times=2)
+            page.route("**/api/v1/system/restore-file/operations/*", lambda route: route.abort(), times=1)
         card.get_by_role("button", name="Xác nhận khôi phục").click()
         if lost_ack:
             expect(card.get_by_role("button", name="Tra cứu kết quả")).to_be_visible()
@@ -779,13 +779,13 @@ def file_restore(page, python, root, *, lost_ack=False):
             saved_entries = page.evaluate("() => Object.entries(localStorage).filter(([key]) => key.startsWith('neurostudio-restore-'))")
             # Discard an in-flight read without letting its late reply lock the form.
             held = []
-            page.route("**/api/v1/system/restore-file/operations/*", held.append, times=1)
+            page.route("**/api/v1/system/restore-file/operations/*", lambda route: held.append(route), times=1)
             with page.expect_request("**/api/v1/system/restore-file/operations/*"):
                 card.get_by_role("button", name="Tra cứu kết quả").click()
             card.get_by_role("button", name="Bỏ theo dõi trên trình duyệt").click()
             with page.expect_response("**/api/v1/system/restore-file/operations/*"):
-                held[0].fulfill(json={"id": restores[0], "state": "RUNNING", "folder": "late", "restored": False})
-            page.wait_for_timeout(150)
+                intercepted(page, held).fulfill(json={"id": restores[0], "state": "RUNNING", "folder": "late", "restored": False})
+            page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
             expect(check).to_be_visible()
             page.evaluate("entries => entries.forEach(([k,v]) => localStorage.setItem(k,v))", saved_entries)
             page.reload()
