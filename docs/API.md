@@ -360,3 +360,9 @@ Hai probe nằm **ngoài** tiền tố `/api/v1`, dùng Host đã cấu hình, k
 Phân loại hỗ trợ LogisticRegression, DecisionTree, RandomForest và metric accuracy_mean hoặc macro_f1_mean. Hồi quy hỗ trợ Ridge, DecisionTreeRegressor, RandomForestRegressor và metric r2_mean hoặc neg_rmse_mean. Cả bốn chọn giá trị lớn hơn. Số fold từ 2–5, ngân sách 10–600 giây, 2–12 ứng viên với ít nhất một ứng viên mỗi họ.
 
 Kết quả schema 1 chứa danh sách ứng viên qua registry, thứ tự cố định theo seed, số lần fit tối đa và plan_hash. Thay ngân sách, cấu hình nguồn hoặc bản dựng làm mất hiệu lực hash. Worker sẽ kiểm tra nội dung CSV, split đã lưu và các nhóm trùng trước khi fit. Các mã từ chối gồm AUTOML_SOURCE, AUTOML_MANIFEST, AUTOML_TASK, AUTOML_FAMILIES và lỗi schema đầu vào.
+
+### Chạy AutoML và đọc báo cáo
+
+`POST /api/v1/local/automl/jobs` nhận ý định xem trước, `plan_hash` và `idempotency_key`. Server tính lại kế hoạch. Cùng khóa và ý định trả cùng job, khác ý định trả 409. AutoML chỉ chạy local, không thuộc danh sách task cho phép của worker tài khoản.
+
+Worker kiểm hash nội dung, hash và độ phủ split đã lưu. Fold chỉ dùng tập train gốc, nhóm đặc trưng trùng luôn đi cùng nhau. Mỗi fold tạo pipeline mới, chạy một luồng CPU. Báo cáo schema 1 ở result của job, được ghi nguyên tử sau từng fold, chứa hash fold, số mẫu, điểm, thời gian và phiên bản thư viện. Không chứa chỉ số dòng hoặc dữ liệu gốc. Chỉ ứng viên đủ fold và điểm hữu hạn được xếp hạng. Hòa điểm giữ thứ tự kế hoạch. reason phân biệt COMPLETED, BUDGET_EXHAUSTED, CANCELLED và FAILED. Nếu supervisor phải dừng tiến trình khi kẹt trong fit, cần đọc trạng thái cuối của job cùng bản báo cáo gần nhất.

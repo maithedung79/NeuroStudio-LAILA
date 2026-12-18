@@ -123,7 +123,9 @@ def routes(store, supervisor, *, enable_jobs=False):
             if current['plan_hash'] != body.plan_hash:
                 raise Conflict('AUTOML_PLAN_CHANGED')
             source = store.job(body.source_run)
-            return supervisor.submit(store, 'automl', dict(plan=current, source_spec=source['spec'],
+            job = supervisor.submit(store, 'automl', dict(plan=current, source_spec=source['spec'],
                 source_directory=str(store.root / 'runs' / source['id']), timeout_seconds=body.budget_seconds+3),
                 source['project_id'], source['id'], 'automl-'+body.idempotency_key)
+            supervisor.ready(job['id'])
+            return job
     return router

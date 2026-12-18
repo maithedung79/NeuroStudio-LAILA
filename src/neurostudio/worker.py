@@ -93,6 +93,10 @@ def main(directory=None, *, on_event=None):
             from neurostudio.exploration_export import export_exploration
             archive=export_exploration(task['run_directory'],task['output_directory'])
             atomic_json(out/'result.json',dict(url=f"/api/v1/runs/{Path(task['run_directory']).name}/download",bytes=archive.stat().st_size))
+        elif kind=='automl':
+            from neurostudio.engine.automl import automl
+            emit('status', dict(state='RUNNING'))
+            automl(task,out,emit,control)
         elif kind=='study':
             emit('status',dict(state='RUNNING'))
             from neurostudio.engine.study import study
