@@ -18,6 +18,8 @@ import { ProjectSwitcher } from './ProjectSwitcher';
 import { AboutUs, PrivacyPage, UserGuide } from './ProductPages';
 import { TaskManager } from './TaskManager';
 import { terminal } from './jobLabels';
+import { ContextHelp } from './ContextHelpPanel';
+import type { HelpFacts } from './contextHelp';
 import { AutomlPanel } from './AutomlPanel';
 import { CsvPreflightDialog } from './CsvPreflightDialog';
 import { csvCheckKey, type CsvPreflight } from './csvPreflight';
@@ -107,6 +109,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
 
   const [historySource, setHistorySource] = useState<SavedProjectRecord | null>(null);
   const [offlineLesson, setOfflineLesson] = useState('');
+  const helpReturn = useRef<{page:string;lab:number}|null>(null);
   const [explorationStart, setExplorationStart] = useState<{ id: string; target: string }>();
   const [retry, setRetry] = useState(0);
   const [deleteTarget, setDeleteTarget] = useState<SavedProjectRecord | null>(null);
@@ -1118,6 +1121,33 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
           ? 'CPU · ML'
           : txt('Môi trường', 'Environment');
 
+  const helpFeatures = profile?.columns?.filter(column => column.name !== draft?.data.target && (!draft?.data.features.length || draft.data.features.includes(column.name)));
+  const helpCounts = Object.values(profile?.class_counts || {});
+  const helpFacts: HelpFacts = {
+    screen: page === 'setup' ? 'setup' : page === 'studio' ? lab === 0 ? 'data' : lab === 2 ? 'training' : lab === 3 ? 'evaluation' : 'other' : 'other',
+    task: draft?.task, loading: !profile,
+    targetExists: profile?.columns ? profile.columns.some(column => column.name === draft?.data.target) : undefined,
+    targetMissing: profile?.target_missing,
+    featureCount: helpFeatures?.length,
+    missingInputs: helpFeatures?.reduce((total,column) => total + column.missing, 0),
+    duplicates: !draft?.data.features.length ? profile?.feature_duplicates : undefined,
+    minorityRatio: helpCounts.length >= 2 ? Math.min(...helpCounts)/Math.max(...helpCounts) : undefined,
+    active, hasMetric: metrics.length > 0,
+    comparisonReason: compare && run && (compare.manifest?.split_hash !== run.manifest?.split_hash || !compare.manifest?.split_hash || compare.manifest?.dataset_hash !== run.manifest?.dataset_hash || !compare.manifest?.dataset_hash || compare.spec.project?.task !== run.spec.project?.task || compare.spec.project?.data.target !== run.spec.project?.data.target) ? 'SOURCE_MISMATCH' : undefined,
+  };
+  const helpKey = [workspaceScope, record?.id, draft?.data.dataset_id, draft?.data.target, draft?.task, run?.id].join('|');
+  function focusHelp(field: string) {
+    const current = recordRef.current?.id;
+    const target = draftRef.current?.data.target;
+    const dataset = draftRef.current?.data.dataset_id;
+    if (field === 'backup-help') navigate('setup');
+    else { navigate('studio'); setLab(field === 'training-log' ? 2 : field === 'comparison-help' ? 3 : 0); }
+    window.setTimeout(() => {
+      if (current !== recordRef.current?.id || target !== draftRef.current?.data.target || dataset !== draftRef.current?.data.dataset_id) return;
+      (document.getElementById(field) || document.getElementById('main-content'))?.focus();
+    }, 0);
+  }
+
   if (!ready) {
     return (
       <div className="loading">
@@ -1214,6 +1244,14 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
         )}
         <main id="main-content" tabIndex={-1}>
           <WorkspaceHeader prefs={props} nav={nav} name={draft?.name} device={device} />
+          {['studio','setup'].includes(page) && <ContextHelp key={helpKey} facts={helpFacts} scope={workspaceScope} follow={focusHelp} lesson={id => {
+            helpReturn.current = {page,lab}; setLessonPath(id); navigate('learn');
+          }} />}
+          {page === 'learn' && helpReturn.current && <button className="secondary" onClick={() => {
+            const previous = helpReturn.current; helpReturn.current = null;
+            if (previous) { navigate(previous.page); setLab(previous.lab); window.setTimeout(()=>document.getElementById('main-content')?.focus(),0); }
+          }}>{txt('Quay lại công việc', 'Return to your work')}</button>}
+
         {resourceErrors.map(path => <div className="banner warning" key={path} role="status" data-resource={path}>
           {txt('Chưa tải được tài nguyên phụ', 'Supporting resource unavailable')} {({
             '/templates': txt('Mẫu dự án', 'Project templates'),

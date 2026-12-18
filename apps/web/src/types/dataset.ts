@@ -43,6 +43,7 @@ export interface DatasetProfile {
   correlation_policy?: string;
   preview?: DatasetPreviewRow[] | string[];
   duplicates?: number;
+  feature_duplicates?: number;
   warnings?: string[];
   target_missing?: number;
   resolutions?: Record<string, number>;

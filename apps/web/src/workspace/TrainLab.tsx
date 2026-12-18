@@ -101,7 +101,7 @@ export function TrainLab({
     <>
       <div className={'training-layout' + (run ? ' has-run' : '')}>
         <TrainingSettings draft={draft} edit={edit} registry={registry} gpus={gpuOptions} />
-        <div className="training-main">
+        <div id="training-log" tabIndex={-1} className="training-main">
           <section className="run-status card" role="status">
             <div>
               <span className={'pill ' + (run?.state === 'COMPLETED' ? 'mint' : '')}>
