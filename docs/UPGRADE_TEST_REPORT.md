@@ -1,0 +1,21 @@
+# Kiểm tra cài cạnh #140
+
+Mốc gốc: `6ad0dc0`, đầu nhánh PR #156. Thay đổi được kiểm tra ở commit chứa báo cáo này; xem SHA chính xác trên PR. Máy Windows x64, Python 3.12.10, Node 24.13.1. Không sử dụng VPS, dữ liệu thật hoặc khóa phát hành thật.
+
+| Kiểm tra | Quan sát |
+|---|---|
+| `pytest -q -rs` | 378 đạt, 29 bỏ qua, 7 cảnh báo, 360 giây. Chạy trước các sửa cuối của probe và thêm ca CLI; nhóm bị ảnh hưởng đã chạy lại bên dưới. Các ca bỏ qua cần Linux/broker/Docker/PyTorch. |
+| `pytest -q tests/test_side_by_side_upgrade.py tests/test_maintenance.py tests/test_local3_install_and_backup.py tests/test_restore_files.py tests/test_backup_prune.py tests/test_update_verify.py` | 69 đạt, 3 bỏ qua; cảnh báo Starlette/AnyIO có sẵn. |
+| `ruff check src tests scripts hatch_build.py`, `git diff --check`, `uv build --wheel` | Đạt. |
+| Xem trước hai lần | Không tạo đích, không thay đổi kho; cộng dự trù dung lượng trên cùng ổ. SQLite đọc metadata bằng immutable, từ chối WAL chưa checkpoint. |
+| Gián đoạn ở 6 checkpoint | Kho cũ và tệp canh còn nguyên; chạy lại vào đích cũ bị từ chối. |
+| Gói bị tráo, thiếu chỗ, kho bận, đích trùng, checksum có sẵn | Từ chối trước cài; không ghi đè tệp canh. |
+| Tiêm lỗi sao lưu/cài/restore/probe | Kho cũ còn nguyên; giữ ZIP + sidecar đã hoàn tất. Đây là lỗi tiêm trong test, không phải rút ổ đĩa hay làm đầy ổ thật. |
+| Bộ cài tabular Windows thật | ZIP 125044012 byte, SHA-256 `4d5dabec1e131136908b9c28921d68304ed7d79aaa0d9663bab5a7e29adc1918`, Build ID đích `0.0.1b1+f4cf1ebf47d3`. Khóa Ed25519 thử sinh trong RAM; chữ ký, metadata và khóa công khai chỉ trong thư mục tạm. |
+| `python tests/ops/side_by_side_upgrade.py --bundle <ZIP thử>` | PASS: hai revision, hai lượt CSV, hash dữ liệu và evaluation khớp; ghi tiến độ bài học; chạy inference và train mới trên kho sao chép; quay về bản cũ thấy kết quả ban đầu; mở lại bản mới đạt. Digest kho nguồn giữ nguyên trước khi mở lại bản cũ. |
+
+Bài bộ cài dùng thư mục Unicode có khoảng trắng, không quyền quản trị, hai môi trường Python độc lập. Cài dependencies bằng uv offline/no-index/python-downloads=never từ ZIP. Máy vẫn có kết nối mạng; **chưa chứng minh máy đích thực sự ngắt mạng**. Chưa chạy Linux thật, profile analysis/cpu, trình duyệt nâng cấp, ma trận máy sạch hoặc người mới. Gói thử được tạo trong checkout đang phát triển, không phải wheel sạch của commit cuối; không dùng Build ID thử này làm mã phát hành chính thức. Wheel cuối đã dựng thành công riêng.
+
+Hai lỗi được bài thật tìm ra và sửa: chọn nhầm python.exe mẫu của venv trong gói Windows; probe thiếu cookie phiên local. Ca CLI bổ sung phát hiện stdout cp1252 lỗi khi đường dẫn tiếng Việt; JSON CLI giờ escape Unicode, vẫn giữ nguyên giá trị khi đọc JSON.
+
+Phục hồi sau gián đoạn hiện dùng **lượt mới với các đích mới**, giữ nguyên thư mục dở để kiểm tra; chưa có tiếp tục cài vào cùng đích hoặc xóa tự động. Nhật ký có mốc và danh sách đường dẫn do công cụ tạo nhưng không được dùng làm lệnh xóa. Chưa đủ điều kiện đóng #56/#68 hoặc phát hành bộ cài có chữ ký thật. Hướng dẫn và mã lỗi ở [SIDE_BY_SIDE_UPGRADE.md](SIDE_BY_SIDE_UPGRADE.md).
