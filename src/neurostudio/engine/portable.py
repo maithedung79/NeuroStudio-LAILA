@@ -709,7 +709,7 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
             else:
                 if not parent_best.exists():raise ValueError('BEST_CHECKPOINT_MISSING: Thiếu best checkpoint của lần chạy trước.')
                 previous_best=torch.load(parent_best,map_location='cpu',weights_only=False)
-                if previous_best.get('epoch',state['epoch']+1)>state['epoch'] or previous_best.get('execution_hash',previous_best.get('spec_hash'))!=state.get('execution_hash',state['spec_hash']) or previous_best.get('best')!=state['best'] or previous_best.get('bad')!=0 or previous_best.get('dataset_hash')!=state['dataset_hash'] or previous_best.get('split_hash')!=state['split_hash'] or (best_epoch is not None and previous_best.get('epoch')!=best_epoch):raise ValueError('BEST_CHECKPOINT_INCONSISTENT: Best checkpoint không khớp last checkpoint.')
+                if previous_best.get('epoch',state['epoch']+1)>state['epoch'] or previous_best.get('best')!=state['best'] or previous_best.get('bad')!=0 or previous_best.get('dataset_hash')!=state['dataset_hash'] or previous_best.get('split_hash')!=state['split_hash'] or (best_epoch is not None and previous_best.get('epoch')!=best_epoch):raise ValueError('BEST_CHECKPOINT_INCONSISTENT: Best checkpoint không khớp last checkpoint.')
                 best_epoch=previous_best['epoch']
                 if parent_best.resolve()!=(out/'best.pt').resolve():
                     import shutil

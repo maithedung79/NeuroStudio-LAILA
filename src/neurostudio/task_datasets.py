@@ -145,7 +145,7 @@ def create_series_csv(csv_path,destination,value_column='value',time_column='',w
     import pandas as pd
     import numpy as np
     from .engine.tasks import save_json
-    try:frame=pd.read_csv(csv_path,encoding='utf-8-sig',dtype=None)
+    try:frame=pd.read_csv(csv_path,encoding='utf-8-sig')
     except (pd.errors.ParserError,pd.errors.EmptyDataError,UnicodeDecodeError,OSError) as e:raise ValueError(f'CSV_FORMAT: Không đọc được CSV chuỗi thời gian ({e}).') from e
     if not 50<=len(frame)<=250000 or value_column not in frame:raise ValueError('SERIES_DATA: Cần 50–250.000 dòng theo thứ tự thời gian và đúng cột giá trị số.')
     try:values=pd.to_numeric(frame[value_column],errors='raise').to_numpy(dtype=float)
