@@ -1,6 +1,6 @@
 """Validate a CSV with the same target and split rules as training, without fitting."""
 from .data import profile
-from .portable import audit_duplicate_splits, digest, resolved_splits, tabular_data, verify_dataset
+from .portable import audit_duplicate_splits, resolved_splits, tabular_data, verify_dataset, row_identities
 
 
 def csv_preflight(project, dataset):
@@ -25,7 +25,7 @@ def csv_preflight(project, dataset):
         frame, target, _ = tabular_data(project, dataset)
         data = {**project['data'], 'stratify': False} if project['task'] == 'regression' else project['data']
         splits = resolved_splits(target, data, project['training']['seed'], dataset)
-        audit_duplicate_splits(frame.astype(str).apply(lambda row: digest(row.tolist()), axis=1).tolist(), splits)
+        audit_duplicate_splits(row_identities(frame).tolist(), splits)
         report['split_counts'] = {key: len(value) for key, value in splits.items()}
     except ValueError as exc:
         code = str(exc).split(':', 1)[0]

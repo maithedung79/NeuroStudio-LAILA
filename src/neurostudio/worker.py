@@ -62,7 +62,10 @@ def main(directory=None, *, on_event=None):
             from neurostudio.engine.tasks import load_dataset
             if task.get('series_csv'):path=create_series_csv(task['series_csv'],task['directory'],task['value_column'],task.get('time_column',''),task['window'],task['horizon'])
             elif task.get('demo_task'):path=create_demo(task['directory'],task['demo_task'],control)
-            elif task.get('adapt_source'):path=adapt_dataset(task['adapt_source']['path'],task['directory'],task['adapt_task'],control)
+            elif task.get('adapt_source'):
+                source=task['adapt_source']
+                if file_hash(source['path'])!=source['hash']:raise ValueError('DATASET_CHANGED: Manifest dataset đã thay đổi.')
+                path=adapt_dataset(source['path'],task['directory'],task['adapt_task'],control)
             elif task.get('source_images'):path=create_image_task(task['source_images'])
             elif Path(task['archive']).suffix=='.csv':path=create_text_csv(task['archive'],task['directory'],task.get('text_column','text'),task.get('target_column','label'))
             else:path=extract_bundle(task['archive'],task['directory'])
@@ -71,6 +74,7 @@ def main(directory=None, *, on_event=None):
             atomic_json(out/'result.json',dict(dataset=desc))
         elif kind=='task_study':
             from neurostudio.engine.tasks import study
+            if file_hash(task['dataset']['path'])!=task['dataset']['hash']:raise ValueError('DATASET_CHANGED: Manifest dataset đã thay đổi.')
             emit('status',dict(state='RUNNING'));study(task['candidates'],task['dataset']['path'],out,emit,control)
         elif kind=='task_train':
             from neurostudio.engine.tasks import train

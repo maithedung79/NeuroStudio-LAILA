@@ -144,6 +144,22 @@ def resolved_splits(y,data,seed,descriptor):
     return splits
 
 
+def row_identities(frame):
+    """Typed feature identities; equal numeric values share a representation."""
+    import pandas as pd
+    numeric=set(frame.select_dtypes(include='number').columns)
+    def value(column, item):
+        if pd.isna(item):return ['missing']
+        if column in numeric:
+            # Canonicalize 0/-0 and integral floats without rounding large integers.
+            key=str(int(item)) if math.isfinite(item) and item==int(item) else str(item)
+            return ['number',key]
+        return ['category',str(item)]
+    columns={c:frame[c].map(lambda item:value(c,item)) for c in frame.columns}
+    canonical=pd.DataFrame(columns,index=frame.index)
+    return pd.Series([digest(list(row)) for row in canonical.itertuples(index=False,name=None)],index=frame.index)
+
+
 def tabular_frame(descriptor, *, nrows=None):
     """Expose the same named columns to the data preview and the exported trainer."""
     import pandas as pd
@@ -154,7 +170,7 @@ def tabular_frame(descriptor, *, nrows=None):
     if descriptor["kind"] == "diabetes":
         from sklearn.datasets import load_diabetes
         return load_diabetes(as_frame=True).frame
-    return pd.read_csv(descriptor["path"], nrows=nrows, encoding="utf-8-sig")
+    return pd.read_csv(descriptor["path"], nrows=nrows, encoding="utf-8-sig", dtype=descriptor.get("csv_dtypes"))
 
 
 def tabular_data(spec, descriptor):
@@ -472,10 +488,15 @@ def verify_dataset(descriptor):
         return h.hexdigest()
     if descriptor['kind']=='csv' and sha(descriptor['path'])!=descriptor['hash']:
         raise ValueError('DATASET_CHANGED: File dữ liệu đã thay đổi. Nhập thành version mới.')
-    if descriptor.get('inventory_path'):
-        if sha(descriptor['inventory_path'])!=descriptor['inventory_hash']:raise ValueError('DATASET_CHANGED: Inventory đã thay đổi.')
-        inventory=json.loads(Path(descriptor['inventory_path']).read_text(encoding='utf-8'))
-        current={str(p.relative_to(descriptor['path'])) for p in Path(descriptor['path']).glob('*/*') if p.is_file()}
+    if descriptor.get('inventory_path') or 'inventory' in descriptor:
+        if descriptor.get('inventory_path'):
+            if sha(descriptor['inventory_path'])!=descriptor['inventory_hash']:raise ValueError('DATASET_CHANGED: Inventory đã thay đổi.')
+            inventory=json.loads(Path(descriptor['inventory_path']).read_text(encoding='utf-8'))
+        else:
+            inventory=descriptor['inventory']
+            if digest(inventory)!=descriptor['inventory_digest']:raise ValueError('DATASET_CHANGED: Inventory đã thay đổi.')
+        inventory={name.replace(chr(92),'/'):expected for name,expected in inventory.items()}
+        current={p.relative_to(descriptor['path']).as_posix() for p in Path(descriptor['path']).glob('*/*') if p.is_file()}
         if current!=set(inventory):raise ValueError('DATASET_CHANGED: Danh sách ảnh đã thay đổi.')
         for name,expected in inventory.items():
             if sha(Path(descriptor['path'])/name)!=expected:raise ValueError('DATASET_CHANGED: Nội dung ảnh đã thay đổi.')
@@ -511,6 +532,11 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
         try:manifest["versions"][name]=metadata.version(name)
         except metadata.PackageNotFoundError:pass
     manifest["dataset_kind"] = descriptor["kind"]
+    if descriptor['kind']=='images':
+        inventory={p.relative_to(descriptor['path']).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in Path(descriptor['path']).glob('*/*') if p.is_file()}
+        dump(out/'image-inventory.json',inventory)
+        manifest['image_inventory_digest']=digest(inventory)
+
     if descriptor["kind"] in ("iris", "diabetes"):
         # The built-in descriptor is a version label, not a content hash.
         raw = tabular_frame(descriptor).to_csv(index=False, lineterminator="\n").encode("utf-8")
@@ -522,7 +548,7 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
         frame,y,labels=tabular_data(spec,descriptor)
         splits=resolved_splits(y,{**spec["data"],"stratify":False} if spec.get("task")=="regression" else spec["data"],t["seed"],descriptor)
         # Duplicates can inflate validation/test scores; fail rather than silently leak.
-        audit_duplicate_splits(frame.astype(str).apply(lambda r:digest(r.tolist()),axis=1).tolist(),splits)
+        audit_duplicate_splits(row_identities(frame).tolist(),splits)
         feature_dtypes=tabular_inference.feature_dtypes(frame)
         manifest["feature_dtypes_version"]=tabular_inference.FEATURE_DTYPES_VERSION
         dump(out/"splits.json",splits);manifest.update(effective_device="cpu",fallback_reason="scikit-learn CPU backend",split_hash=digest(splits),labels=labels,features=frame.columns.tolist(),feature_dtypes=feature_dtypes)
@@ -575,7 +601,7 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
             import joblib
             frame,y,labels=tabular_data(spec,descriptor)
             splits=resolved_splits(y,{**spec["data"],"stratify":False} if is_regression else spec["data"],t["seed"],descriptor)
-            audit_duplicate_splits(frame.astype(str).apply(lambda r:digest(r.tolist()),axis=1).tolist(),splits)
+            audit_duplicate_splits(row_identities(frame).tolist(),splits)
             feature_dtypes=tabular_inference.feature_dtypes(frame)
             extra_manifest["feature_dtypes_version"]=tabular_inference.FEATURE_DTYPES_VERSION
             extra_manifest["features"]=frame.columns.tolist()
@@ -663,7 +689,7 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
         if t['scheduler']=='ReduceLROnPlateau':scheduler=torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer,mode='min',factor=t['gamma'],patience=t.get('scheduler_patience',3),min_lr=t.get('min_lr',0))
         scaler=torch.amp.GradScaler("cuda",enabled=amp)
         generator=torch.Generator().manual_seed(t["seed"])
-        start_epoch=0;best=-float('inf');bad=0
+        start_epoch=0;best=-float('inf');bad=0;best_epoch=None
         if resume:
             state=torch.load(resume,map_location=device,weights_only=False) # Only own, hash-checked local checkpoints.
             same=state.get("execution_hash",state["spec_hash"])==execution_digest(spec)
@@ -675,10 +701,19 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
             if not same or state["dataset_hash"]!=descriptor.get("hash") or state["split_hash"]!=digest(splits):raise ValueError("RESUME_INCOMPATIBLE: Config/dataset/split đã thay đổi.")
             if state.get("backend_version",torch.__version__).split('+')[0]!=torch.__version__.split('+')[0]:raise ValueError("RESUME_VERSION: Cần cùng phiên bản PyTorch để resume. Dùng inference export hoặc train mới khi đổi phiên bản.")
             parent_best=Path(resume).with_name('best.pt')
-            if not parent_best.exists():raise ValueError('BEST_CHECKPOINT_MISSING: Thiếu best checkpoint của lần chạy trước.')
-            if parent_best.resolve()!=(out/'best.pt').resolve():
-                import shutil
-                shutil.copy2(parent_best,out/'best.pt')
+            # last is durable before best is published. Recover an interrupted improvement
+            # from last itself, without rewriting the parent checkpoint directory.
+            best_epoch=state.get('best_epoch',state['epoch'] if state['bad']==0 else None)
+            if best_epoch==state['epoch']:
+                atomic_torch_save(out/'best.pt',state)
+            else:
+                if not parent_best.exists():raise ValueError('BEST_CHECKPOINT_MISSING: Thiếu best checkpoint của lần chạy trước.')
+                previous_best=torch.load(parent_best,map_location='cpu',weights_only=False)
+                if previous_best.get('epoch',state['epoch']+1)>state['epoch'] or previous_best.get('execution_hash',previous_best.get('spec_hash'))!=state.get('execution_hash',state['spec_hash']) or previous_best.get('best')!=state['best'] or previous_best.get('bad')!=0 or previous_best.get('dataset_hash')!=state['dataset_hash'] or previous_best.get('split_hash')!=state['split_hash'] or (best_epoch is not None and previous_best.get('epoch')!=best_epoch):raise ValueError('BEST_CHECKPOINT_INCONSISTENT: Best checkpoint không khớp last checkpoint.')
+                best_epoch=previous_best['epoch']
+                if parent_best.resolve()!=(out/'best.pt').resolve():
+                    import shutil
+                    shutil.copy2(parent_best,out/'best.pt')
             model.load_state_dict(state["model"]);optimizer.load_state_dict(state["optimizer"])
             if scheduler:
                 _restore_scheduler(scheduler, state["scheduler"])
@@ -705,9 +740,9 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
                     if t['scheduler']=='ReduceLROnPlateau':scheduler.step(va['loss'])
                     else:scheduler.step()
                 score=primary_score(va,t,task_name);improved=score>best
-                if improved:best=score;bad=0
+                if improved:best=score;bad=0;best_epoch=epoch+1
                 else:bad+=1
-                state=dict(backend_version=torch.__version__,model=model.state_dict(),optimizer=optimizer.state_dict(),scheduler=scheduler.state_dict() if scheduler else None,scaler=scaler.state_dict(),epoch=epoch+1,best=best,bad=bad,
+                state=dict(backend_version=torch.__version__,model=model.state_dict(),optimizer=optimizer.state_dict(),scheduler=scheduler.state_dict() if scheduler else None,scaler=scaler.state_dict(),epoch=epoch+1,best=best,bad=bad,best_epoch=best_epoch,
                     torch_rng=torch.get_rng_state(),cuda_rng=torch.cuda.get_rng_state_all() if device.type=="cuda" else None,numpy_rng=np.random.get_state(),python_rng=random.getstate(),loader_rng=generator.get_state(),
                     spec_hash=digest(spec),execution_hash=execution_digest(spec),dataset_hash=descriptor.get("hash"),split_hash=digest(splits))
                 atomic_torch_save(out/"last.pt",state)
@@ -903,7 +938,7 @@ def cross_validate_training(spec,descriptor,folds=5,control=lambda:None,deadline
     original=resolved_splits(y,{**spec['data'],'stratify':False} if regression else spec['data'],spec['training']['seed'],descriptor)
     source=np.asarray(original['train']);x=frame.iloc[source];target=y[source]
     if not regression and min(np.bincount(target))<folds:raise ValueError('CV_SAMPLES: Mỗi lớp trong train cần ít nhất số mẫu bằng số fold.')
-    groups=x.astype(str).apply(lambda row:digest(row.tolist()),axis=1).to_numpy()
+    groups=row_identities(x).to_numpy()
     grouped=len(set(groups))<len(groups)
     splitter=(StratifiedGroupKFold if grouped else StratifiedKFold)(n_splits=folds,shuffle=True,random_state=spec['training']['seed'])
     if regression:splitter=GroupKFold(n_splits=folds) if grouped else KFold(n_splits=folds,shuffle=True,random_state=spec['training']['seed'])

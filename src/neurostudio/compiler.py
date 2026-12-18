@@ -142,6 +142,25 @@ def export_run(run_dir,destination):
     is_tabular_like=spec["backend"]=="sklearn" or manifest.get("input_mode","image")!="image"
     descriptor={"kind":"iris","hash":manifest["dataset_hash"]} if spec["data"]["dataset_id"]=="iris" else {"kind":"diabetes","hash":manifest["dataset_hash"]} if spec["data"]["dataset_id"]=="diabetes" else {"kind":"cifar10" if spec["data"]["dataset_id"]=="cifar10" else "csv" if is_tabular_like else "images","path":"REPLACE_WITH_LOCAL_DATASET_PATH","hash":manifest["dataset_hash"]}
     if manifest.get('explicit_splits'):descriptor['splits']=json.loads((run_dir/'splits.json').read_text(encoding='utf-8'))
+    source=json.loads((run_dir/'task.json').read_text(encoding='utf-8')).get('dataset',{}) if (run_dir/'task.json').is_file() else {}
+    if source.get('csv_dtypes'):descriptor['csv_dtypes']=source['csv_dtypes']
+    if descriptor['kind']=='images':
+        from .engine.portable import digest
+        recorded=run_dir/'image-inventory.json'
+        if recorded.is_file():
+            inventory=json.loads(recorded.read_text(encoding='utf-8'))
+            if digest(inventory)!=manifest.get('image_inventory_digest'):raise ValueError('DATASET_CHANGED: Inventory đã thay đổi.')
+        else:
+            if not source.get('inventory_path'):raise ValueError('IMAGE_INVENTORY_MISSING: Không thể xuất gói đánh giá ảnh khi thiếu inventory nguồn.')
+            inventory_path=Path(source['inventory_path'])
+            if file_hash(inventory_path)!=source['inventory_hash']:raise ValueError('DATASET_CHANGED: Inventory đã thay đổi.')
+            inventory=json.loads(inventory_path.read_text(encoding='utf-8'))
+        descriptor.update(inventory={k.replace(chr(92),'/'):v for k,v in inventory.items()})
+        descriptor['inventory_digest']=digest(descriptor['inventory'])
+        # Historical runtimes must enforce the same guard without changing fitted weights.
+        from .engine import portable
+        with (dest/'runtime.py').open('a',encoding='utf-8') as runtime:
+            runtime.write('\n'+inspect.getsource(portable.verify_dataset)+'\n')
     atomic_json(dest/"dataset-source.json",descriptor)
     (dest/"README.md").write_text('''# Standalone Neuro Studio export
 Python 3.12. Install `python -m pip install -r requirements.txt`, then run `python inference.py` or `python -m pytest tests/test_inference.py`.
@@ -157,7 +176,7 @@ files can include row IDs, labels, predictions and errors. Inspect the contents 
 For image input, use `python inference.py --input input.json` with normalized CHW floats.
 For images, resize RGB to config.data.image_size, divide pixels by 255, then normalize (x-0.5)/0.5 if enabled; use CHW layout.
 `python train.py` retrains; `python evaluate.py` evaluates holdout. Before retraining or evaluating custom datasets, set `path` in `dataset-source.json` to your local dataset file (its SHA-256 is verified against `hash` in `dataset-source.json`; built-in Iris/Diabetes need no path edit).
-The raw dataset is not included. Image folders must have class_name/image.jpg layout. CIFAR-10 must already be downloaded to the indicated path.
+The raw dataset is not included. Image folders must have class_name/image.jpg layout; their relative file list and content checksums are verified against the exported inventory before training or evaluation. CIFAR-10 must already be downloaded to the indicated path.
 A CUDA torch version may require its corresponding official PyTorch wheel index. CPU inference is supported.
 Only load pipeline.joblib from your own trusted export: pickle/joblib can execute code. Never load an untrusted model artifact.
 Training is not guaranteed bitwise reproducible across hardware/library versions. Check manifest.json and splits.json.

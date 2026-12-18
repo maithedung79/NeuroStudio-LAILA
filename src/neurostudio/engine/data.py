@@ -30,6 +30,8 @@ def extract_images(archive, destination):
 
 def profile(descriptor, target="target"):
     import numpy as np
+    from .portable import verify_dataset
+    if descriptor.get('hash') or descriptor.get('inventory_path'):verify_dataset(descriptor)
     if descriptor["kind"] in {"iris", "diabetes", "csv"}:
         from .portable import tabular_frame
         frame = tabular_frame(descriptor, nrows=250001)

@@ -73,7 +73,8 @@ def feature_maps(directory,layer=None):
     captured=[]
     handle=model.layers[name].register_forward_hook(lambda module,args,output:captured.append(output.detach().cpu()))
     try:
-        sample=np.load(root/'sample.npy',allow_pickle=False)
+        shape=np.load(root/'sample.npy',allow_pickle=False,mmap_mode='r').shape
+        sample=np.linspace(-1,1,num=int(np.prod(shape)),dtype=np.float32).reshape(shape)
         with torch.inference_mode():model(torch.from_numpy(sample[None]).float())
     finally:handle.remove()
     maps=captured[0][0];images=[]
@@ -88,4 +89,4 @@ def feature_maps(directory,layer=None):
     gradients=[dict(layer=n,gradient_l2=float(p.grad.norm()),parameter_l2=float(p.detach().norm())) for n,p in model.named_parameters() if p.grad is not None]
     return dict(layer=name,shape=list(captured[0].shape),images=images,
         diagnostics=dict(predicted_class=predicted,saliency_image=saliency_image,gradient_norms=gradients,elapsed_seconds=time.perf_counter()-began,objective='Predicted-class logit sensitivity, CPU eval mode; not training loss gradients or a causal explanation.'),
-        note='Best checkpoint, one included validation sample, CPU eval mode. Each channel is normalized independently; color intensity is not comparable across channels.')
+        sample_source='synthetic_gradient',note='Best checkpoint, synthetic gradient input (not a validation sample), CPU eval mode. Each channel is normalized independently; color intensity is not comparable across channels.')
