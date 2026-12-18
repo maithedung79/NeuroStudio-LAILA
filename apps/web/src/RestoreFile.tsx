@@ -138,7 +138,7 @@ export function RestoreFile({api,current}:{api:StudioApi;current:string}){
     {stage==='complete'&&<div role="status">
       <strong>{tr('Đã khôi phục vào kho mới.','Restored to a new workspace.')}</strong>
       <p>{tr('Dừng ứng dụng, chạy lại launcher cá nhân với tham số bên dưới. Kho đang mở không tự đổi.','Stop the app and restart the personal launcher with this argument. The current workspace is unchanged.')}</p>
-      <code>--data-dir "{preview?.destination || current.replace(/[^/\\]+$/, folder)}"</code>
+      <code>--data-dir "{preview?.destination || current.replace(/[^/\\]+$/, () => folder)}"</code>
       <p>{tr('Quay lại kho cũ','Return to the original workspace')} · <code>--data-dir "{current}"</code></p>
       <button className="text-btn" onClick={()=>{move('idle');review(null)}}>{tr('Xong','Done')}</button>
     </div>}

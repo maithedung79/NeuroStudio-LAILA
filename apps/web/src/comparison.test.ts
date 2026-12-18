@@ -1,10 +1,17 @@
 import { epochRows, parameterDiff } from './comparison.js';
+import { datasetContentHash } from './datasetHash.js';
 import type { RunDetail, RunEvent } from './types/run.js';
 
 const loadTest = 'node:test' as string;
 const loadAssert = 'node:assert/strict' as string;
 const { test } = await import(loadTest);
 const { default: assert } = await import(loadAssert);
+test('report content hashes match Model Card and never use dataset version labels', () => {
+  assert.equal(datasetContentHash({dataset_sha256: 'a'.repeat(64), dataset_hash: 'sklearn-iris-v1'}), 'a'.repeat(64));
+  assert.equal(datasetContentHash({dataset_sha256: 'invalid', dataset_hash: 'b'.repeat(64)}), 'b'.repeat(64));
+  assert.equal(datasetContentHash({dataset_hash: 'sklearn-diabetes-v1'}), undefined);
+  assert.equal(datasetContentHash(), undefined);
+});
 
 function run(seed: number, c: number): RunDetail {
   return {spec: {project: {
