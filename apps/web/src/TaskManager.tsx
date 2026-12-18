@@ -6,6 +6,7 @@ import { getLanguage, t } from './i18n';
 import { statusNames, taskNames, terminal } from './jobLabels';
 import type { RunSummary } from './types';
 import { useRunHistory } from './useRunHistory';
+import { pollScheduler } from './pollScheduler';
 
 type Job = {
   id: string;
@@ -58,8 +59,13 @@ export function TaskManager({ api, jobs, onError, queue, queuePosition, compute,
       }
     }
     void poll();
-    const timer = setInterval(poll, 3000);
-    return () => { live = false; clearInterval(timer); };
+    const timer = pollScheduler(poll, () => document.visibilityState === 'hidden' ? 30000 : 3000, {
+      set: (cb, ms) => window.setTimeout(cb, ms),
+      clear: id => window.clearTimeout(id as number | undefined),
+    });
+    const wake = () => { if (document.visibilityState !== 'hidden') timer.refresh(); };
+    document.addEventListener('visibilitychange', wake);
+    return () => { live = false; timer.stop(); document.removeEventListener('visibilitychange', wake); };
   }, [api]);
 
   const history = useRunHistory({

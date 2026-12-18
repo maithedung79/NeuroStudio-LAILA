@@ -124,8 +124,12 @@ def switch_explorations(page, python: str, root: Path) -> None:
         expect(counts).to_have_count(4)
         with page.expect_event("requestfinished", predicate=lambda r: r == held[0].request):
             held[0].fulfill(response=response)
+        # This checks stale selection after reconciliation. Idle polling has a
+        # separate bounded-cadence test and need not follow a fixed 1.5s clock.
+        page.bring_to_front()
         for _ in range(2):
-            page.wait_for_event("response", predicate=lambda r: r.url.endswith("/api/v1/runs"))
+            with page.expect_response(lambda response: response.url.endswith("/api/v1/runs")):
+                page.evaluate("() => window.dispatchEvent(new Event('neurostudio-job-submitted'))")
         expect(download).to_have_count(0)
         expect(export).to_be_enabled()
 
@@ -170,8 +174,12 @@ def exploration_features(page, python: str, root: Path) -> None:
         page.route(path, lambda route: held.append(route))
         with page.expect_request(path):
             datasets.select_option(dataset_id)
+        # This checks stale selection after reconciliation. Idle polling has a
+        # separate bounded-cadence test and need not follow a fixed 1.5s clock.
+        page.bring_to_front()
         for _ in range(2):
-            page.wait_for_event("response", predicate=lambda r: r.url.endswith("/api/v1/runs"))
+            with page.expect_response(lambda response: response.url.endswith("/api/v1/runs")):
+                page.evaluate("() => window.dispatchEvent(new Event('neurostudio-job-submitted'))")
         assert len(held) == 1, "The same column lookup restarted on every job-list refresh"
         expect(form).to_contain_text("Đang đọc danh sách cột")
         expect(checks.get_by_role("checkbox")).to_have_count(0)

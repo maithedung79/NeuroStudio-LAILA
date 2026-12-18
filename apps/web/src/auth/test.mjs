@@ -18,7 +18,7 @@ try {
     'src/auth/client/http.test.ts', 'src/auth/bootstrap/session.test.ts',
     'src/projects/draftStorage.test.ts', 'src/tasks/validation.test.ts',
     'src/batchChunks.test.ts', 'src/runHistory.test.ts', 'src/graphAutoFix.test.ts',
-    'src/tabularPredictHelpers.test.ts', 'src/explorationHelpers.test.ts', 'src/comparison.test.ts');
+    'src/tabularPredictHelpers.test.ts', 'src/explorationHelpers.test.ts', 'src/comparison.test.ts', 'src/pollScheduler.test.ts');
   node('--experimental-strip-types', '--test', 'src/auth/ui/auth.test.mjs',
     join(output, 'auth/client/http.test.js'),
     join(output, 'auth/bootstrap/session.test.js'),
@@ -28,7 +28,7 @@ try {
     join(output, 'runHistory.test.js'),
     join(output, 'graphAutoFix.test.js'),
     join(output, 'tabularPredictHelpers.test.js'),
-    join(output, 'explorationHelpers.test.js'), join(output, 'comparison.test.js'));
+    join(output, 'explorationHelpers.test.js'), join(output, 'comparison.test.js'), join(output, 'pollScheduler.test.js'));
 } finally {
   rmSync(output, {force: true, recursive: true});
 }

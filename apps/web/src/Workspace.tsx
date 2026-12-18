@@ -18,6 +18,7 @@ import { ProjectSwitcher } from './ProjectSwitcher';
 import { AboutUs, PrivacyPage, UserGuide } from './ProductPages';
 import { TaskManager } from './TaskManager';
 import { terminal } from './jobLabels';
+import { pollScheduler } from './pollScheduler';
 import '@xyflow/react/dist/style.css';
 import {
   History,
@@ -139,6 +140,11 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
 
   const [jobs, setJobs] = useState<RunSummary[]>([]);
   const [run, setRun] = useState<RunDetail | null>(null);
+  const latestRun = useRef<RunDetail | null>(null);
+  latestRun.current = run;
+  const activeJobs = useRef(false);
+  activeJobs.current = jobs.some(job => !terminal.includes(job.state));
+  const pollRefresh = useRef<() => void>(() => {});
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [busy, setBusy] = useState(false);
   const [curriculum, setCurriculum] = useState<Curriculum | null>(null);
@@ -606,14 +612,17 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
         unloading = false;
       }, 3000);
     };
-    const timer = setInterval(async () => {
+    const scheduler = pollScheduler(async () => {
       if (polling || unloading) return;
       polling = true;
       try {
         const [j, s] = await Promise.all([api<RunSummary[]>('/runs'), api<SystemStatus>('/system/status')]);
+        if (unloading) return;
+        activeJobs.current = j.some(job => !terminal.includes(job.state));
         setJobs(j);
         setBackupJobs(j.filter((x) => x.kind === 'backup'));
         setSystem(s);
+        let selectedChanged = false;
         for (const job of j) {
           if (job.kind === 'inference' || job.kind === 'task_predict') continue; // The requesting panel owns prediction feedback.
           if ((job.state === 'FAILED' || job.state === 'CANCELLED' || job.state === 'INTERRUPTED') && !seen.current.has(job.id)) {
@@ -647,6 +656,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
           }
           clearImportRead(job.id);
           seen.current.add(job.id);
+          if (job.parent_id === selectedRun.current) selectedChanged = true;
           if (job.kind === 'doctor') setDoctor(detail.result as DoctorResult);
           if (job.kind === 'preview') setTransformPreview(detail.result as TransformPreview);
           if (job.kind === 'explain') setExplanation(detail.result as ExplanationResult);
@@ -679,7 +689,9 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
             await handleImportCompleted(job, detail);
           }
         }
-        if (selectedRun.current) {
+        const viewed = latestRun.current;
+        const summary = j.find(job => job.id === selectedRun.current);
+        if (selectedRun.current && (selectedChanged || !viewed || !terminal.includes(viewed.state) || (summary && (summary.updated !== viewed.updated || summary.state !== viewed.state)))) {
           const request = runRequest.current;
           try {
             const detail = await api<RunDetail>('/runs/' + selectedRun.current);
@@ -689,24 +701,43 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
           }
         }
       } catch (err) {
-        alertError(err);
+        if (!unloading) alertError(err);
+        throw err;
       } finally {
         polling = false;
       }
-    }, 1500);
+    }, () => document.visibilityState === 'hidden' ? 30000 : activeJobs.current ? 1500 : 10000, {
+      set: (callback, ms) => window.setTimeout(callback, ms),
+      clear: timer => window.clearTimeout(timer as number | undefined),
+    });
+    const refresh = () => { if (document.visibilityState !== 'hidden') scheduler.refresh(); };
+    pollRefresh.current = refresh;
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('online', refresh);
+    window.addEventListener('neurostudio-job-submitted', refresh);
+    const wake = () => { unloading = false; scheduler.resume(); refresh(); };
+    const hide = () => { unloading = true; scheduler.stop(); };
+    window.addEventListener('pageshow', wake);
     const stop = () => {
       unloading = true;
       window.clearTimeout(resumeTimer);
-      clearInterval(timer);
+      scheduler.stop();
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('online', refresh);
+      window.removeEventListener('neurostudio-job-submitted', refresh);
+      window.removeEventListener('pageshow', wake);
+      pollRefresh.current = () => {};
     };
     window.addEventListener('beforeunload', pauseForUnload);
-    window.addEventListener('pagehide', stop);
+    window.addEventListener('pagehide', hide);
     return () => {
       window.removeEventListener('beforeunload', pauseForUnload);
-      window.removeEventListener('pagehide', stop);
+      window.removeEventListener('pagehide', hide);
       stop();
     };
   }, [ready]);
+
+  useEffect(() => { if (activeJobs.current) pollRefresh.current(); }, [jobs.some(job => !terminal.includes(job.state))]);
 
   // Polling tracks the selected run across labs. Only TrainLab reads the log.
   // Re-entering it reloads the full history before opening a live stream.
