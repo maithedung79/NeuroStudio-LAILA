@@ -11,7 +11,14 @@ license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_WEB_LICENSES.
 readme = "README.md"
 authors = [{name = "LAILA Technical Team"}]
 requires-python = ">=3.12,<3.13"
-dependencies = ["fastapi==0.115.12", "pydantic==2.11.5", "uvicorn==0.34.2", "python-multipart==0.0.20", "psutil==7.0.0"]
+dependencies = [
+    "fastapi==0.115.12",
+    "pydantic==2.11.5",
+    "uvicorn==0.34.2",
+    "python-multipart==0.0.20",
+    "psutil==7.0.0",
+    "cryptography==51.0.1",
+]
 
 [project.urls]
 Homepage = "http://laila.thvphuong.id.vn/"
