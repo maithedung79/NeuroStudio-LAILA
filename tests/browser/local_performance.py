@@ -160,12 +160,12 @@ def native_idle(pw, args, url, home, run):
 def faults(page, url, run):
     held = []
     page.route("**/api/v1/curriculum", lambda r: held.append(r))
+    details = []
+    page.route("**/api/v1/runs/" + run, lambda r: details.append(r), times=1)
     page.goto(url, wait_until="domcontentloaded")
     route = intercepted(page, held)
     page.wait_for_timeout(3000)
     before = page.locator(".open-project").first.is_visible()
-    details = []
-    page.route("**/api/v1/runs/" + run, lambda r: details.append(r), times=1)
     route.continue_()
     detail = intercepted(page, details)
     page.wait_for_timeout(1700)
@@ -183,7 +183,8 @@ def faults(page, url, run):
     )
     with page.expect_response(lambda r: r.status == 500 and r.url.endswith("/events")):
         panel.get_by_role("button", name="Đối chiếu").click()
-    expect(panel.get_by_role("alert").first).to_be_visible()
+    failure = panel.locator(".comparison-status").get_by_role("button", name="Thử lại")
+    expect(failure.or_(panel.get_by_role("alert")).first).to_be_visible()
     return {
         "projects_before_curriculum": before,
         "events_500_detected": True,
@@ -236,9 +237,12 @@ def sample(page, url, api, ready, run, csv):
         nav(page, "Huấn luyện")
         start = time.perf_counter()
         page.get_by_role("button", name="Bắt đầu huấn luyện").click()
-        expect(
-            page.locator(".stat").filter(has_text="VAL ACCURACY").locator("strong")
-        ).to_have_text(re.compile(r"\d+.*%"), timeout=60000)
+        confirm = page.get_by_role("button", name="Xác nhận và huấn luyện")
+        score = page.locator(".stat").filter(has_text="VAL ACCURACY").locator("strong")
+        expect(confirm.or_(score).first).to_be_visible(timeout=60000)
+        if confirm.is_visible():
+            confirm.click(timeout=60000)
+        expect(score).to_have_text(re.compile(r"\d+.*%"), timeout=60000)
         times["metric"] = elapsed(start)
         expect(page.locator(".run-status .pill")).to_have_text("Hoàn tất")
     return dict(ms=times, traffic=traffic.result(), projects=len(projects), jobs=total)
