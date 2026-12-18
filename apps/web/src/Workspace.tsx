@@ -1351,7 +1351,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
                 )}{' '}
                 {id.slice(0, 8)}
               </span>
-              <button className="secondary" onClick={() => retryPausedImport(id)}>
+              <button className="secondary" onClick={() => { retryPausedImport(id); pollRefresh.current(); }}>
                 {txt('Lấy lại kết quả', 'Retrieve result')}
               </button>
             </div>
