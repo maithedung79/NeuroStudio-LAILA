@@ -63,14 +63,5 @@ export function MaintenancePanel({api, jobs, onError}: Props) {
              aria-label={t('Tải ZIP') + ' ' + label}>{t('Tải ZIP')}</a>}
       </div>;
     })}
-    <details>
-      <summary>{t('Cập nhật source ứng dụng')}</summary>
-      <ol>
-        <li>{t('Tạo backup workspace bằng mục bên dưới.')}</li>
-        <li>{t('Dừng launcher sau khi các job hoàn tất.')}</li>
-        <li>{t('Giải nén source mới vào thư mục riêng, giữ source cũ để rollback.')}</li>
-        <li>{t('Chạy launcher mới với cùng --data-dir. Khi cần rollback, dừng bản mới rồi chạy source cũ. Nếu schema không tương thích, restore backup sang workspace mới.')}</li>
-      </ol>
-    </details>
   </section>;
 }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,6 +11,94 @@ from tempfile import TemporaryDirectory
 from playwright.sync_api import expect, sync_playwright
 
 from web_journey import DESKTOP, browser_options, free_port, launch_browser, studio
+
+
+def check_upgrade_guide(page, url: str, output: Path) -> None:
+    """Receipt parsing never sends a file or invokes a maintenance API (#141)."""
+    output.mkdir(parents=True, exist_ok=True)
+    _open_nav(page, "System & setup")
+    guide = page.locator(".upgrade-guide")
+    expect(guide.get_by_role("heading", name="Update the application safely")).to_be_visible(timeout=30000)
+    status = page.request.get(url + "/api/v1/system/status").json()
+    page.wait_for_load_state("networkidle")  # Exclude setup's initial diagnostics request.
+    changes = []
+    page.on("request", lambda request: changes.append(request.method + " " + request.url.split("/api/v1/")[-1])
+            if request.url.startswith(url + "/api/") and request.method not in {"GET", "HEAD"} else None)
+    picker = guide.locator("input[type=file]")
+    receipt = dict(schema_version=1, operation_id="a" * 32, status="verified",
+                   previous_build_id="0.0.1b1+aaaaaaaaaaaa", build_id=status["build"]["build_id"],
+                   profile=status.get("engine_profile") or "tabular", engine_ready=True,
+                   workspace_digest=hashlib.sha256(status["data_directory"].encode()).hexdigest(),
+                   backup_sha256="b" * 64, release_sequence=2)
+
+    def choose(value):
+        picker.set_input_files(dict(name="receipt.json", mimeType="application/json",
+                                    buffer=json.dumps(value).encode()))
+
+    choose({**receipt, "build_id": "0.0.1b1+ffffffffffff"})
+    expect(guide.locator(".upgrade-comparison")).to_contain_text("Build ID: Different")
+    guide.screenshot(path=str(output / "upgrade-receipt-different.png"))
+    choose(receipt)
+    expect(guide.locator(".upgrade-comparison")).to_contain_text("Build ID: Matches")
+    expect(guide.locator(".upgrade-comparison")).to_contain_text("Copied workspace location: Matches")
+    guide.screenshot(path=str(output / "upgrade-receipt-match.png"))
+    page.evaluate("""() => {
+        window.originalFileText = File.prototype.text;
+        File.prototype.text = function() {
+            return this.name === 'stale.json' ? new Promise(resolve => { window.finishStaleReceipt = resolve; })
+                : window.originalFileText.call(this);
+        };
+    }""")
+    picker.set_input_files(dict(name="stale.json", mimeType="application/json", buffer=b"{}"))
+    choose(receipt)
+    expect(guide.locator(".upgrade-comparison")).to_contain_text("Build ID: Matches")
+    page.evaluate("text => window.finishStaleReceipt(text)", json.dumps({**receipt, "build_id": "0.0.1b1+ffffffffffff"}))
+    expect(guide.locator(".upgrade-comparison")).to_contain_text("Build ID: Matches")
+    page.evaluate("() => { File.prototype.text = window.originalFileText; }")
+    choose({**receipt, "workspace_digest": "f" * 64, "profile": "cpu"})
+    expect(guide.locator(".upgrade-comparison")).to_contain_text("Copied workspace location: Different")
+    for bad in ({**receipt, "schema_version": 9}, {**receipt, "build_id": "<img src=x onerror=alert(1)>"}):
+        choose(bad)
+        expect(guide.get_by_role("alert")).to_contain_text("unsupported format")
+        expect(guide.locator(".upgrade-comparison")).to_have_count(0)
+    picker.set_input_files(dict(name="large.json", mimeType="application/json", buffer=b" " * 65537))
+    expect(guide.get_by_role("alert")).to_be_visible()
+    picker.set_input_files([])
+    expect(guide).to_contain_text("No receipt loaded")
+    expect(guide.get_by_role("alert")).to_have_count(0)
+
+    guide.get_by_text("Before closing: checklist and offline commands", exact=True).press("Enter")
+    textarea = guide.locator("textarea")
+    expect(textarea).to_be_visible()
+    page.evaluate("Object.defineProperty(navigator, 'clipboard', {configurable: true, value: undefined})")
+    guide.get_by_role("button", name="Copy guide", exact=True).click()
+    expect(guide).to_contain_text("Clipboard blocked")
+    expect(textarea).to_be_focused()
+    assert textarea.evaluate("element => element.selectionEnd - element.selectionStart") > 100
+    with page.expect_download() as event:
+        guide.get_by_role("button", name="Save offline guide").click()
+    text = event.value.path().read_text(encoding="utf-8")
+    assert "CAN_DIEN" in text and "OLD APP + OLD WORKSPACE" in text
+    assert status["data_directory"] not in text
+    assert str(Path.home()) not in text
+    static_text = page.request.get(url + "/upgrade-guide.txt").text()
+    assert "ỨNG DỤNG CŨ + KHO CŨ" in static_text and "OLD APP + OLD WORKSPACE" in static_text
+    for width in (1440, 320):
+        page.set_viewport_size({"width": width, "height": 900})
+        for index in range(3):
+            page.locator(".appearance-switch button").nth(index).click()
+            _assert_no_horizontal_overflow(page, f"upgrade-{width}-theme-{index}")
+        guide.screenshot(path=str(output / f"upgrade-{width}-en.png"))
+    # Language changes retain the selected context and keep the guide readable.
+    page.locator("button.language-toggle").click()
+    expect(guide).to_contain_text("Nâng cấp ứng dụng an toàn")
+    expect(textarea).to_have_value(__import__("re").compile("NÂNG CẤP ỨNG DỤNG"))
+    guide.screenshot(path=str(output / "upgrade-320-vi.png"))
+    assert not changes, f"Guide created mutations: {changes}"
+    page.locator("button.language-toggle").click()
+    _open_nav(page, "About LAILA")
+    _open_nav(page, "System & setup")
+    expect(page.locator(".upgrade-guide")).to_contain_text("No receipt loaded")
 
 
 def _assert_no_horizontal_overflow(page, label: str) -> None:
@@ -211,6 +300,7 @@ def run_a11y_suite(page, url: str, tmp_dir: Path) -> None:
 
     assert not auth_calls, f"Unexpected auth calls in local mode: {auth_calls}"
     assert not errors, f"Uncaught page errors: {errors}"
+    check_upgrade_guide(page, url, tmp_dir / "upgrade-guide")
 
 
 def main() -> None:
