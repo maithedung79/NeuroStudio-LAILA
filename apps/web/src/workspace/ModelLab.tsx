@@ -128,7 +128,7 @@ export function ModelLab({
             <div className="section-head">
               <h3>Feature maps · best checkpoint</h3>
               <button className="secondary" onClick={() => act(() => api('/runs/' + run.id + '/feature-maps', {}))}>
-                {t('Xem mẫu validation')}
+                {txt('Xem với đầu vào minh họa', 'View illustrative input')}
               </button>
             </div>
             {featureMaps && (
