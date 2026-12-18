@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { StudioApi } from './auth/bootstrap/session';
+import { comparisonLoader, type ComparisonSlot } from './comparisonLoader';
 import { epochRows, parameterDiff, type Snapshot } from './comparison';
 import { reportHtml } from './ExperimentReport';
 import { getLanguage, t } from './i18n';
@@ -23,44 +24,41 @@ export function MultiRunComparison({ api, project, history, comparable }: Props)
   const [state, setState] = useState('');
   const [metric, setMetric] = useState('');
   const [query, setQuery] = useState<string[]>([]);
-  const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
-  const [error, setError] = useState(false);
+  const [slots, setSlots] = useState<ComparisonSlot[]>([]);
+  const loader = useRef<ReturnType<typeof comparisonLoader> | null>(null);
   const [axis, setAxis] = useState('');
   const active = query.length >= 2;
-  const loading = active && !snapshots.length && !error;
+  const loading = active && slots.some(slot => slot.detail === 'loading' || slot.detail === 'waiting');
   useEffect(() => {
+    setSlots([]);
     if (query.length < 2) return;
-    let current = true;
-    Promise.all(query.map(async id => {
-      const [run, events] = await Promise.all([
-        api<RunDetail>('/runs/' + id),
-        api<RunEvent[]>('/runs/' + id + '/events'),
-      ]);
-      if (run.project_id !== project || run.kind !== 'train' || run.id !== id) throw new Error('RUN_MISMATCH');
-      return { run, events };
-    })).then(results => { if (current) setSnapshots(results); })
-      .catch(() => { if (current) setError(true); });
-    return () => { current = false; };
+    const request = comparisonLoader(api, project, query, setSlots);
+    loader.current = request;
+    return () => { request.cancel(); loader.current = null; };
+
   }, [query, project, api]);
 
   function reset(ids: string[]) {
-    setSnapshots([]);
+    setSlots([]);
     setQuery([]);
-    setError(false);
     setSelected(ids);
     setAxis('');
   }
   const matches = history.filter(r =>
     (!state || r.state === state) && (!metric || r.metrics.includes(metric)) &&
     [r.title, r.id, r.model].join(' ').toLocaleLowerCase().includes(label.trim().toLocaleLowerCase()));
+  const snapshots: Snapshot[] = slots.filter(slot => slot.run).map(slot => ({run: slot.run!, events: slot.events ?? []}));
   const runs = snapshots.map(s => s.run);
+  const allDetails = query.length >= 2 && query.every(id => slots.some(slot => slot.id === id && slot.detail === 'ready'));
+  const missingHistory = slots.some(slot => slot.history !== 'ready');
   const warning = runs.slice(1).some(run => !comparable(runs[0], run));
   const changes = parameterDiff(runs);
   const displayed = axis || metric || (runs[0]?.manifest?.task === 'regression' ? 'rmse' : 'accuracy');
   const rows = epochRows(snapshots, displayed);
 
   function downloadReport() {
-    const html = reportHtml(runs, '', warning, getLanguage() === 'en');
+    if (!allDetails) return;
+    const html = reportHtml(runs, '', warning, getLanguage() === 'en').replace('</body>', (missingHistory ? '<p>' + tr('Thiếu một phần lịch sử. Báo cáo gồm chỉ số cuối của tất cả lượt đã chọn.', 'Some event history is unavailable. This report includes final scores for every selected run.') + '</p>' : '') + '</body>');
     const url = URL.createObjectURL(new Blob([html], {type:'text/html;charset=utf-8'}));
     const link = document.createElement('a');
     link.href = url;
@@ -95,13 +93,25 @@ export function MultiRunComparison({ api, project, history, comparable }: Props)
     </div>
     <div className="row spaced">
       <button className="secondary" disabled={selected.length < 2 || loading}
-        onClick={() => { setError(false); setSnapshots([]); setQuery([...selected]); setAxis(metric); }}>
+        onClick={() => { setSlots([]); setQuery([...selected]); setAxis(metric); }}>
         {loading ? tr('Đang tải…', 'Loading…') : tr('Đối chiếu', 'Compare selection')} ({selected.length}/6)
       </button>
       <button className="text-btn" onClick={() => reset([])}>{tr('Bỏ chọn tất cả', 'Clear selection')}</button>
     </div>
-    {error && <p role="alert">{tr('Không tải được lượt. Hãy chọn lại và thử lại.', 'Could not load runs. Check selection and retry.')}</p>}
-    {runs.length >= 2 && <>
+    {active && <div aria-live="polite" className="comparison-status">
+      {query.map((id, index) => {
+        const slot = slots.find(item => item.id === id);
+        return <div key={id} style={{borderLeft: '4px solid ' + colors[index], paddingLeft: 8}}>
+          <strong>{id.slice(0,8)}</strong>
+          {(['detail', 'history'] as const).map(part => <span key={part}> · {part === 'detail' ? tr('Chi tiết', 'Details') : tr('Nhật ký', 'History')}
+            {' '}{slot?.[part] === 'ready' ? tr('Đã tải', 'Loaded') : slot?.[part] === 'error' ? tr('Không tải được', 'Unavailable') : tr('Đang chờ', 'Waiting')}
+            {slot?.[part] === 'error' && <button className="text-btn" onClick={() => loader.current?.retry(id, part)}>{tr('Thử lại', 'Retry')}</button>}
+          </span>)}
+        </div>;
+      })}
+    </div>}
+    {active && !allDetails && <p role="status">{tr('Đối chiếu chưa đầy đủ. Chờ hoặc thử lại từng phần bị lỗi.', 'Comparison is incomplete. Wait or retry the unavailable parts.')}</p>}
+    {runs.length >= 1 && <>
       {warning && <p role="alert">{tr('Khác dữ liệu, mục tiêu hoặc cách chia tập. Không xếp hạng trực tiếp.',
         'Data, targets or splits differ or are unknown. Avoid direct ranking.')}</p>}
       <label>{tr('Đường cong theo epoch', 'Curve by epoch')}
@@ -119,7 +129,7 @@ export function MultiRunComparison({ api, project, history, comparable }: Props)
             <Tooltip labelFormatter={value => 'Epoch ' + value} />
             <Legend />
             {runs.map((r, i) => <Line key={r.id} name={r.id.slice(0, 8)} dataKey={'series'+i}
-              stroke={colors[i]} strokeWidth={2} strokeDasharray={i % 2 ? '6 3' : undefined}
+              stroke={colors[query.indexOf(r.id)]} strokeWidth={2} strokeDasharray={i % 2 ? '6 3' : undefined}
               isAnimationActive={false} dot={{r:3}} type="linear"/>)}
           </LineChart>
         </ResponsiveContainer>
@@ -127,21 +137,21 @@ export function MultiRunComparison({ api, project, history, comparable }: Props)
       <div className="table-scroll experiment-diff">
         <table>
           <caption>{tr('Chỉ số cuối và siêu tham số khác nhau', 'Final scores and hyperparameter differences')}</caption>
-          <thead><tr><th>{tr('Trường', 'Field')}</th>{runs.map(r => <th key={r.id}>{r.id.slice(0, 8)}</th>)}</tr></thead>
+          <thead><tr><th>{tr('Trường', 'Field')}</th>{query.map(id => <th key={id}>{id.slice(0, 8)}</th>)}</tr></thead>
           <tbody>
             {(['accuracy','macro_f1','mae','rmse','r2'] as const).map(key =>
               runs.some(r => r.evaluation?.[key] != null) && <tr key={key}>
                 <th>Validation · {names[key]}</th>
-                {runs.map(r => <td key={r.id}>{r.evaluation?.[key]?.toFixed(4) ?? '—'}</td>)}
+                {query.map(id => <td key={id}>{runs.find(r => r.id === id)?.evaluation?.[key]?.toFixed(4) ?? '—'}</td>)}
               </tr>)}
             {changes.map(({key, cells}) => <tr key={key}><th>{key}</th>
-              {cells.map((value,i) => <td key={runs[i].id}>{value}</td>)}</tr>)}
+              {query.map(id => <td key={id}>{cells[runs.findIndex(r => r.id === id)] ?? '—'}</td>)}</tr>)}
           </tbody>
         </table>
       </div>
       {!changes.length && <p>{tr('Không có khác biệt về siêu tham số.', 'No hyperparameter differences.')}</p>}
       <p>{tr('Báo cáo chứa tên dự án và nhãn lớp. Kiểm tra trước khi chia sẻ.', 'Review project names and class labels in the report before sharing.')}</p>
-      <button className="secondary" onClick={downloadReport}>{tr('Tải báo cáo so sánh A4', 'Download A4 comparison')}</button>
+      <button className="secondary" disabled={!allDetails} onClick={downloadReport}>{tr('Tải báo cáo so sánh A4', 'Download A4 comparison')}</button>
     </>}
   </details>;
 }
