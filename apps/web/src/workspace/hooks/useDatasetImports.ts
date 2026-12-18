@@ -28,7 +28,7 @@ interface UseDatasetImportsOptions {
   edit: (fn: (project: Project) => void) => void;
   addAndOpen: (entry: SavedProjectRecord) => void;
   setProjects: Dispatch<SetStateAction<SavedProjectRecord[]>>;
-  setDatasets: Dispatch<SetStateAction<DatasetDescriptor[]>>;
+  setTemplates: Dispatch<SetStateAction<TemplateMap>>;
   setJobs: Dispatch<SetStateAction<RunSummary[]>>;
   setProfile: Dispatch<SetStateAction<DatasetProfile | null>>;
   setBusy: Dispatch<SetStateAction<boolean>>;
@@ -50,7 +50,7 @@ export function useDatasetImports({
   edit,
   addAndOpen,
   setProjects,
-  setDatasets,
+  setTemplates,
   setJobs,
   setProfile,
   setBusy,
@@ -79,7 +79,9 @@ export function useDatasetImports({
   const buildImportedProject = useCallback(
     (image: boolean, task: TaskKind, data: DatasetDescriptor, preview?: DatasetProfile | null, preferredTarget?: string): Project => {
       const sourceTemplates = templatesRef.current;
-      const project = clone(sourceTemplates[image ? 'cifar10' : task === 'regression' ? 'regression' : 'iris']);
+      const template = sourceTemplates[image ? 'cifar10' : task === 'regression' ? 'regression' : 'iris'];
+      if (!template) throw Error(langTxt('Mẫu dự án chưa sẵn sàng. Hãy thử lại.', 'Project template is not ready. Please retry.'));
+      const project = clone(template);
       project.name = image
         ? t('Phân loại ảnh của tôi')
         : task === 'regression'
@@ -128,6 +130,15 @@ export function useDatasetImports({
       setBusy(true);
       try {
         const context = { page: navigationRef.current, draft: draftRef.current };
+        if (intent.mode === 'create') {
+          const key = intent.image ? 'cifar10' : intent.task === 'regression' ? 'regression' : 'iris';
+          if (!templatesRef.current[key]) {
+            const available = await api<TemplateMap>('/templates');
+            if (!available[key]) throw Error(langTxt('Mẫu dự án chưa sẵn sàng. Hãy thử lại.', 'Project template is not ready. Please retry.'));
+            templatesRef.current = available;
+            setTemplates(available);
+          }
+        }
         const job = await submit();
         importContext.current.set(job.id, context);
         seenRef.current.delete(job.id);
@@ -146,7 +157,7 @@ export function useDatasetImports({
         setBusy(false);
       }
     },
-    [draftRef, importErrorMessage, navigationRef, seenRef, setBusy, setError, setJobs, setNotice],
+    [api, draftRef, importErrorMessage, navigationRef, seenRef, setBusy, setError, setJobs, setNotice, setTemplates, templatesRef],
   );
 
   const upload = useCallback(
