@@ -1,0 +1,52 @@
+[
+  {
+    "pr": 197,
+    "branch": "fix/173-codex-uncovered-issue-regressions",
+    "sha": "fc34fe755a59480fec27837147c82993f5043846"
+  },
+  {
+    "pr": 196,
+    "branch": "fix/176-codex-account-archive-limits",
+    "sha": "af8120301b9a27f879ba4355fba72c888ebcc5d7"
+  },
+  {
+    "pr": 192,
+    "branch": "codex/168-169-report-and-restore-path",
+    "sha": "9902af2"
+  },
+  {
+    "pr": 180,
+    "branch": "codex/165-167-csv-validation",
+    "sha": "647b607037fdabb3d5fce4ebb5ffdf31707325f1"
+  },
+  {
+    "pr": 179,
+    "branch": "codex/171-172-split-integrity",
+    "sha": "64dc741ce6e12e916cb6eea854be3023a26db161"
+  },
+  {
+    "pr": 178,
+    "branch": "codex/162-automl-fold-integrity",
+    "sha": "e1d49e5ad6492874674040399e480bf11545794a"
+  },
+  {
+    "pr": 177,
+    "branch": "codex/159-161-import-races",
+    "sha": "79135db55463bdd956b5ebeb2ea3b20e73ba2938"
+  },
+  {
+    "pr": 170,
+    "branch": "codex/163-164-backup-retention",
+    "sha": "8042871451aa219a7d943f90aad8d5d0e0284c10"
+  },
+  {
+    "pr": 158,
+    "branch": "codex/141-upgrade-guidance",
+    "sha": "edce1862048bbba1d0754b265605f2009c58a710"
+  },
+  {
+    "pr": 157,
+    "branch": "codex/140-side-by-side-upgrade",
+    "sha": "f97e2180262d8313ff26e3e9cde3f92986a3282e"
+  }
+]
