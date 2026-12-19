@@ -84,6 +84,10 @@ def discover(directories):
             devices = data.get("devices")
             if not isinstance(devices, list) or len(devices) > 512:
                 raise ValueError("GPU_CDI_DEVICES")
+            common_edits = data.get("containerEdits", {})
+            if not isinstance(common_edits, dict) or not isinstance(common_edits.get("deviceNodes", []), list):
+                raise ValueError("GPU_CDI_NODES")
+            common_nodes = common_edits.get("deviceNodes", [])
             for item in devices:
                 if not isinstance(item, dict) or item.get("name") == "all":
                     continue
@@ -97,7 +101,9 @@ def discover(directories):
                 identity = sorted(str(node.get("hostPath") or node.get("path")) for node in nodes if isinstance(node, dict))
                 identity = data["kind"] + ":" + json.dumps(identity) if identity else selector
                 groups = set()
-                for node in nodes:
+                # Common render nodes need their groups too, but must not merge
+                # distinct per-device identities into a single shared-node lock.
+                for node in [*common_nodes, *nodes]:
                     if not isinstance(node, dict):
                         raise ValueError("GPU_CDI_NODES")
                     try:

@@ -1,4 +1,4 @@
-"""Read physical NVIDIA inventory without importing the ML runtime."""
+"""Read accelerator inventory without importing the ML runtime."""
 import csv
 import io
 from pathlib import Path
@@ -18,7 +18,8 @@ def hardware_inventory():
             index,name,memory,driver,capability=[part.strip() for part in row]
             gpus.append(dict(index=int(index),name=name,memory_mb=int(memory),driver=driver,capability=capability,backend='cuda'))
         profile=recommend_profile('\n'.join(f"{g['capability']},{g['driver']}" for g in gpus))
-        return dict(gpus=gpus,recommended_profile=profile,error=None)
+        if gpus:
+            return dict(gpus=gpus,recommended_profile=profile,error=None)
     except (OSError,subprocess.SubprocessError,ValueError):
         pass
     if sys.platform=='darwin' and platform.machine().lower() in {'arm64','aarch64'}:
@@ -43,10 +44,11 @@ def hardware_inventory():
                 backend='rocm' if 'VEN_1002' in vendor else 'xpu' if 'VEN_8086' in vendor else None
                 if backend:gpus.append(dict(index=sum(g['backend']==backend for g in gpus),name=item.get('Name') or backend,backend=backend))
         except (OSError,ValueError,TypeError,subprocess.SubprocessError):pass
-    preferred=next((name for name in ('rocm','xpu') if any(g['backend']==name for g in gpus)),'cpu')
+    supported=('rocm','xpu') if sys.platform=='linux' else ('xpu',)
+    preferred=next((name for name in supported if any(g['backend']==name for g in gpus)),'cpu')
     error=None
-    if preferred=='rocm' and sys.platform!='linux':
-        preferred='cpu';error='AMD ROCm profile requires Linux. This system can use CPU.'
+    if preferred=='cpu' and sys.platform!='linux' and any(g['backend']=='rocm' for g in gpus):
+        error='AMD ROCm profile requires Linux. This system can use CPU.'
     return dict(gpus=gpus,recommended_profile=preferred,error=error)
 
 

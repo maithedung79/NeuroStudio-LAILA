@@ -171,7 +171,7 @@ def select_profile(stack, image, profile, directory, label, *, device="auto", me
             finally:
                 if slot is not None:
                     slot.close()
-        if profile == "torch-gpu":
+        if profile == "torch-gpu" or device != "auto":
             raise ValueError("GPU_UNAVAILABLE: No compatible, unreserved CDI GPU passed the kernel probe.")
         profile = "torch-cpu"
         capabilities = probe_runtime(image, label, profile, require_limits=require_limits)
@@ -364,6 +364,13 @@ class Handler(socketserver.BaseRequestHandler):
                         reply["profile"] = self.server.profile
                         reply.update(getattr(self.server, "capabilities", {}))
                     wire.send(writer, reply)
+                    return
+                if header.get("op") == "run" and (
+                    header.get("profile", "tabular") != getattr(self.server, "profile", "tabular")
+                    or getattr(self.server, "profile", "tabular") == "torch-gpu" and
+                    header.get("backend") != self.server.capabilities.get("backend")
+                ):
+                    wire.send(writer, {"error": "WORKER_PROFILE_CHANGED"})
                     return
                 if header.get("op") != "run" or not self.server.slot.acquire(
                     blocking=False

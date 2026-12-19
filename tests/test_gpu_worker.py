@@ -215,3 +215,116 @@ def test_queued_job_retains_profile_change_reason_without_execution(tmp_path, mo
             assert not executed
         finally:
             supervisor.close()
+
+
+@pytest.mark.parametrize("profile,backend,requested,requested_backend", [
+    ("torch-cpu", "cpu", "torch-gpu", "cuda"),
+    ("torch-gpu", "cuda", "torch-cpu", "cpu"),
+    ("torch-gpu", "rocm", "torch-gpu", "cuda"),
+    ("torch-gpu", "cuda", None, None),
+])
+def test_broker_rechecks_capability_before_ack_or_container(monkeypatch, profile, backend, requested, requested_backend):
+    import socket
+    import threading
+    from types import SimpleNamespace
+    from neurostudio import transport
+
+    server = SimpleNamespace(profile=profile, capabilities={"backend": backend},
+                             stopping=threading.Event(), unavailable=threading.Event(),
+                             health=SimpleNamespace(available=lambda: True), slot=threading.BoundedSemaphore(1))
+    executed = []
+    monkeypatch.setattr(broker, "run_job", lambda *args: executed.append(True))
+    peer, handler = socket.socketpair()
+    with peer, handler, peer.makefile("wb") as writer, peer.makefile("rb") as reader:
+        header = {"v": 1, "op": "run", "kind": "train", "id": "a" * 32, "timeout": 60}
+        if requested is not None:
+            header.update(profile=requested, backend=requested_backend)
+        transport.send(writer, header)
+        broker.Handler(handler, None, server)
+        assert transport.receive(reader) == {"error": "WORKER_PROFILE_CHANGED"}
+        assert not executed
+        assert server.slot.acquire(blocking=False)
+
+
+def test_client_pins_capability_and_does_not_send_body_after_rejection(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    import io
+    import threading
+    from types import SimpleNamespace
+    from neurostudio import broker_client, transport
+
+    root = tmp_path.resolve()
+    run_id = "a" * 32
+    (root / "runs" / run_id).mkdir(parents=True)
+    writer = io.BytesIO()
+    reader = io.BytesIO()
+    transport.send(reader, {"error": "WORKER_PROFILE_CHANGED"})
+    reader.seek(0)
+    @contextmanager
+    def connect(*args, **kwargs):
+        yield None, reader, writer
+    monkeypatch.setattr(broker_client, "connect", connect)
+    monkeypatch.setattr(broker_client, "prepare", lambda *a, **k: ({}, {}))
+    state, message = broker_client.execute("unused", SimpleNamespace(root=root),
+                                           {"id": run_id, "kind": "train"}, threading.Event(),
+                                           profile="torch-gpu", expected_backend="xpu")
+    assert state == "FAILED" and message.startswith("WORKER_PROFILE_CHANGED:")
+    writer.seek(0)
+    header = transport.receive(writer)
+    assert header["profile"] == "torch-gpu" and header["backend"] == "xpu"
+    assert not writer.read(), "job data must not be transferred after rejected capability"
+
+
+def test_pinned_device_never_falls_back_even_with_auto_profile(tmp_path, monkeypatch):
+    monkeypatch.setattr(broker, "discover", lambda _: [])
+    calls = []
+    monkeypatch.setattr(broker, "probe_runtime", lambda *a, **k: calls.append(True))
+    with ExitStack() as stack, pytest.raises(ValueError, match="GPU_UNAVAILABLE"):
+        broker.select_profile(stack, "image", "auto", tmp_path, "label", device="nvidia.com/gpu=0")
+    assert not calls
+
+
+def test_global_cdi_render_group_is_granted_without_merging_distinct_devices(tmp_path):
+    import os
+    render = tmp_path / "render-common"
+    render.touch(mode=0o660)
+    render.chmod(0o660)
+    gid = render.stat().st_gid
+    if gid == 0:
+        pytest.skip("Fixture needs a nonzero render-style group")
+    data = {"kind": "intel.com/gpu", "containerEdits": {"deviceNodes": [{"hostPath": str(render)}]},
+            "devices": [{"name": str(i), "containerEdits": {"deviceNodes": [{"path": f"/dev/dri/renderD{128+i}"}]}}
+                        for i in range(2)]}
+    (tmp_path / "intel.json").write_text(json.dumps(data))
+    found = discover([tmp_path])
+    assert len(found) == 2 and found[0].lock_name != found[1].lock_name
+    assert all(gid in device.groups for device in found)
+    assert os.getgid() == gid
+
+
+@pytest.mark.parametrize("profile,backend", [("tabular", "cpu"), ("torch-cpu", "cpu"), ("torch-gpu", "cuda")])
+def test_matching_broker_capability_is_acknowledged(monkeypatch, profile, backend):
+    import socket
+    import threading
+    from types import SimpleNamespace
+    from neurostudio import transport
+
+    server = SimpleNamespace(profile=profile, capabilities={"backend": backend},
+                             stopping=threading.Event(), unavailable=threading.Event(),
+                             health=SimpleNamespace(available=lambda: True), slot=threading.BoundedSemaphore(1))
+    calls = []
+    outcome = {"type": "exit", "code": 0}
+    def run_job(*args):
+        calls.append(True)
+        return outcome
+    monkeypatch.setattr(broker, "run_job", run_job)
+    peer, handler = socket.socketpair()
+    with peer, handler, peer.makefile("wb") as writer, peer.makefile("rb") as reader:
+        header = {"v": 1, "op": "run", "kind": "train", "id": "a" * 32, "timeout": 60}
+        if profile != "tabular":
+            header.update(profile=profile, backend=backend)
+        transport.send(writer, header)
+        broker.Handler(handler, None, server)
+        assert transport.receive(reader) == {"accepted": True}
+        assert transport.receive(reader) == outcome
+        assert calls == [True]

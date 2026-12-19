@@ -274,7 +274,7 @@ jobs:
             -r src/neurostudio/engine-base.lock \
             -r src/neurostudio/torch-cpu.lock
           uv pip install --python "$TORCH_PYTHON" --no-deps --require-hashes -r src/neurostudio/engine-analysis.lock
-          uv pip install --python "$TORCH_PYTHON" pytest==8.3.5 httpx==0.28.1
+          uv pip install --python "$TORCH_PYTHON" pytest==8.3.5 httpx==0.28.1 pyyaml==6.0.3
           uv pip install --python "$TORCH_PYTHON" --no-deps dist/*.whl
           uv pip check --python "$TORCH_PYTHON"
           "$TORCH_PYTHON" -c "import torch, umap; print('torch=', torch.__version__, 'umap=', umap.__version__)"
@@ -282,6 +282,10 @@ jobs:
       - name: Run PyTorch + UMAP backend integration tests
         run: |
           "$TORCH_PYTHON" -m pytest -v \
+            tests/test_accelerators.py \
+            tests/test_gpu_worker.py \
+            tests/test_hardware_inventory.py \
+            tests/test_web2_compute_quota.py \
             tests/test_local4a_exploration_learning.py \
             tests/test_local4b_tasks_and_torch.py \
             tests/test_phase2_modelgraph_tabular_seq.py \

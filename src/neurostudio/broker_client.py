@@ -320,9 +320,14 @@ def execute(path, workspace, job, halt, *, profile="tabular", expected_backend=N
                 "kind": job["kind"],
                 "id": job["id"],
                 "timeout": timeout,
+                "profile": profile,
+                "backend": expected_backend,
             },
         )
-        if wire.receive(reader, 1024) != {"accepted": True}:
+        reply = wire.receive(reader, 1024)
+        if reply == {"error": "WORKER_PROFILE_CHANGED"}:
+            return "FAILED", "WORKER_PROFILE_CHANGED: Broker đã đổi profile/backend; hãy gửi lại tác vụ."
+        if reply != {"accepted": True}:
             raise RuntimeError("WORKER_BUSY")
         peer.settimeout(timeout + 60)
         finished = threading.Event()
