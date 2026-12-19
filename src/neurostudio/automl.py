@@ -118,6 +118,40 @@ class CopyInput(BaseModel):
     allow_partial: bool = Field(default=False, strict=True)
 
 
+def complete_candidate_folds(trial, expected, count):
+    """A completed trial must cover each declared fold exactly once."""
+    def numbered(items):
+        if not isinstance(items, list) or len(items) != count:
+            return None
+        by_id = {}
+        for fold in items:
+            if not isinstance(fold, dict) or type(fold.get('fold')) is not int:
+                return None
+            number = fold['fold']
+            if number not in range(1, count + 1) or number in by_id:
+                return None
+            by_id[number] = fold
+        return by_id
+
+    declared, observed = numbered(expected), numbered(trial.get('folds'))
+    if declared is None or observed is None:
+        return False
+    if type(trial.get('mean')) not in (int, float) or not math.isfinite(trial['mean']):
+        return False
+    for number, fold in observed.items():
+        reference = declared[number]
+        for key in ('train_count', 'validation_count'):
+            if type(reference.get(key)) is not int or reference[key] <= 0 or type(fold.get(key)) is not int or fold[key] != reference[key]:
+                return False
+        for key in ('train_hash', 'validation_hash'):
+            value = reference.get(key)
+            if not isinstance(value, str) or len(value) != 64 or any(char not in '0123456789abcdef' for char in value) or fold.get(key) != value:
+                return False
+        if type(fold.get('score')) not in (int, float) or not math.isfinite(fold['score']):
+            return False
+    return True
+
+
 def routes(store, supervisor, *, enable_jobs=False):
     router = APIRouter(prefix='/api/v1/local/automl')
 
@@ -150,9 +184,9 @@ def routes(store, supervisor, *, enable_jobs=False):
             raise Conflict('AUTOML_PARTIAL_CONFIRMATION')
         trial = next((trial for trial in report.get('candidates', []) if trial.get('candidate_id') == body.candidate_id), None)
         candidate = next((item for item in job['spec']['plan']['candidates'] if item['candidate_id'] == body.candidate_id), None)
-        if not trial or trial.get('state') != 'COMPLETED' or not candidate or len(trial.get('folds', [])) != job['spec']['plan']['folds']:
+        if not trial or trial.get('state') != 'COMPLETED' or not candidate:
             raise ValueError('AUTOML_CANDIDATE_INCOMPLETE')
-        if not isinstance(trial.get('mean'), (int, float)) or not math.isfinite(trial['mean']) or any(not isinstance(fold.get('score'), (int,float)) or not math.isfinite(fold['score']) for fold in trial['folds']):
+        if not complete_candidate_folds(trial, report.get('folds'), job['spec']['plan']['folds']):
             raise ValueError('AUTOML_CANDIDATE_INCOMPLETE')
         spec = job['spec']['source_spec']
         source = store.job(job['parent_id'])

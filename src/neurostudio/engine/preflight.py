@@ -27,6 +27,11 @@ def csv_preflight(project, dataset):
         splits = resolved_splits(target, data, project['training']['seed'], dataset)
         audit_duplicate_splits(frame.astype(str).apply(lambda row: digest(row.tolist()), axis=1).tolist(), splits)
         report['split_counts'] = {key: len(value) for key, value in splits.items()}
+        if project['task'] == 'regression':
+            if len(splits['validation']) < 2:
+                report['errors'].append(dict(code='REGRESSION_VALIDATION_SAMPLES', field='split', count=len(splits['validation'])))
+            if len(splits['test']) < 2:
+                report['warnings'].append(dict(code='REGRESSION_TEST_SAMPLES', field='split', count=len(splits['test'])))
     except ValueError as exc:
         code = str(exc).split(':', 1)[0]
         field = 'features' if code in {'FEATURE_MISSING', 'EMPTY_FEATURES', 'DATA_LEAKAGE'} else 'split' if code.startswith('SPLIT') or code.startswith('DUPLICATE') else 'target'

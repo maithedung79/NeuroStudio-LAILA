@@ -1,8 +1,55 @@
 from pathlib import Path
+import pytest
 
 from neurostudio.core.templates import template
 from neurostudio.engine.preflight import csv_preflight
 from neurostudio.util import file_hash
+
+
+@pytest.mark.parametrize('explicit', [False, True])
+@pytest.mark.parametrize('rows,valid', [(10, False), (12, True)])
+def test_regression_validation_requires_two_rows_without_evaluating_test(tmp_path, explicit, rows, valid):
+    from neurostudio.engine.portable import train, evaluate_holdout
+
+    path = tmp_path/'regression.csv'
+    path.write_text('x,target\n'+''.join(f'{index},{2*index+1}\n' for index in range(rows)))
+    spec = template('regression').model_dump()
+    descriptor = dict(kind='csv', path=str(path), hash=file_hash(path))
+    if explicit:
+        descriptor['splits'] = {'train': list(range(rows-4 if valid else rows-3)),
+                                'validation': list(range(rows-4 if valid else rows-3, rows-2)),
+                                'test': [rows-2, rows-1]}
+    report = csv_preflight(spec, descriptor)
+    assert report['split_counts'] == ({'train': 8, 'validation': 2, 'test': 2} if valid else {'train': 7, 'validation': 1, 'test': 2})
+    assert report['errors'] == ([] if valid else [dict(code='REGRESSION_VALIDATION_SAMPLES', field='split', count=1)])
+    assert not (tmp_path/'test-evaluation.json').exists()
+    if valid:
+        from neurostudio.compiler import compile_project
+        resolved = compile_project(template('regression'), tmp_path/'compiled-project')
+        train(resolved, descriptor, tmp_path)
+        assert len(evaluate_holdout(resolved, descriptor, tmp_path)['predictions']) == 2
+
+
+def test_small_test_split_is_explained_but_never_evaluated_in_preflight(tmp_path):
+    path = tmp_path/'regression.csv'
+    path.write_text('x,target\n'+''.join(f'{index},{2*index+1}\n' for index in range(11)))
+    descriptor = dict(kind='csv', path=str(path), hash=file_hash(path),
+                      splits={'train': list(range(8)), 'validation': [8, 9], 'test': [10]})
+    report = csv_preflight(template('regression').model_dump(), descriptor)
+    assert not report['errors']
+    assert dict(code='REGRESSION_TEST_SAMPLES', field='split', count=1) in report['warnings']
+
+
+@pytest.mark.parametrize('infinity', ['inf', '-inf'])
+def test_profile_reports_infinite_targets_outside_preview_but_not_missing_features(tmp_path, infinity):
+    from neurostudio.engine.data import profile
+    path = tmp_path/'data.csv'
+    path.write_text('x,target\n'+''.join(f'{index if index != 5 else ""},{index}\n' for index in range(119))+f'119,{infinity}\n')
+    result = profile(dict(kind='csv', path=str(path)))
+    columns = {item['name']: item for item in result['columns']}
+    assert columns['target']['nonfinite'] == 1
+    assert columns['x']['nonfinite'] == 0 and columns['x']['missing'] == 1
+    assert len(result['preview']) == 30
 
 
 def setup(tmp_path, content=None):
