@@ -22,7 +22,7 @@ import time
 import zipfile
 
 from . import broker_client
-from .backup import FORMAT as BACKUP_FORMAT, backup_lock
+from .backup import FORMAT as BACKUP_FORMAT, backup_lock, validate_snapshot_manifest
 from .util import file_hash
 
 _SHA256_RE = re.compile(r"([a-f0-9]{64})")
@@ -108,7 +108,10 @@ def _verify_backup_archive(archive: Path) -> tuple[bool, int, str | None]:
                 or "studio.db" not in manifest["files"]
             ):
                 return False, 0, "BACKUP_MANIFEST_INVALID"
-            files = manifest["files"]
+            try:
+                files = validate_snapshot_manifest(manifest)
+            except ValueError as exc:
+                return False, 0, str(exc).split(":", 1)[0]
             if names - {"BACKUP_MANIFEST.json"} != set(files):
                 return False, len(files), "BACKUP_MANIFEST_MISMATCH"
             checked = 0
@@ -668,6 +671,12 @@ def _prune(bdir, keep_days, min_keep, dry_run, now):
     protect_count = max(1, min_keep)
     kept: list[dict] = []
     pruned: list[dict] = []
+    retained = [
+        entry for idx, (entry, captured_ts, *_) in enumerate(valid_archives)
+        if idx < protect_count or captured_ts >= cutoff_ts
+    ]
+    retained_sidecars = {side for entry in retained for side in _sidecar_paths(entry)}
+    remove_sidecars = {}
 
     for idx, (entry, captured_ts, created_at_iso, timestamp_source, sha256, size_bytes) in enumerate(
         valid_archives
@@ -689,23 +698,31 @@ def _prune(bdir, keep_days, min_keep, dry_run, now):
             kept.append({**record, "reason": "within_keep_days"})
         else:
             sides = _sidecar_paths(entry)
-            candidates = [(p, key) for p, key in zip(sides, identities[entry][1:]) if key]
+            candidates = [
+                (p, key) for p, key in zip(sides, identities[entry][1:])
+                if key and p not in retained_sidecars and p not in remove_sidecars
+            ]
             if not dry_run:
-                for protected, *_ in valid_archives[:protect_count]:
+                for protected in retained:
                     if _backup_identity(protected) != identities[protected]:
                         raise ValueError(f"BACKUP_CHANGED: {protected.name}")
                 if _backup_identity(entry) != identities[entry]:
                     raise ValueError(f"BACKUP_CHANGED: {entry.name}")
                 # Do not touch checksums until removal of the ZIP succeeds.
                 entry.unlink()
-                for sidecar, key in candidates:
-                    if _identity(entry) is not None or _identity(sidecar) != key:
-                        raise ValueError(f"BACKUP_CHANGED: {sidecar.name}")
-                    try:
-                        sidecar.unlink()
-                    except OSError as exc:
-                        raise OSError(f"BACKUP_CHECKSUM_LEFT: {sidecar.name}") from exc
+            remove_sidecars.update(candidates)
             pruned.append({**record, "sidecars": [p.name for p, _ in candidates]})
+
+    if not dry_run:
+        # All ZIP identities were checked before removal. Defer shared sidecars
+        # until every dependent ZIP has gone, and delete each sidecar only once.
+        for sidecar, key in remove_sidecars.items():
+            if _identity(sidecar) != key:
+                raise ValueError(f"BACKUP_CHANGED: {sidecar.name}")
+            try:
+                sidecar.unlink()
+            except OSError as exc:
+                raise OSError(f"BACKUP_CHECKSUM_LEFT: {sidecar.name}") from exc
 
     return {
         "schema": "neurostudio-backup-prune-v1",

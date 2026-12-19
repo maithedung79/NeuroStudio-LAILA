@@ -19,6 +19,81 @@ from neurostudio.ops_check import prune_backups
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.parametrize("fault", ["name", "source_root"])
+def test_unrestorable_archive_never_replaces_last_restorable_backup(tmp_path, fault):
+    from neurostudio.backup import restore_workspace
+    from neurostudio.util import file_hash
+
+    ws, backups = tmp_path / "ws", tmp_path / "backups"
+    backups.mkdir()
+    create_app(ws, start_worker=False)
+    now = datetime(2026, 12, 18, tzinfo=timezone.utc)
+    old = _make_dated_backup(ws, backups / "old.zip", created_dt=now - timedelta(days=30))
+    restore_workspace(old, tmp_path / "restored", file_hash(old))
+    new = _make_dated_backup(ws, backups / "new.zip", created_dt=now)
+    rewritten = tmp_path / "rewrite.zip"
+    with zipfile.ZipFile(new) as src, zipfile.ZipFile(rewritten, "w") as dst:
+        for name in src.namelist():
+            data = src.read(name)
+            if name == "BACKUP_MANIFEST.json":
+                value = json.loads(data)
+                if fault == "source_root":
+                    value.pop("source_root")
+                else:
+                    import hashlib
+
+                    value["files"][r"datasets/demo\file.csv"] = hashlib.sha256(b"x\n1\n").hexdigest()
+                    dst.writestr(r"datasets/demo\file.csv", b"x\n1\n")
+                data = json.dumps(value).encode()
+            dst.writestr(name, data)
+    os.replace(rewritten, new)
+    Path(str(new) + ".sha256").write_text(file_hash(new))
+    for dry in (True, False, False):
+        result = prune_backups(backups, keep_days=14, min_keep=1, dry_run=dry, now=now.timestamp())
+        assert result["valid_count"] == 1
+        assert result["pruned"] == []
+        assert result["kept"][0]["file"] == "old.zip"
+        assert result["skipped"][0]["reason"] == (
+            "BACKUP_UNKNOWN_FILE" if fault == "name" else "BACKUP_SOURCE_MISSING"
+        )
+        assert old.exists() and Path(str(old) + ".sha256").exists()
+    restore_workspace(old, tmp_path / "still-restores", file_hash(old))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Backslash is a path separator on Windows")
+def test_snapshot_refuses_unrestorable_linux_filename(tmp_path):
+    ws = tmp_path / "ws"
+    create_app(ws, start_worker=False)
+    (ws / "datasets").mkdir(exist_ok=True)
+    (ws / "datasets" / r"demo\file.csv").write_text("x\n1\n")
+    archive = tmp_path / "new.zip"
+    with pytest.raises(ValueError, match=r"BACKUP_UNKNOWN_FILE: datasets/demo"):
+        snapshot(ws, archive, write_sha256=True)
+    assert not archive.exists() and not Path(str(archive) + ".sha256").exists()
+
+
+def test_shared_checksum_of_retained_zip_survives_pruning(tmp_path):
+    from neurostudio.util import file_hash
+
+    ws, backups = tmp_path / "ws", tmp_path / "backups"
+    backups.mkdir()
+    create_app(ws, start_worker=False)
+    now = datetime(2026, 12, 18, tzinfo=timezone.utc)
+    first = _make_dated_backup(ws, backups / "backup.zip", created_dt=now - timedelta(days=30), with_sidecar=False)
+    second = backups / "backup.ZIP"
+    if second.exists():
+        pytest.skip("Requires a case-sensitive filesystem")
+    second.write_bytes(first.read_bytes())
+    shared = backups / "backup.sha256"
+    shared.write_text(file_hash(first))
+    for dry in (True, False):
+        result = prune_backups(backups, keep_days=14, min_keep=1, dry_run=dry, now=now.timestamp())
+        assert len(result["pruned"]) == 1
+        assert "backup.sha256" not in result["pruned"][0]["sidecars"]
+        assert shared.read_text() == result["kept"][0]["sha256"]
+    assert prune_backups(backups, keep_days=14, min_keep=1, now=now.timestamp())["pruned"] == []
+
+
 def _make_dated_backup(
     source_ws: Path,
     dest_zip: Path,
