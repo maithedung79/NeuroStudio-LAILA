@@ -1,5 +1,7 @@
 # Bàn giao công việc nhóm LAILA · 17/12/2026
 
+> Mốc mới nhất 19/12: #198 đã merge tại `5dc1c58`, gồm cả #200/#199; 18 issue lỗi đã đóng. [PR #201 và bằng chứng #133/#134/#142–#144](ACCEPTANCE_133_144_20261219.md) là đợt tiếp theo. Giữ các mốc cần máy thật/người mới/staging mở theo báo cáo; các trạng thái phía dưới là lịch sử.
+
 > Cập nhật 19/12/2026: bản tích hợp #198 đã nhận #200 và giữ các sửa engine/nâng cấp. Xem [trạng thái hiện tại và đối chiếu 34 issue](INTEGRATION_STATUS_20261219.md) trước các mốc lịch sử bên dưới.
 
 **#199:** bản sửa và kiểm thử nằm trên `fix/199-codex-restore-shell-path`, xem [báo cáo](RESTORE_SHELL_ARGUMENTS_199.md). Chưa merge/đóng issue; không đổi phân công.

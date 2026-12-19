@@ -1,0 +1,45 @@
+{
+  "schema": "neurostudio-browser-report-v1",
+  "generated_at": "2026-12-19T15:16:15.776075Z",
+  "suite": "acceptance-regressions",
+  "os": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "commit_sha": "523a2e76d080",
+  "build_id": "0.0.1b1+e00a0b7d5a77",
+  "browser": "chromium",
+  "browser_version": "156.0.8078.79",
+  "passed": 4,
+  "failed": 0,
+  "skipped": 0,
+  "duration_seconds": 459.2,
+  "note": null,
+  "results": [
+    {
+      "script": "tests/browser/local_journey.py",
+      "status": "passed",
+      "exit_code": 0,
+      "duration_seconds": 168.48,
+      "error_tail": []
+    },
+    {
+      "script": "tests/browser/local_run_history_200.py",
+      "status": "passed",
+      "exit_code": 0,
+      "duration_seconds": 21.13,
+      "error_tail": []
+    },
+    {
+      "script": "tests/browser/local_review_csv_validation.py",
+      "status": "passed",
+      "exit_code": 0,
+      "duration_seconds": 20.52,
+      "error_tail": []
+    },
+    {
+      "script": "tests/browser/web_journey.py",
+      "status": "passed",
+      "exit_code": 0,
+      "duration_seconds": 249.08,
+      "error_tail": []
+    }
+  ]
+}

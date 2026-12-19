@@ -173,7 +173,7 @@ jobs:
       - name: Install Chromium browser
         run: uv run --no-project --python 3.12 --with playwright==1.62.0 python -m playwright install --only-shell chromium
 
-      - name: Run local browser regression suites (Local 4-8)
+      - name: Run local browser regressions and acceptance
         run: |
           uv run --no-project --python 3.12 --with playwright==1.62.0 python -u scripts/run_browser_suite.py \
             --python "$WHEEL_PYTHON" --browser chromium --suite local-regressions --report reports/local-chromium.json \
@@ -184,7 +184,9 @@ jobs:
             tests/browser/local_task_studio_ui.py \
             tests/browser/local_run_history_200.py \
             tests/browser/local_startup.py \
+            tests/browser/local_csv_preflight.py \
             tests/browser/local_csv_acceptance.py \
+            tests/browser/local_automl.py \
             tests/browser/local_automl_acceptance.py
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

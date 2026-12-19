@@ -376,6 +376,7 @@ Kết quả schema 1 chứa danh sách ứng viên qua registry, thứ tự cố
 | 422 | Lỗi schema với vị trí trường trong `detail` | Sửa kiểu, biên, metric, họ mô hình hoặc bỏ trường lạ; không có job mới. |
 | 422 | `INVALID_INPUT` / `AUTOML_SOURCE`, `AUTOML_MANIFEST`, `AUTOML_TASK`, `AUTOML_FAMILIES` | Chọn lượt train bảng hoàn tất có manifest hợp lệ và các họ/metric phù hợp. |
 | 404 | `NOT_FOUND` | Lượt nguồn không thuộc kho đang dùng hoặc không tồn tại. |
+| 403 | `LOCAL_ONLY` | AutoML này chỉ dùng trong kho local; không chuyển sang worker tài khoản. |
 | 409 | `REVISION_CONFLICT` / `AUTOML_PLAN_CHANGED` | Lấy và xác nhận kế hoạch mới; không gửi lại hash cũ. |
 | 409 | `REVISION_CONFLICT` / `AUTOML_PARTIAL_CONFIRMATION` | Đọc cảnh báo và xác nhận dùng báo cáo một phần. |
 | 422 | `INVALID_INPUT` / `AUTOML_REPORT_SCHEMA`, `AUTOML_CANDIDATE_INCOMPLETE` | Đọc lại báo cáo; không sao chép ứng viên thiếu fold hoặc sai schema. |

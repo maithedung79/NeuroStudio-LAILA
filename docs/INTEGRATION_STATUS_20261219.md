@@ -1,5 +1,7 @@
 # Bản tích hợp sửa lỗi · 19/12/2026
 
+> Sau báo cáo này, #198 đã merge tại `5dc1c58be5e3642c85637a3728fc42b0e108691b`; CI PR `50497242661` và CI main `50499790271` đều đạt 8/8. 18 issue lỗi đã đóng, 16 issue nghiệm thu/kế hoạch còn mở trước đợt [PR #201](ACCEPTANCE_133_144_20261219.md). Phần còn lại giữ nguyên như biên bản trước merge.
+
 PR [#198](https://github.com/maithedung79/NeuroStudio-LAILA/pull/198) ghép toàn bộ các bản sửa đang mở trên main `3d8d591`. Mã sản phẩm tại `a3911c5823837c3be72f29437daaeb324b613eac` chứa #157 `f97e218`, #158 `edce186`, #197 `8017d04` và #200 `ac0eacc`, cùng mọi bản sửa đã có trên main. Các SHA đầu vào được giữ trong [manifest](FULL_PR_INPUT_HEADS.json). Không viết lại hoặc bỏ lịch sử nguồn.
 
 Build ID nguồn, wheel và ZIP Linux đều là **`0.0.1b1+7a836e291ceb`**. Các commit sau `a3911c5` chỉ bổ sung kiểm thử/tài liệu, không thay mã sản phẩm hoặc static. Main và các nhánh PR nguồn chưa được thay đổi.

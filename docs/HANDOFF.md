@@ -1,5 +1,7 @@
 # Bàn giao Neuro Studio · 17/12/2026
 
+> Mốc mới nhất 19/12: #198 đã merge vào main tại `5dc1c58`, CI main `50499790271` đạt. [Nghiệm thu #133/#134/#142–#144 và bản sửa tiếp theo](ACCEPTANCE_133_144_20261219.md) nằm trong PR #201. Các ghi chú “chưa merge” bên dưới là lịch sử.
+
 > Cập nhật 19/12/2026: bản tích hợp #198 đã nhận #200 và giữ các sửa engine/nâng cấp. Xem [trạng thái hiện tại và đối chiếu 34 issue](INTEGRATION_STATUS_20261219.md) trước các mốc lịch sử bên dưới.
 
 ## Cập nhật #199 · tham số mở kho sau khôi phục
