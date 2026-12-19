@@ -63,6 +63,7 @@ def validate_progress(lesson_id: str, body: dict):
 @router.get("/export")
 def export_account(store: CurrentWorkspace):
     projects, progress = store.snapshot()
+    if len(projects)>1000:raise ValueError('ACCOUNT_ARCHIVE_LIMIT: Tối đa 1.000 dự án mỗi gói. Xuất riêng JSON từng dự án để sao lưu thêm. / Maximum 1,000 projects per ZIP; export individual project JSON files for additional projects.')
     stream = SpooledTemporaryFile(max_size=2**20)
     try:
         with ZipFile(stream, "w", ZIP_DEFLATED) as archive:
@@ -76,6 +77,8 @@ def export_account(store: CurrentWorkspace):
                 archive.writestr(
                     f"projects/{project['id']}.json", canonical(project["project"])
                 )
+        stream.seek(0)
+        _read_archive(stream)
         stream.seek(0)
     except Exception:
         stream.close()

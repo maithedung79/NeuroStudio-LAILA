@@ -28,6 +28,29 @@ def extract_images(archive, destination):
     if not list(dest.glob('*/*')):raise ValueError("EMPTY_DATASET: Không có ảnh trong ZIP.")
 
 
+def deduplicate_dataset(source, output):
+    import numpy as np
+    from .portable import resolved_splits, tabular_frame, verify_dataset
+    from ..util import file_hash
+
+    verify_dataset(source)
+    frame = tabular_frame(source)
+    clean = frame.drop_duplicates()
+    metadata = {key: source[key] for key in ('task', 'target') if key in source}
+    if source.get('splits'):
+        splits = resolved_splits(np.empty(len(frame)), {}, 0, source)
+        mapping = {int(old): new for new, old in enumerate(clean.index)}
+        rebound = {key: [mapping[index] for index in rows if index in mapping] for key, rows in splits.items()}
+        # Refuse to publish an empty/incomplete split rather than silently
+        # reverting to random splitting after cleaning.
+        resolved_splits(np.empty(len(clean)), {}, 0, {'splits': rebound})
+        metadata.update(splits=rebound, split_counts={key: len(rows) for key, rows in rebound.items()},
+                        split_policy=source.get('split_policy', 'preserved'))
+    clean.to_csv(output['path'], index=False)
+    return {**output, **metadata, 'hash': file_hash(output['path']),
+            'cleaning_policy': 'exact_rows_keep_first', 'removed_rows': len(frame)-len(clean)}
+
+
 def profile(descriptor, target="target"):
     import numpy as np
     if descriptor["kind"] in {"iris", "diabetes", "csv"}:
