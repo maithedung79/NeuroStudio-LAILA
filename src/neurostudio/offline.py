@@ -98,7 +98,16 @@ if not marker.exists():
     if manifest.get('profile')=='analysis':install_cmd.append('--no-deps')
     subprocess.run(install_cmd,env=env,check=True)
     marker.write_text(identity,encoding='utf-8')
-env['PYTHONPATH']=str(root/'app');env['NEUROSTUDIO_ENGINE_PYTHON']=str(python);env['NEUROSTUDIO_UV']=str(uv)
+env['PYTHONPATH']=str(root/'app');env['NEUROSTUDIO_UV']=str(uv)
+# Client's bundled interpreter is already sys.executable in the child.
+# Leave engine selection to launcher so a saved CPU/CUDA environment survives restart.
+if manifest.get('edition')!='client':env['NEUROSTUDIO_ENGINE_PYTHON']=str(python)
+else:
+    # First setup above is always offline. Optional engines installed later in
+    # the UI may use the network unless the user explicitly requested offline.
+    for option in ('UV_OFFLINE','UV_PYTHON_DOWNLOADS','UV_NO_INDEX','UV_FIND_LINKS'):
+        if option in os.environ:env[option]=os.environ[option]
+        else:env.pop(option,None)
 maintenance=sys.argv[1:2]==['--maintenance']
 module='neurostudio.maintenance' if maintenance else 'neurostudio.launcher'
 arguments=sys.argv[2:] if maintenance else sys.argv[1:]

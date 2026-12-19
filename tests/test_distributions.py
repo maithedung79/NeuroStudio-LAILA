@@ -11,6 +11,7 @@ import zipfile
 import pytest
 
 from neurostudio import editions, offline
+from neurostudio import api
 from neurostudio.build_info import get_build_info
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -64,12 +65,46 @@ def test_client_offline_archive_is_named_and_enters_personal_mode(tmp_path, monk
     python.write_bytes(b"python fixture")
     (folder / ".venv/offline-ready").write_text(offline.file_hash(folder / "OFFLINE_MANIFEST.json"))
     calls = []
-    monkeypatch.setattr(offline.subprocess, "call", lambda command, **kwargs: calls.append(command) or 0)
+    environments = []
+    monkeypatch.delenv("NEUROSTUDIO_ENGINE_PYTHON", raising=False)
+    for option in ("UV_OFFLINE", "UV_PYTHON_DOWNLOADS", "UV_NO_INDEX", "UV_FIND_LINKS"):
+        monkeypatch.delenv(option, raising=False)
+    def capture(command, **kwargs):
+        calls.append(command)
+        environments.append(kwargs["env"])
+        return 0
+    monkeypatch.setattr(offline.subprocess, "call", capture)
     monkeypatch.setattr(sys, "argv", [str(folder / "offline_bootstrap.py"), "--no-browser"])
     with pytest.raises(SystemExit) as error:
         runpy.run_path(str(folder / "offline_bootstrap.py"), run_name="__main__")
     assert error.value.code == 0
     assert calls[0][-3:] == ["neurostudio.editions", "client", "--no-browser"]
+    assert "NEUROSTUDIO_ENGINE_PYTHON" not in environments[0]
+    assert "UV_OFFLINE" not in environments[0] and "UV_NO_INDEX" not in environments[0]
+    monkeypatch.setenv("UV_OFFLINE", "1")
+    with pytest.raises(SystemExit):
+        runpy.run_path(str(folder / "offline_bootstrap.py"), run_name="__main__")
+    assert environments[-1]["UV_OFFLINE"] == "1"
+
+
+def test_client_restart_uses_saved_optional_engine(tmp_path, monkeypatch):
+    root = tmp_path / "client-data"
+    root.mkdir()
+    selected = root / "environments/cuda/python.exe"
+    selected.parent.mkdir(parents=True)
+    selected.touch()
+    (root / "engine.json").write_text(json.dumps({"python": str(selected), "profile": "cuda"}))
+    monkeypatch.delenv("NEUROSTUDIO_ENGINE_PYTHON", raising=False)
+    captured = []
+    class StopBeforeListening(Exception):
+        pass
+    def capture(_root, engine, **kwargs):
+        captured.append((engine, kwargs["accounts"]))
+        raise StopBeforeListening
+    monkeypatch.setattr(api, "create_app", capture)
+    with pytest.raises(StopBeforeListening):
+        editions.client_main(["--data-dir", str(root), "--no-browser"])
+    assert captured == [(str(selected), False)]
 
 
 def test_server_rejects_stale_wheel_and_modified_installer_files(tmp_path):

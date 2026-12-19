@@ -14,6 +14,15 @@ Internet khi cài lần đầu trừ khi có `wheelhouse/` và dùng `install.sh
 Không cần Node.js/Git trên máy cài. Cả hai chưa đóng gói GPU/PyTorch, UMAP,
 trọng số bên ngoài hoặc dữ liệu người dùng.
 
+Client vẫn hỗ trợ cài thêm môi trường PyTorch trong trang **Môi trường**.
+Chọn tự động để bộ cài đề xuất CUDA phù hợp khi phát hiện NVIDIA/driver, hoặc
+PyTorch CPU khi không có GPU tương thích. Việc cài thêm cần mạng và dung lượng
+riêng; ZIP nhỏ mặc định không chứa các thư viện này. Với mô hình PyTorch, để
+thiết bị huấn luyện ở **Auto**: ứng dụng thử GPU CUDA và dùng CPU nếu bước kiểm
+tra GPU không thành công. Lựa chọn môi trường được lưu qua lần khởi động sau.
+Các mô hình scikit-learn vẫn chạy CPU. GPU Intel/AMD không được tự coi là CUDA;
+hết VRAM khi đang train có thể yêu cầu giảm batch size hoặc chọn CPU.
+
 ## Demo riêng
 
 - Client tự mở trình duyệt ở `http://127.0.0.1:8765/`.
