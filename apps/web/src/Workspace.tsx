@@ -19,7 +19,7 @@ import { AboutUs, PrivacyPage, UserGuide } from './ProductPages';
 import { TaskManager } from './TaskManager';
 import { terminal } from './jobLabels';
 import { ContextHelp } from './ContextHelpPanel';
-import type { HelpFacts } from './contextHelp';
+import { classMinorityRatio, type HelpFacts } from './contextHelp';
 import { AutomlPanel } from './AutomlPanel';
 import { CsvPreflightDialog } from './CsvPreflightDialog';
 import { csvCheckKey, type CsvPreflight } from './csvPreflight';
@@ -128,6 +128,13 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
   const [templates, setTemplates] = useState<TemplateMap>({});
   const [registry, setRegistry] = useState<BlockSpec[]>([]);
   const [datasets, setDatasets] = useState<DatasetDescriptor[]>([]);
+  const datasetRead = useRef(0);
+  const refreshDatasets = useCallback(async () => {
+    const request = ++datasetRead.current;
+    const list = await api<DatasetDescriptor[]>('/datasets');
+    if (request === datasetRead.current) setDatasets(list);
+    return list;
+  }, [api]);
   const [lab, setLab] = useState(0);
   const [page, setPage] = useState('home');
 
@@ -259,17 +266,16 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
   const trainHistoryRefreshRef = useRef<() => Promise<void>>(async () => {});
 
   const refreshLibrary = useCallback(async () => {
-    const [entries, trash, lessons, list, historyList] = await Promise.all([
+    const [entries, trash, lessons, , historyList] = await Promise.all([
       api<SavedProjectRecord[]>('/projects'),
       api<TrashedProjectItem[]>('/project-trash'),
       api<LearningProgressMap>('/learning'),
-      api<DatasetDescriptor[]>('/datasets'),
+      refreshDatasets(),
       api<RunSummary[]>('/runs'),
     ]);
     setProjects(entries);
     setTrashed(trash);
     setProgress(lessons);
-    setDatasets(list);
     setJobs(historyList);
     void trainHistoryRefreshRef.current();
     if (selectedRun.current && !historyList.some((job) => job.id === selectedRun.current)) {
@@ -279,7 +285,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
         changeRun(null);
       }
     }
-  }, [api, changeRun]);
+  }, [api, changeRun, refreshDatasets]);
 
   const onResetRun = useCallback(() => changeRun(null), [changeRun]);
   const onResetProfile = useCallback(() => setProfile(null), []);
@@ -369,7 +375,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
     edit,
     addAndOpen,
     setProjects,
-    setDatasets,
+    setTemplates,
     setJobs,
     setProfile,
     setBusy,
@@ -490,7 +496,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
       switch (path) {
         case '/templates': setTemplates(await api<TemplateMap>(path)); break;
         case '/catalog/blocks': setRegistry(await api<BlockSpec[]>(path)); break;
-        case '/datasets': setDatasets(await api<DatasetDescriptor[]>(path)); break;
+        case '/datasets': await refreshDatasets(); break;
         case '/curriculum': setCurriculum(await api<Curriculum>(path)); break;
         case '/learning': setProgress(await api<LearningProgressMap>(path)); break;
         case '/project-trash': setTrashed(await api<TrashedProjectItem[]>(path)); break;
@@ -658,7 +664,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
           let detail: RunDetail;
           try {
             detail = await api<RunDetail>('/runs/' + job.id);
-            if (importingData) setDatasets(await api<DatasetDescriptor[]>('/datasets'));
+            if (importingData) await refreshDatasets();
           } catch (err) {
             if (!handleImportReadError(job.id)) throw err;
             continue;
@@ -1122,7 +1128,6 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
           : txt('Môi trường', 'Environment');
 
   const helpFeatures = profile?.columns?.filter(column => column.name !== draft?.data.target && (!draft?.data.features.length || draft.data.features.includes(column.name)));
-  const helpCounts = Object.values(profile?.class_counts || {});
   const helpFacts: HelpFacts = {
     screen: page === 'setup' ? 'setup' : page === 'studio' ? lab === 0 ? 'data' : lab === 2 ? 'training' : lab === 3 ? 'evaluation' : 'other' : 'other',
     task: draft?.task, loading: !profile,
@@ -1131,7 +1136,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
     featureCount: helpFeatures?.length,
     missingInputs: helpFeatures?.reduce((total,column) => total + column.missing, 0),
     duplicates: !draft?.data.features.length ? profile?.feature_duplicates : undefined,
-    minorityRatio: helpCounts.length >= 2 ? Math.min(...helpCounts)/Math.max(...helpCounts) : undefined,
+    minorityRatio: classMinorityRatio(draft?.task, profile?.class_counts),
     active, hasMetric: metrics.length > 0,
     comparisonReason: compare && run && (compare.manifest?.split_hash !== run.manifest?.split_hash || !compare.manifest?.split_hash || compare.manifest?.dataset_hash !== run.manifest?.dataset_hash || !compare.manifest?.dataset_hash || compare.spec.project?.task !== run.spec.project?.task || compare.spec.project?.data.target !== run.spec.project?.data.target) ? 'SOURCE_MISMATCH' : undefined,
   };

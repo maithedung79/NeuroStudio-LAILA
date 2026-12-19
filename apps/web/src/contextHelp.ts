@@ -1,5 +1,15 @@
 export type HelpScreen='data'|'training'|'evaluation'|'setup'|'other';
 export type HelpId='target'|'features'|'missing-inputs'|'duplicates'|'imbalance'|'waiting'|'comparison'|'backup';
+export function classMinorityRatio(task: string | undefined, counts: Record<string, number> | undefined): number | undefined {
+  if (task !== 'classification' || !counts) return undefined;
+  let minimum = Infinity, maximum = 0, classes = 0;
+  for (const count of Object.values(counts)) {
+    minimum = Math.min(minimum, count);
+    maximum = Math.max(maximum, count);
+    classes++;
+  }
+  return classes >= 2 && maximum > 0 ? minimum / maximum : undefined;
+}
 export interface HelpFacts {
   screen:HelpScreen; task?:string; loading?:boolean; targetExists?:boolean; targetMissing?:number;
   featureCount?:number; missingInputs?:number; duplicates?:number; minorityRatio?:number;
