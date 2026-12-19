@@ -124,6 +124,7 @@ def main():
 
                 partial = deepcopy(report)
                 partial['reason'] = 'BUDGET_EXHAUSTED'
+                partial['completed_folds'] = len(partial['candidates'][0]['folds'])
                 partial['candidates'][1].update(state='PARTIAL', mean=None, std=None, folds=[])
                 partial['best'] = deepcopy(partial['candidates'][0])
                 response_value['report'] = partial

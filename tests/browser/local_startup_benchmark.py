@@ -95,6 +95,23 @@ def measure(browser, build, root, large, held=False):
             return dict(launcher_ms=round(launcher_ms,2), home_ms=round(home_ms,2), open_ms=round(open_ms,2), initial_traffic=initial)
 
 
+def preview_timing(browser, build, root):
+    with browser.new_context() as context, running(build, root) as url:
+        api = LocalApi(context.new_page(), url)
+        source = api.get('runs/history?kind=train&limit=1').json()['items'][0]
+        before = api.get('runs/history?limit=1').json()['total']
+        intent = dict(source_run=source['id'], families=['DecisionTree', 'LogisticRegression'],
+                      metric='accuracy_mean', candidates=6, folds=3, budget_seconds=120)
+        plans, timings = [], []
+        for _ in range(10):
+            start = time.perf_counter()
+            plans.append(api.write('local/automl/plan', data=intent))
+            timings.append(round((time.perf_counter()-start)*1000, 2))
+        after = api.get('runs/history?limit=1').json()['total']
+        assert all(plan == plans[0] for plan in plans) and before == after == 500
+        return dict(samples_ms=timings, summary_ms=summary(timings), jobs_before=before, jobs_after=after)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--baseline-python', required=True)
@@ -142,6 +159,7 @@ def main():
                     round_result['measurements'][key] = dict(warmup=warmup, samples=samples,
                         summary_ms={field:summary([sample[field] for sample in samples]) for field in ('launcher_ms','home_ms','open_ms')}, faults=fault)
             report['rounds'].append(round_result)
+        report['candidate_large_workspace_preview'] = preview_timing(browser, builds['candidate'], sources['candidate'])
         browser.close()
     report['regressions_over_10_percent'] = {
         kind: {field: all(item['measurements']['candidate-'+kind]['summary_ms'][field]['median'] > 1.1*item['measurements']['baseline-'+kind]['summary_ms'][field]['median'] for item in report['rounds'])
