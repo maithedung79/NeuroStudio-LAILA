@@ -1,0 +1,1266 @@
+{
+  "schema_version": 1,
+  "scope": "Synthetic data; real plans and scikit-learn folds. IDs refer only to disposable workspaces.",
+  "examples": {
+    "classification": {
+      "plan_request": {
+        "source_run": "a9a0765a80764c3d86cc0628ac2e572e",
+        "families": [
+          "DecisionTree",
+          "LogisticRegression"
+        ],
+        "metric": "accuracy_mean",
+        "folds": 3,
+        "candidates": 2,
+        "budget_seconds": 30
+      },
+      "plan_response": {
+        "schema_version": 1,
+        "space_version": 1,
+        "source_run": "a9a0765a80764c3d86cc0628ac2e572e",
+        "project_id": "cd054a75601343e6be979d5f05fd8004",
+        "revision": 1,
+        "dataset_hash": "f523db9937794d21fbf2142374bea8a7484de278203f75c6534211c4f048395b",
+        "split_hash": "43063e1c8faaf30435625ab924b4a4c58a544d26e9e3c50d823f55a7bb8f9dc2",
+        "source_spec_hash": "89ab424c88e38749d060e0ad32f799d288f14847d1ad8ec8442a834b39dacf31",
+        "seed": 42,
+        "task": "classification",
+        "target": "target",
+        "features": [
+          "row_id",
+          "amount",
+          "category"
+        ],
+        "metric": "accuracy_mean",
+        "direction": "maximize",
+        "folds": 3,
+        "budget_seconds": 30,
+        "candidates": [
+          {
+            "family": "DecisionTree",
+            "parameters": {
+              "criterion": "gini",
+              "max_depth": 6,
+              "min_samples_split": 2,
+              "min_samples_leaf": 1,
+              "class_weight": "none"
+            },
+            "candidate_id": "146d7ac66cf41615"
+          },
+          {
+            "family": "LogisticRegression",
+            "parameters": {
+              "C": 10.0,
+              "max_iter": 500,
+              "solver": "lbfgs",
+              "tol": 0.0001,
+              "fit_intercept": true,
+              "class_weight": "none"
+            },
+            "candidate_id": "ad4deae8c0b8ee39"
+          }
+        ],
+        "max_fits": 6,
+        "build": "0.0.1b1+e00a0b7d5a77",
+        "warnings": [
+          "BUDGET_MAY_STOP_EARLY"
+        ],
+        "plan_hash": "2accf158905537c52d5a1b6a9be4e5df9808568e910c532ebb82dd6f695856a8"
+      },
+      "submit_request": {
+        "source_run": "a9a0765a80764c3d86cc0628ac2e572e",
+        "families": [
+          "DecisionTree",
+          "LogisticRegression"
+        ],
+        "metric": "accuracy_mean",
+        "folds": 3,
+        "candidates": 2,
+        "budget_seconds": 30,
+        "plan_hash": "2accf158905537c52d5a1b6a9be4e5df9808568e910c532ebb82dd6f695856a8",
+        "idempotency_key": "example-classification"
+      },
+      "complete_report": {
+        "best": {
+          "candidate_id": "146d7ac66cf41615",
+          "elapsed_seconds": 0.17251486300028773,
+          "family": "DecisionTree",
+          "folds": [
+            {
+              "fold": 1,
+              "score": 0.5,
+              "train_count": 56,
+              "train_hash": "73ea167c701cae8fcd318261ab648e2a3f0f2f72ec5bdae72a236b168cb651db",
+              "validation_count": 28,
+              "validation_hash": "b17e250d0fe17ca739dc9c399eacd57f02143fc4c777a71d90fabd283bfd38bd"
+            },
+            {
+              "fold": 2,
+              "score": 0.5,
+              "train_count": 56,
+              "train_hash": "1852f7c08707faedffdeb20c2f9b85d9c648f7025a044fd120717ab3fcabba1a",
+              "validation_count": 28,
+              "validation_hash": "e64f5f2104c615e203ab445adf5dce30dbaa91fdf0df10e3a095ddb17ad76158"
+            },
+            {
+              "fold": 3,
+              "score": 0.42857142857142855,
+              "train_count": 56,
+              "train_hash": "a11a5ded050a377cec05ca8e96764fd4fb240c9cf1c2cad1b0416bb0f3e500d8",
+              "validation_count": 28,
+              "validation_hash": "1f6661d1cf1756c42ce654cb391a6c8cc27f2e26b7521c79e64828838b100c8d"
+            }
+          ],
+          "mean": 0.4761904761904762,
+          "parameters": {
+            "class_weight": "none",
+            "criterion": "gini",
+            "max_depth": 6,
+            "min_samples_leaf": 1,
+            "min_samples_split": 2
+          },
+          "state": "COMPLETED",
+          "std": 0.0336717514850737
+        },
+        "candidates": [
+          {
+            "candidate_id": "146d7ac66cf41615",
+            "elapsed_seconds": 0.17397827399963717,
+            "family": "DecisionTree",
+            "folds": [
+              {
+                "fold": 1,
+                "score": 0.5,
+                "train_count": 56,
+                "train_hash": "73ea167c701cae8fcd318261ab648e2a3f0f2f72ec5bdae72a236b168cb651db",
+                "validation_count": 28,
+                "validation_hash": "b17e250d0fe17ca739dc9c399eacd57f02143fc4c777a71d90fabd283bfd38bd"
+              },
+              {
+                "fold": 2,
+                "score": 0.5,
+                "train_count": 56,
+                "train_hash": "1852f7c08707faedffdeb20c2f9b85d9c648f7025a044fd120717ab3fcabba1a",
+                "validation_count": 28,
+                "validation_hash": "e64f5f2104c615e203ab445adf5dce30dbaa91fdf0df10e3a095ddb17ad76158"
+              },
+              {
+                "fold": 3,
+                "score": 0.42857142857142855,
+                "train_count": 56,
+                "train_hash": "a11a5ded050a377cec05ca8e96764fd4fb240c9cf1c2cad1b0416bb0f3e500d8",
+                "validation_count": 28,
+                "validation_hash": "1f6661d1cf1756c42ce654cb391a6c8cc27f2e26b7521c79e64828838b100c8d"
+              }
+            ],
+            "mean": 0.4761904761904762,
+            "parameters": {
+              "class_weight": "none",
+              "criterion": "gini",
+              "max_depth": 6,
+              "min_samples_leaf": 1,
+              "min_samples_split": 2
+            },
+            "state": "COMPLETED",
+            "std": 0.0336717514850737
+          },
+          {
+            "candidate_id": "ad4deae8c0b8ee39",
+            "elapsed_seconds": 0.10846701599984954,
+            "family": "LogisticRegression",
+            "folds": [
+              {
+                "fold": 1,
+                "score": 0.4642857142857143,
+                "train_count": 56,
+                "train_hash": "73ea167c701cae8fcd318261ab648e2a3f0f2f72ec5bdae72a236b168cb651db",
+                "validation_count": 28,
+                "validation_hash": "b17e250d0fe17ca739dc9c399eacd57f02143fc4c777a71d90fabd283bfd38bd"
+              },
+              {
+                "fold": 2,
+                "score": 0.4642857142857143,
+                "train_count": 56,
+                "train_hash": "1852f7c08707faedffdeb20c2f9b85d9c648f7025a044fd120717ab3fcabba1a",
+                "validation_count": 28,
+                "validation_hash": "e64f5f2104c615e203ab445adf5dce30dbaa91fdf0df10e3a095ddb17ad76158"
+              },
+              {
+                "fold": 3,
+                "score": 0.5,
+                "train_count": 56,
+                "train_hash": "a11a5ded050a377cec05ca8e96764fd4fb240c9cf1c2cad1b0416bb0f3e500d8",
+                "validation_count": 28,
+                "validation_hash": "1f6661d1cf1756c42ce654cb391a6c8cc27f2e26b7521c79e64828838b100c8d"
+              }
+            ],
+            "mean": 0.4761904761904762,
+            "parameters": {
+              "C": 10.0,
+              "class_weight": "none",
+              "fit_intercept": true,
+              "max_iter": 500,
+              "solver": "lbfgs",
+              "tol": 0.0001
+            },
+            "state": "COMPLETED",
+            "std": 0.016835875742536838
+          }
+        ],
+        "completed_folds": 6,
+        "elapsed_seconds": 0.30692479600020306,
+        "folds": [
+          {
+            "fold": 1,
+            "train_count": 56,
+            "train_hash": "73ea167c701cae8fcd318261ab648e2a3f0f2f72ec5bdae72a236b168cb651db",
+            "validation_count": 28,
+            "validation_hash": "b17e250d0fe17ca739dc9c399eacd57f02143fc4c777a71d90fabd283bfd38bd"
+          },
+          {
+            "fold": 2,
+            "train_count": 56,
+            "train_hash": "1852f7c08707faedffdeb20c2f9b85d9c648f7025a044fd120717ab3fcabba1a",
+            "validation_count": 28,
+            "validation_hash": "e64f5f2104c615e203ab445adf5dce30dbaa91fdf0df10e3a095ddb17ad76158"
+          },
+          {
+            "fold": 3,
+            "train_count": 56,
+            "train_hash": "a11a5ded050a377cec05ca8e96764fd4fb240c9cf1c2cad1b0416bb0f3e500d8",
+            "validation_count": 28,
+            "validation_hash": "1f6661d1cf1756c42ce654cb391a6c8cc27f2e26b7521c79e64828838b100c8d"
+          }
+        ],
+        "plan": {
+          "budget_seconds": 30,
+          "build": "0.0.1b1+e00a0b7d5a77",
+          "candidates": [
+            {
+              "candidate_id": "146d7ac66cf41615",
+              "family": "DecisionTree",
+              "parameters": {
+                "class_weight": "none",
+                "criterion": "gini",
+                "max_depth": 6,
+                "min_samples_leaf": 1,
+                "min_samples_split": 2
+              }
+            },
+            {
+              "candidate_id": "ad4deae8c0b8ee39",
+              "family": "LogisticRegression",
+              "parameters": {
+                "C": 10.0,
+                "class_weight": "none",
+                "fit_intercept": true,
+                "max_iter": 500,
+                "solver": "lbfgs",
+                "tol": 0.0001
+              }
+            }
+          ],
+          "dataset_hash": "f523db9937794d21fbf2142374bea8a7484de278203f75c6534211c4f048395b",
+          "direction": "maximize",
+          "features": [
+            "row_id",
+            "amount",
+            "category"
+          ],
+          "folds": 3,
+          "max_fits": 6,
+          "metric": "accuracy_mean",
+          "plan_hash": "2accf158905537c52d5a1b6a9be4e5df9808568e910c532ebb82dd6f695856a8",
+          "project_id": "cd054a75601343e6be979d5f05fd8004",
+          "revision": 1,
+          "schema_version": 1,
+          "seed": 42,
+          "source_run": "a9a0765a80764c3d86cc0628ac2e572e",
+          "source_spec_hash": "89ab424c88e38749d060e0ad32f799d288f14847d1ad8ec8442a834b39dacf31",
+          "space_version": 1,
+          "split_hash": "43063e1c8faaf30435625ab924b4a4c58a544d26e9e3c50d823f55a7bb8f9dc2",
+          "target": "target",
+          "task": "classification",
+          "warnings": [
+            "BUDGET_MAY_STOP_EARLY"
+          ]
+        },
+        "reason": "COMPLETED",
+        "schema_version": 1,
+        "versions": {
+          "numpy": "2.2.6",
+          "pandas": "2.2.3",
+          "scikit-learn": "1.6.1"
+        }
+      }
+    },
+    "regression-manual": {
+      "plan_request": {
+        "source_run": "6aded3e505cd46f7839f6e1953aa59e8",
+        "families": [
+          "DecisionTreeRegressor",
+          "Ridge"
+        ],
+        "metric": "neg_rmse_mean",
+        "folds": 3,
+        "candidates": 2,
+        "budget_seconds": 30
+      },
+      "plan_response": {
+        "schema_version": 1,
+        "space_version": 1,
+        "source_run": "6aded3e505cd46f7839f6e1953aa59e8",
+        "project_id": "c5bdf7bfd87d485fba91cfc5774684a3",
+        "revision": 1,
+        "dataset_hash": "7f1790a68c0decdc57d727202998a968eba32e0b75e79f8cf85d66b1f9eeabf1",
+        "split_hash": "83ab36014a16a582151b6be8e92483bd82b6d777e05a9ee2da42a016d5f20744",
+        "source_spec_hash": "3b3d6a5c7a8300d21004019c70c16f0963233c9d8512b17055665a88c404cd1e",
+        "seed": 42,
+        "task": "regression",
+        "target": "target",
+        "features": [
+          "row_id",
+          "amount",
+          "category"
+        ],
+        "metric": "neg_rmse_mean",
+        "direction": "maximize",
+        "folds": 3,
+        "budget_seconds": 30,
+        "candidates": [
+          {
+            "family": "DecisionTreeRegressor",
+            "parameters": {
+              "max_depth": 6,
+              "min_samples_leaf": 1
+            },
+            "candidate_id": "48f7995d7a0805bd"
+          },
+          {
+            "family": "Ridge",
+            "parameters": {
+              "fit_intercept": true,
+              "alpha": 10.0
+            },
+            "candidate_id": "424d748121cac85e"
+          }
+        ],
+        "max_fits": 6,
+        "build": "0.0.1b1+e00a0b7d5a77",
+        "warnings": [
+          "BUDGET_MAY_STOP_EARLY"
+        ],
+        "plan_hash": "7dc19e9be8a9d17399ee6934f84318c924c2034a50f510dcaf344b7fe52b903c"
+      },
+      "submit_request": {
+        "source_run": "6aded3e505cd46f7839f6e1953aa59e8",
+        "families": [
+          "DecisionTreeRegressor",
+          "Ridge"
+        ],
+        "metric": "neg_rmse_mean",
+        "folds": 3,
+        "candidates": 2,
+        "budget_seconds": 30,
+        "plan_hash": "7dc19e9be8a9d17399ee6934f84318c924c2034a50f510dcaf344b7fe52b903c",
+        "idempotency_key": "example-regression-manual"
+      },
+      "complete_report": {
+        "best": {
+          "candidate_id": "48f7995d7a0805bd",
+          "elapsed_seconds": 0.10805892999997013,
+          "family": "DecisionTreeRegressor",
+          "folds": [
+            {
+              "fold": 1,
+              "score": -8.691128481717106,
+              "train_count": 56,
+              "train_hash": "613c78f2116b95ab8b6f10454a09c15e4b2a266cbe4ecf85f8aa009b02463b9f",
+              "validation_count": 28,
+              "validation_hash": "3c86260294618b7bc7711af772dc28a647ba4597b6593c1cc3df0c235b38ecad"
+            },
+            {
+              "fold": 2,
+              "score": -4.242640687119285,
+              "train_count": 56,
+              "train_hash": "0243a5e7415617de9ae20ac986cc3b6ce360a2b4ef0a3265326b92aab6f33267",
+              "validation_count": 28,
+              "validation_hash": "ec8786d315f0f8cb00a24098ee0f4debbbf6f244f52523e28af35fbca9c6995f"
+            },
+            {
+              "fold": 3,
+              "score": -4.280353790451039,
+              "train_count": 56,
+              "train_hash": "ce6417ee9d21ae48a865599b5f6c3fd65ef30690dcfdad6cc5be0d48470a5200",
+              "validation_count": 28,
+              "validation_hash": "efa5d0728b0bfef8945e230467fb8e3488c503e28aba73c8dc30c2ae0325a0af"
+            }
+          ],
+          "mean": -5.7380409864291435,
+          "parameters": {
+            "max_depth": 6,
+            "min_samples_leaf": 1
+          },
+          "state": "COMPLETED",
+          "std": 2.0882049525306545
+        },
+        "candidates": [
+          {
+            "candidate_id": "48f7995d7a0805bd",
+            "elapsed_seconds": 0.11062817200036079,
+            "family": "DecisionTreeRegressor",
+            "folds": [
+              {
+                "fold": 1,
+                "score": -8.691128481717106,
+                "train_count": 56,
+                "train_hash": "613c78f2116b95ab8b6f10454a09c15e4b2a266cbe4ecf85f8aa009b02463b9f",
+                "validation_count": 28,
+                "validation_hash": "3c86260294618b7bc7711af772dc28a647ba4597b6593c1cc3df0c235b38ecad"
+              },
+              {
+                "fold": 2,
+                "score": -4.242640687119285,
+                "train_count": 56,
+                "train_hash": "0243a5e7415617de9ae20ac986cc3b6ce360a2b4ef0a3265326b92aab6f33267",
+                "validation_count": 28,
+                "validation_hash": "ec8786d315f0f8cb00a24098ee0f4debbbf6f244f52523e28af35fbca9c6995f"
+              },
+              {
+                "fold": 3,
+                "score": -4.280353790451039,
+                "train_count": 56,
+                "train_hash": "ce6417ee9d21ae48a865599b5f6c3fd65ef30690dcfdad6cc5be0d48470a5200",
+                "validation_count": 28,
+                "validation_hash": "efa5d0728b0bfef8945e230467fb8e3488c503e28aba73c8dc30c2ae0325a0af"
+              }
+            ],
+            "mean": -5.7380409864291435,
+            "parameters": {
+              "max_depth": 6,
+              "min_samples_leaf": 1
+            },
+            "state": "COMPLETED",
+            "std": 2.0882049525306545
+          },
+          {
+            "candidate_id": "424d748121cac85e",
+            "elapsed_seconds": 0.09024692899947695,
+            "family": "Ridge",
+            "folds": [
+              {
+                "fold": 1,
+                "score": -10.602724553616923,
+                "train_count": 56,
+                "train_hash": "613c78f2116b95ab8b6f10454a09c15e4b2a266cbe4ecf85f8aa009b02463b9f",
+                "validation_count": 28,
+                "validation_hash": "3c86260294618b7bc7711af772dc28a647ba4597b6593c1cc3df0c235b38ecad"
+              },
+              {
+                "fold": 2,
+                "score": -5.664327834537166,
+                "train_count": 56,
+                "train_hash": "0243a5e7415617de9ae20ac986cc3b6ce360a2b4ef0a3265326b92aab6f33267",
+                "validation_count": 28,
+                "validation_hash": "ec8786d315f0f8cb00a24098ee0f4debbbf6f244f52523e28af35fbca9c6995f"
+              },
+              {
+                "fold": 3,
+                "score": -4.09475998506184,
+                "train_count": 56,
+                "train_hash": "ce6417ee9d21ae48a865599b5f6c3fd65ef30690dcfdad6cc5be0d48470a5200",
+                "validation_count": 28,
+                "validation_hash": "efa5d0728b0bfef8945e230467fb8e3488c503e28aba73c8dc30c2ae0325a0af"
+              }
+            ],
+            "mean": -6.787270791071975,
+            "parameters": {
+              "alpha": 10.0,
+              "fit_intercept": true
+            },
+            "state": "COMPLETED",
+            "std": 2.772982914854861
+          }
+        ],
+        "completed_folds": 6,
+        "elapsed_seconds": 0.2542863270000453,
+        "folds": [
+          {
+            "fold": 1,
+            "train_count": 56,
+            "train_hash": "613c78f2116b95ab8b6f10454a09c15e4b2a266cbe4ecf85f8aa009b02463b9f",
+            "validation_count": 28,
+            "validation_hash": "3c86260294618b7bc7711af772dc28a647ba4597b6593c1cc3df0c235b38ecad"
+          },
+          {
+            "fold": 2,
+            "train_count": 56,
+            "train_hash": "0243a5e7415617de9ae20ac986cc3b6ce360a2b4ef0a3265326b92aab6f33267",
+            "validation_count": 28,
+            "validation_hash": "ec8786d315f0f8cb00a24098ee0f4debbbf6f244f52523e28af35fbca9c6995f"
+          },
+          {
+            "fold": 3,
+            "train_count": 56,
+            "train_hash": "ce6417ee9d21ae48a865599b5f6c3fd65ef30690dcfdad6cc5be0d48470a5200",
+            "validation_count": 28,
+            "validation_hash": "efa5d0728b0bfef8945e230467fb8e3488c503e28aba73c8dc30c2ae0325a0af"
+          }
+        ],
+        "plan": {
+          "budget_seconds": 30,
+          "build": "0.0.1b1+e00a0b7d5a77",
+          "candidates": [
+            {
+              "candidate_id": "48f7995d7a0805bd",
+              "family": "DecisionTreeRegressor",
+              "parameters": {
+                "max_depth": 6,
+                "min_samples_leaf": 1
+              }
+            },
+            {
+              "candidate_id": "424d748121cac85e",
+              "family": "Ridge",
+              "parameters": {
+                "alpha": 10.0,
+                "fit_intercept": true
+              }
+            }
+          ],
+          "dataset_hash": "7f1790a68c0decdc57d727202998a968eba32e0b75e79f8cf85d66b1f9eeabf1",
+          "direction": "maximize",
+          "features": [
+            "row_id",
+            "amount",
+            "category"
+          ],
+          "folds": 3,
+          "max_fits": 6,
+          "metric": "neg_rmse_mean",
+          "plan_hash": "7dc19e9be8a9d17399ee6934f84318c924c2034a50f510dcaf344b7fe52b903c",
+          "project_id": "c5bdf7bfd87d485fba91cfc5774684a3",
+          "revision": 1,
+          "schema_version": 1,
+          "seed": 42,
+          "source_run": "6aded3e505cd46f7839f6e1953aa59e8",
+          "source_spec_hash": "3b3d6a5c7a8300d21004019c70c16f0963233c9d8512b17055665a88c404cd1e",
+          "space_version": 1,
+          "split_hash": "83ab36014a16a582151b6be8e92483bd82b6d777e05a9ee2da42a016d5f20744",
+          "target": "target",
+          "task": "regression",
+          "warnings": [
+            "BUDGET_MAY_STOP_EARLY"
+          ]
+        },
+        "reason": "COMPLETED",
+        "schema_version": 1,
+        "versions": {
+          "numpy": "2.2.6",
+          "pandas": "2.2.3",
+          "scikit-learn": "1.6.1"
+        }
+      }
+    },
+    "timeout": {
+      "report": {
+        "best": {
+          "candidate_id": "146d7ac66cf41615",
+          "elapsed_seconds": 0.15154079900003126,
+          "family": "DecisionTree",
+          "folds": [
+            {
+              "fold": 1,
+              "score": 0.9707936507936509,
+              "train_count": 71,
+              "train_hash": "06de4cb321dba69bfe8c03873f76b7e36ed8228fc30bf78ad7a236be7ac648dc",
+              "validation_count": 34,
+              "validation_hash": "234430c2b449478e191294c4c0cd401003ae75e7ba815f2052b666116c9b69f6"
+            },
+            {
+              "fold": 2,
+              "score": 0.9514687100893998,
+              "train_count": 70,
+              "train_hash": "9693625056ae68214f0a51ef52a1788b05735861288df78390f42a854e957b3b",
+              "validation_count": 35,
+              "validation_hash": "243e9fb5143bc157c1066330a6a5bc184d9288ce1c432ab9fda2105e925488e4"
+            },
+            {
+              "fold": 3,
+              "score": 0.9027777777777778,
+              "train_count": 69,
+              "train_hash": "93ca789b5a0e63fef4f8a5a7a49a883cc560fd0fc6944c0a3f1f2b510a301d20",
+              "validation_count": 36,
+              "validation_hash": "97e84070fc95078457949740476f2a775ba5204d1dab0d17c2395d778a04e12d"
+            }
+          ],
+          "mean": 0.9416800462202762,
+          "parameters": {
+            "class_weight": "none",
+            "criterion": "gini",
+            "max_depth": 6,
+            "min_samples_leaf": 1,
+            "min_samples_split": 2
+          },
+          "state": "COMPLETED",
+          "std": 0.028617048540859443
+        },
+        "candidates": [
+          {
+            "candidate_id": "146d7ac66cf41615",
+            "elapsed_seconds": 0.1526192639994406,
+            "family": "DecisionTree",
+            "folds": [
+              {
+                "fold": 1,
+                "score": 0.9707936507936509,
+                "train_count": 71,
+                "train_hash": "06de4cb321dba69bfe8c03873f76b7e36ed8228fc30bf78ad7a236be7ac648dc",
+                "validation_count": 34,
+                "validation_hash": "234430c2b449478e191294c4c0cd401003ae75e7ba815f2052b666116c9b69f6"
+              },
+              {
+                "fold": 2,
+                "score": 0.9514687100893998,
+                "train_count": 70,
+                "train_hash": "9693625056ae68214f0a51ef52a1788b05735861288df78390f42a854e957b3b",
+                "validation_count": 35,
+                "validation_hash": "243e9fb5143bc157c1066330a6a5bc184d9288ce1c432ab9fda2105e925488e4"
+              },
+              {
+                "fold": 3,
+                "score": 0.9027777777777778,
+                "train_count": 69,
+                "train_hash": "93ca789b5a0e63fef4f8a5a7a49a883cc560fd0fc6944c0a3f1f2b510a301d20",
+                "validation_count": 36,
+                "validation_hash": "97e84070fc95078457949740476f2a775ba5204d1dab0d17c2395d778a04e12d"
+              }
+            ],
+            "mean": 0.9416800462202762,
+            "parameters": {
+              "class_weight": "none",
+              "criterion": "gini",
+              "max_depth": 6,
+              "min_samples_leaf": 1,
+              "min_samples_split": 2
+            },
+            "state": "COMPLETED",
+            "std": 0.028617048540859443
+          },
+          {
+            "candidate_id": "ad4deae8c0b8ee39",
+            "elapsed_seconds": 0,
+            "family": "LogisticRegression",
+            "folds": [],
+            "mean": null,
+            "parameters": {
+              "C": 10.0,
+              "class_weight": "none",
+              "fit_intercept": true,
+              "max_iter": 500,
+              "solver": "lbfgs",
+              "tol": 0.0001
+            },
+            "state": "PARTIAL",
+            "std": null
+          }
+        ],
+        "completed_folds": 3,
+        "elapsed_seconds": 18.238137733999793,
+        "folds": [
+          {
+            "fold": 1,
+            "train_count": 71,
+            "train_hash": "06de4cb321dba69bfe8c03873f76b7e36ed8228fc30bf78ad7a236be7ac648dc",
+            "validation_count": 34,
+            "validation_hash": "234430c2b449478e191294c4c0cd401003ae75e7ba815f2052b666116c9b69f6"
+          },
+          {
+            "fold": 2,
+            "train_count": 70,
+            "train_hash": "9693625056ae68214f0a51ef52a1788b05735861288df78390f42a854e957b3b",
+            "validation_count": 35,
+            "validation_hash": "243e9fb5143bc157c1066330a6a5bc184d9288ce1c432ab9fda2105e925488e4"
+          },
+          {
+            "fold": 3,
+            "train_count": 69,
+            "train_hash": "93ca789b5a0e63fef4f8a5a7a49a883cc560fd0fc6944c0a3f1f2b510a301d20",
+            "validation_count": 36,
+            "validation_hash": "97e84070fc95078457949740476f2a775ba5204d1dab0d17c2395d778a04e12d"
+          }
+        ],
+        "plan": {
+          "budget_seconds": 10,
+          "build": "0.0.1b1+e00a0b7d5a77",
+          "candidates": [
+            {
+              "candidate_id": "146d7ac66cf41615",
+              "family": "DecisionTree",
+              "parameters": {
+                "class_weight": "none",
+                "criterion": "gini",
+                "max_depth": 6,
+                "min_samples_leaf": 1,
+                "min_samples_split": 2
+              }
+            },
+            {
+              "candidate_id": "ad4deae8c0b8ee39",
+              "family": "LogisticRegression",
+              "parameters": {
+                "C": 10.0,
+                "class_weight": "none",
+                "fit_intercept": true,
+                "max_iter": 500,
+                "solver": "lbfgs",
+                "tol": 0.0001
+              }
+            }
+          ],
+          "dataset_hash": "7e4e13e60d330d83ae5309b440eb5ececb4b779e925cc621d8f347b1e14eeca3",
+          "direction": "maximize",
+          "features": [
+            "sepal length (cm)",
+            "sepal width (cm)",
+            "petal length (cm)",
+            "petal width (cm)"
+          ],
+          "folds": 3,
+          "max_fits": 6,
+          "metric": "macro_f1_mean",
+          "plan_hash": "57c1e9c411d900e80e8991b7e72bc253ee5d2b6f2457e50008e4aedb4c97bb17",
+          "project_id": "ace5947a02e340958ae417074cd89a74",
+          "revision": 1,
+          "schema_version": 1,
+          "seed": 42,
+          "source_run": "2c11516427e44cb5879eb5638643edc3",
+          "source_spec_hash": "9838a1f030d87f90a8e20be7256c77892c81deb7b2d5cdb6b333a9e21cea91be",
+          "space_version": 1,
+          "split_hash": "a8bd90716458520589e23cef470f98412bd4eca49a063c1e3bebf76902545dd8",
+          "target": "target",
+          "task": "classification",
+          "warnings": [
+            "BUDGET_MAY_STOP_EARLY"
+          ]
+        },
+        "reason": "BUDGET_EXHAUSTED",
+        "schema_version": 1,
+        "versions": {
+          "numpy": "2.2.6",
+          "pandas": "2.2.3",
+          "scikit-learn": "1.6.1"
+        }
+      }
+    },
+    "cancelled": {
+      "report": {
+        "best": {
+          "candidate_id": "146d7ac66cf41615",
+          "elapsed_seconds": 0.14981669200005854,
+          "family": "DecisionTree",
+          "folds": [
+            {
+              "fold": 1,
+              "score": 0.9707936507936509,
+              "train_count": 71,
+              "train_hash": "06de4cb321dba69bfe8c03873f76b7e36ed8228fc30bf78ad7a236be7ac648dc",
+              "validation_count": 34,
+              "validation_hash": "234430c2b449478e191294c4c0cd401003ae75e7ba815f2052b666116c9b69f6"
+            },
+            {
+              "fold": 2,
+              "score": 0.9514687100893998,
+              "train_count": 70,
+              "train_hash": "9693625056ae68214f0a51ef52a1788b05735861288df78390f42a854e957b3b",
+              "validation_count": 35,
+              "validation_hash": "243e9fb5143bc157c1066330a6a5bc184d9288ce1c432ab9fda2105e925488e4"
+            },
+            {
+              "fold": 3,
+              "score": 0.9027777777777778,
+              "train_count": 69,
+              "train_hash": "93ca789b5a0e63fef4f8a5a7a49a883cc560fd0fc6944c0a3f1f2b510a301d20",
+              "validation_count": 36,
+              "validation_hash": "97e84070fc95078457949740476f2a775ba5204d1dab0d17c2395d778a04e12d"
+            }
+          ],
+          "mean": 0.9416800462202762,
+          "parameters": {
+            "class_weight": "none",
+            "criterion": "gini",
+            "max_depth": 6,
+            "min_samples_leaf": 1,
+            "min_samples_split": 2
+          },
+          "state": "COMPLETED",
+          "std": 0.028617048540859443
+        },
+        "candidates": [
+          {
+            "candidate_id": "146d7ac66cf41615",
+            "elapsed_seconds": 0.1514458170004218,
+            "family": "DecisionTree",
+            "folds": [
+              {
+                "fold": 1,
+                "score": 0.9707936507936509,
+                "train_count": 71,
+                "train_hash": "06de4cb321dba69bfe8c03873f76b7e36ed8228fc30bf78ad7a236be7ac648dc",
+                "validation_count": 34,
+                "validation_hash": "234430c2b449478e191294c4c0cd401003ae75e7ba815f2052b666116c9b69f6"
+              },
+              {
+                "fold": 2,
+                "score": 0.9514687100893998,
+                "train_count": 70,
+                "train_hash": "9693625056ae68214f0a51ef52a1788b05735861288df78390f42a854e957b3b",
+                "validation_count": 35,
+                "validation_hash": "243e9fb5143bc157c1066330a6a5bc184d9288ce1c432ab9fda2105e925488e4"
+              },
+              {
+                "fold": 3,
+                "score": 0.9027777777777778,
+                "train_count": 69,
+                "train_hash": "93ca789b5a0e63fef4f8a5a7a49a883cc560fd0fc6944c0a3f1f2b510a301d20",
+                "validation_count": 36,
+                "validation_hash": "97e84070fc95078457949740476f2a775ba5204d1dab0d17c2395d778a04e12d"
+              }
+            ],
+            "mean": 0.9416800462202762,
+            "parameters": {
+              "class_weight": "none",
+              "criterion": "gini",
+              "max_depth": 6,
+              "min_samples_leaf": 1,
+              "min_samples_split": 2
+            },
+            "state": "COMPLETED",
+            "std": 0.028617048540859443
+          },
+          {
+            "candidate_id": "ad4deae8c0b8ee39",
+            "elapsed_seconds": 0,
+            "family": "LogisticRegression",
+            "folds": [],
+            "mean": null,
+            "parameters": {
+              "C": 10.0,
+              "class_weight": "none",
+              "fit_intercept": true,
+              "max_iter": 500,
+              "solver": "lbfgs",
+              "tol": 0.0001
+            },
+            "state": "PARTIAL",
+            "std": null
+          }
+        ],
+        "completed_folds": 3,
+        "elapsed_seconds": 6.6804470950000905,
+        "folds": [
+          {
+            "fold": 1,
+            "train_count": 71,
+            "train_hash": "06de4cb321dba69bfe8c03873f76b7e36ed8228fc30bf78ad7a236be7ac648dc",
+            "validation_count": 34,
+            "validation_hash": "234430c2b449478e191294c4c0cd401003ae75e7ba815f2052b666116c9b69f6"
+          },
+          {
+            "fold": 2,
+            "train_count": 70,
+            "train_hash": "9693625056ae68214f0a51ef52a1788b05735861288df78390f42a854e957b3b",
+            "validation_count": 35,
+            "validation_hash": "243e9fb5143bc157c1066330a6a5bc184d9288ce1c432ab9fda2105e925488e4"
+          },
+          {
+            "fold": 3,
+            "train_count": 69,
+            "train_hash": "93ca789b5a0e63fef4f8a5a7a49a883cc560fd0fc6944c0a3f1f2b510a301d20",
+            "validation_count": 36,
+            "validation_hash": "97e84070fc95078457949740476f2a775ba5204d1dab0d17c2395d778a04e12d"
+          }
+        ],
+        "plan": {
+          "budget_seconds": 10,
+          "build": "0.0.1b1+e00a0b7d5a77",
+          "candidates": [
+            {
+              "candidate_id": "146d7ac66cf41615",
+              "family": "DecisionTree",
+              "parameters": {
+                "class_weight": "none",
+                "criterion": "gini",
+                "max_depth": 6,
+                "min_samples_leaf": 1,
+                "min_samples_split": 2
+              }
+            },
+            {
+              "candidate_id": "ad4deae8c0b8ee39",
+              "family": "LogisticRegression",
+              "parameters": {
+                "C": 10.0,
+                "class_weight": "none",
+                "fit_intercept": true,
+                "max_iter": 500,
+                "solver": "lbfgs",
+                "tol": 0.0001
+              }
+            }
+          ],
+          "dataset_hash": "7e4e13e60d330d83ae5309b440eb5ececb4b779e925cc621d8f347b1e14eeca3",
+          "direction": "maximize",
+          "features": [
+            "sepal length (cm)",
+            "sepal width (cm)",
+            "petal length (cm)",
+            "petal width (cm)"
+          ],
+          "folds": 3,
+          "max_fits": 6,
+          "metric": "macro_f1_mean",
+          "plan_hash": "7c77ab83f91e1b5a267b9a6a9de96d9f78bff31a4134f79c6cb4ad2f305cffcd",
+          "project_id": "6db3969894fb40388fe62b4356dcac1e",
+          "revision": 1,
+          "schema_version": 1,
+          "seed": 42,
+          "source_run": "c9f51bf370384b78b64a7fb75c907ec6",
+          "source_spec_hash": "9838a1f030d87f90a8e20be7256c77892c81deb7b2d5cdb6b333a9e21cea91be",
+          "space_version": 1,
+          "split_hash": "a8bd90716458520589e23cef470f98412bd4eca49a063c1e3bebf76902545dd8",
+          "target": "target",
+          "task": "classification",
+          "warnings": [
+            "BUDGET_MAY_STOP_EARLY"
+          ]
+        },
+        "reason": "CANCELLED",
+        "schema_version": 1,
+        "versions": {
+          "numpy": "2.2.6",
+          "pandas": "2.2.3",
+          "scikit-learn": "1.6.1"
+        }
+      }
+    },
+    "interrupted": {
+      "report": {
+        "best": {
+          "candidate_id": "146d7ac66cf41615",
+          "elapsed_seconds": 0.18536303600012616,
+          "family": "DecisionTree",
+          "folds": [
+            {
+              "fold": 1,
+              "score": 0.9707936507936509,
+              "train_count": 71,
+              "train_hash": "06de4cb321dba69bfe8c03873f76b7e36ed8228fc30bf78ad7a236be7ac648dc",
+              "validation_count": 34,
+              "validation_hash": "234430c2b449478e191294c4c0cd401003ae75e7ba815f2052b666116c9b69f6"
+            },
+            {
+              "fold": 2,
+              "score": 0.9514687100893998,
+              "train_count": 70,
+              "train_hash": "9693625056ae68214f0a51ef52a1788b05735861288df78390f42a854e957b3b",
+              "validation_count": 35,
+              "validation_hash": "243e9fb5143bc157c1066330a6a5bc184d9288ce1c432ab9fda2105e925488e4"
+            },
+            {
+              "fold": 3,
+              "score": 0.9027777777777778,
+              "train_count": 69,
+              "train_hash": "93ca789b5a0e63fef4f8a5a7a49a883cc560fd0fc6944c0a3f1f2b510a301d20",
+              "validation_count": 36,
+              "validation_hash": "97e84070fc95078457949740476f2a775ba5204d1dab0d17c2395d778a04e12d"
+            }
+          ],
+          "mean": 0.9416800462202762,
+          "parameters": {
+            "class_weight": "none",
+            "criterion": "gini",
+            "max_depth": 6,
+            "min_samples_leaf": 1,
+            "min_samples_split": 2
+          },
+          "state": "COMPLETED",
+          "std": 0.028617048540859443
+        },
+        "candidates": [
+          {
+            "candidate_id": "146d7ac66cf41615",
+            "elapsed_seconds": 0.18688884200037137,
+            "family": "DecisionTree",
+            "folds": [
+              {
+                "fold": 1,
+                "score": 0.9707936507936509,
+                "train_count": 71,
+                "train_hash": "06de4cb321dba69bfe8c03873f76b7e36ed8228fc30bf78ad7a236be7ac648dc",
+                "validation_count": 34,
+                "validation_hash": "234430c2b449478e191294c4c0cd401003ae75e7ba815f2052b666116c9b69f6"
+              },
+              {
+                "fold": 2,
+                "score": 0.9514687100893998,
+                "train_count": 70,
+                "train_hash": "9693625056ae68214f0a51ef52a1788b05735861288df78390f42a854e957b3b",
+                "validation_count": 35,
+                "validation_hash": "243e9fb5143bc157c1066330a6a5bc184d9288ce1c432ab9fda2105e925488e4"
+              },
+              {
+                "fold": 3,
+                "score": 0.9027777777777778,
+                "train_count": 69,
+                "train_hash": "93ca789b5a0e63fef4f8a5a7a49a883cc560fd0fc6944c0a3f1f2b510a301d20",
+                "validation_count": 36,
+                "validation_hash": "97e84070fc95078457949740476f2a775ba5204d1dab0d17c2395d778a04e12d"
+              }
+            ],
+            "mean": 0.9416800462202762,
+            "parameters": {
+              "class_weight": "none",
+              "criterion": "gini",
+              "max_depth": 6,
+              "min_samples_leaf": 1,
+              "min_samples_split": 2
+            },
+            "state": "COMPLETED",
+            "std": 0.028617048540859443
+          },
+          {
+            "candidate_id": "ad4deae8c0b8ee39",
+            "elapsed_seconds": 0,
+            "family": "LogisticRegression",
+            "folds": [],
+            "mean": null,
+            "parameters": {
+              "C": 10.0,
+              "class_weight": "none",
+              "fit_intercept": true,
+              "max_iter": 500,
+              "solver": "lbfgs",
+              "tol": 0.0001
+            },
+            "state": "PARTIAL",
+            "std": null
+          }
+        ],
+        "completed_folds": 3,
+        "elapsed_seconds": 0.2610940579997987,
+        "folds": [
+          {
+            "fold": 1,
+            "train_count": 71,
+            "train_hash": "06de4cb321dba69bfe8c03873f76b7e36ed8228fc30bf78ad7a236be7ac648dc",
+            "validation_count": 34,
+            "validation_hash": "234430c2b449478e191294c4c0cd401003ae75e7ba815f2052b666116c9b69f6"
+          },
+          {
+            "fold": 2,
+            "train_count": 70,
+            "train_hash": "9693625056ae68214f0a51ef52a1788b05735861288df78390f42a854e957b3b",
+            "validation_count": 35,
+            "validation_hash": "243e9fb5143bc157c1066330a6a5bc184d9288ce1c432ab9fda2105e925488e4"
+          },
+          {
+            "fold": 3,
+            "train_count": 69,
+            "train_hash": "93ca789b5a0e63fef4f8a5a7a49a883cc560fd0fc6944c0a3f1f2b510a301d20",
+            "validation_count": 36,
+            "validation_hash": "97e84070fc95078457949740476f2a775ba5204d1dab0d17c2395d778a04e12d"
+          }
+        ],
+        "plan": {
+          "budget_seconds": 10,
+          "build": "0.0.1b1+e00a0b7d5a77",
+          "candidates": [
+            {
+              "candidate_id": "146d7ac66cf41615",
+              "family": "DecisionTree",
+              "parameters": {
+                "class_weight": "none",
+                "criterion": "gini",
+                "max_depth": 6,
+                "min_samples_leaf": 1,
+                "min_samples_split": 2
+              }
+            },
+            {
+              "candidate_id": "ad4deae8c0b8ee39",
+              "family": "LogisticRegression",
+              "parameters": {
+                "C": 10.0,
+                "class_weight": "none",
+                "fit_intercept": true,
+                "max_iter": 500,
+                "solver": "lbfgs",
+                "tol": 0.0001
+              }
+            }
+          ],
+          "dataset_hash": "7e4e13e60d330d83ae5309b440eb5ececb4b779e925cc621d8f347b1e14eeca3",
+          "direction": "maximize",
+          "features": [
+            "sepal length (cm)",
+            "sepal width (cm)",
+            "petal length (cm)",
+            "petal width (cm)"
+          ],
+          "folds": 3,
+          "max_fits": 6,
+          "metric": "macro_f1_mean",
+          "plan_hash": "5606ff81cc83a80f4151461845b232af3a5a6c325f770a7eb0b20ef8290d5022",
+          "project_id": "1e109f5b891246598f0d854caa86e19c",
+          "revision": 1,
+          "schema_version": 1,
+          "seed": 42,
+          "source_run": "c1ec6542f2cb4fdbb744546bca171e9d",
+          "source_spec_hash": "9838a1f030d87f90a8e20be7256c77892c81deb7b2d5cdb6b333a9e21cea91be",
+          "space_version": 1,
+          "split_hash": "a8bd90716458520589e23cef470f98412bd4eca49a063c1e3bebf76902545dd8",
+          "target": "target",
+          "task": "classification",
+          "warnings": [
+            "BUDGET_MAY_STOP_EARLY"
+          ]
+        },
+        "reason": "INTERRUPTED",
+        "schema_version": 1,
+        "versions": {
+          "numpy": "2.2.6",
+          "pandas": "2.2.3",
+          "scikit-learn": "1.6.1"
+        }
+      }
+    },
+    "all-failed": {
+      "report": {
+        "best": null,
+        "candidates": [
+          {
+            "candidate_id": "146d7ac66cf41615",
+            "elapsed_seconds": 0.005946426000264182,
+            "family": "DecisionTree",
+            "folds": [],
+            "mean": null,
+            "parameters": {
+              "class_weight": "none",
+              "criterion": "gini",
+              "max_depth": 6,
+              "min_samples_leaf": 1,
+              "min_samples_split": 2
+            },
+            "reason": "CANDIDATE_FAILED",
+            "state": "FAILED",
+            "std": null
+          },
+          {
+            "candidate_id": "ad4deae8c0b8ee39",
+            "elapsed_seconds": 0.004400738000185811,
+            "family": "LogisticRegression",
+            "folds": [],
+            "mean": null,
+            "parameters": {
+              "C": 10.0,
+              "class_weight": "none",
+              "fit_intercept": true,
+              "max_iter": 500,
+              "solver": "lbfgs",
+              "tol": 0.0001
+            },
+            "reason": "CANDIDATE_FAILED",
+            "state": "FAILED",
+            "std": null
+          }
+        ],
+        "completed_folds": 0,
+        "elapsed_seconds": 0.03142813999966165,
+        "folds": [
+          {
+            "fold": 1,
+            "train_count": 56,
+            "train_hash": "73ea167c701cae8fcd318261ab648e2a3f0f2f72ec5bdae72a236b168cb651db",
+            "validation_count": 28,
+            "validation_hash": "b17e250d0fe17ca739dc9c399eacd57f02143fc4c777a71d90fabd283bfd38bd"
+          },
+          {
+            "fold": 2,
+            "train_count": 56,
+            "train_hash": "1852f7c08707faedffdeb20c2f9b85d9c648f7025a044fd120717ab3fcabba1a",
+            "validation_count": 28,
+            "validation_hash": "e64f5f2104c615e203ab445adf5dce30dbaa91fdf0df10e3a095ddb17ad76158"
+          },
+          {
+            "fold": 3,
+            "train_count": 56,
+            "train_hash": "a11a5ded050a377cec05ca8e96764fd4fb240c9cf1c2cad1b0416bb0f3e500d8",
+            "validation_count": 28,
+            "validation_hash": "1f6661d1cf1756c42ce654cb391a6c8cc27f2e26b7521c79e64828838b100c8d"
+          }
+        ],
+        "plan": {
+          "budget_seconds": 30,
+          "build": "0.0.1b1+e00a0b7d5a77",
+          "candidates": [
+            {
+              "candidate_id": "146d7ac66cf41615",
+              "family": "DecisionTree",
+              "parameters": {
+                "class_weight": "none",
+                "criterion": "gini",
+                "max_depth": 6,
+                "min_samples_leaf": 1,
+                "min_samples_split": 2
+              }
+            },
+            {
+              "candidate_id": "ad4deae8c0b8ee39",
+              "family": "LogisticRegression",
+              "parameters": {
+                "C": 10.0,
+                "class_weight": "none",
+                "fit_intercept": true,
+                "max_iter": 500,
+                "solver": "lbfgs",
+                "tol": 0.0001
+              }
+            }
+          ],
+          "dataset_hash": "f523db9937794d21fbf2142374bea8a7484de278203f75c6534211c4f048395b",
+          "direction": "maximize",
+          "features": [
+            "row_id",
+            "amount",
+            "category"
+          ],
+          "folds": 3,
+          "max_fits": 6,
+          "metric": "accuracy_mean",
+          "plan_hash": "1083638b4e01cc5a97c05dfee4d56464cc57fb8eaa6b8a7e92bfe0dbab9b2ab7",
+          "project_id": "7371c898f78a4803820a11c998a706c9",
+          "revision": 1,
+          "schema_version": 1,
+          "seed": 42,
+          "source_run": "f4376c1a7ad14e0c9a1c07de9e0a7625",
+          "source_spec_hash": "89ab424c88e38749d060e0ad32f799d288f14847d1ad8ec8442a834b39dacf31",
+          "space_version": 1,
+          "split_hash": "43063e1c8faaf30435625ab924b4a4c58a544d26e9e3c50d823f55a7bb8f9dc2",
+          "target": "target",
+          "task": "classification",
+          "warnings": [
+            "BUDGET_MAY_STOP_EARLY"
+          ]
+        },
+        "reason": "COMPLETED",
+        "schema_version": 1,
+        "versions": {
+          "numpy": "2.2.6",
+          "pandas": "2.2.3",
+          "scikit-learn": "1.6.1"
+        }
+      }
+    }
+  }
+}
