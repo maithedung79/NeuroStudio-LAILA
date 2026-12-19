@@ -26,6 +26,17 @@ for _ in range(205):
 print(json.dumps(ids))
 '''
 
+STAGE_WAITING_JOB = '''
+import json,sys
+from neurostudio.storage import Store
+from neurostudio.supervisor import Supervisor
+data=json.load(sys.stdin);store=Store(sys.argv[1]);source=data['source']
+job=Supervisor(store).submit(store,'automl',dict(plan=data['plan'],source_spec=source['spec'],
+    source_directory=str(store.root/'runs'/source['id']),timeout_seconds=33),source['project_id'],source['id'])
+# Deliberately leave out the ready marker: exercise queued cancellation without a timing race.
+print(json.dumps(job))
+'''
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -63,8 +74,10 @@ def main():
                     break
                 more = panel.get_by_role('button', name='Tải lịch sử cũ')
                 expect(more).to_be_visible(timeout=15000)
+                before = select.locator('option').count()
                 with page.expect_response(lambda r: '/runs/history?' in r.url):
                     more.click()
+                expect(select.locator('option')).not_to_have_count(before, timeout=15000)
             expect(select.locator(f'option[value="{job["id"]}"]')).to_have_count(1)
             select.select_option(job['id'])
             expect(panel.locator('tbody tr')).to_have_count(2, timeout=15000)
@@ -159,6 +172,40 @@ def main():
                 assert api.get('projects').json() == [record]
                 page.unroute(endpoint, result)
                 print('PASS #144 partial candidates need consent; safe JSON at 320px has no private extras or automatic train/test/copy', flush=True)
+            page.set_viewport_size(DESKTOP)
+            panel.get_by_label('Chỉ số AutoML').select_option('accuracy_mean')
+            panel.get_by_label('Ứng viên tối đa').fill('2')
+            panel.get_by_label('Ngân sách giây').fill('30')
+            panel.get_by_role('button', name='Xem trước AutoML').click()
+            expect(panel.get_by_role('button', name='Xác nhận chạy AutoML')).to_be_visible()
+            waiting = []
+
+            def stage_waiting(route):
+                body = route.request.post_data_json
+                preview = api.write('local/automl/plan', data={key:value for key,value in body.items() if key not in ('plan_hash', 'idempotency_key')})
+                assert preview['plan_hash'] == body['plan_hash']
+                result = subprocess.run([python, '-c', STAGE_WAITING_JOB, str(Path(tmp)/'workspace')],
+                                        input=json.dumps({'source': source, 'plan': preview}), text=True, capture_output=True, check=True)
+                staged = json.loads(result.stdout)
+                waiting.append(staged['id'])
+                route.fulfill(json=staged)
+
+            page.route('**/api/v1/local/automl/jobs', stage_waiting, times=1)
+            panel.get_by_role('button', name='Xác nhận chạy AutoML').click()
+            with page.expect_response('**/api/v1/runs/*/cancel') as cancellation:
+                panel.get_by_role('button', name='Hủy AutoML').click()
+            assert cancellation.value.ok
+            assert api.get('runs/'+waiting[0]).json()['state'] == 'CANCELLED'
+            page.reload()
+            page.locator('.open-project').click()
+            nav(page, 'Huấn luyện')
+            panel.get_by_label('Lịch sử AutoML của lượt nguồn').select_option(waiting[0])
+            expect(panel.get_by_role('status').filter(has_text=waiting[0][:8])).to_contain_text('CANCELLED')
+            expect(panel.get_by_role('button', name='Thử trong dự án mới')).to_have_count(0)
+            assert api.get('runs/history?kind=train&limit=1').json()['total'] == 1
+            assert api.get('runs/history?kind=evaluate&limit=1').json()['total'] == 0
+            assert api.get('projects').json() == [record]
+            print('PASS #144 cancel a staged queued job through the real API, reload and read it without resubmission or copy', flush=True)
             page.goto('about:blank')
         assert not errors, errors
         browser.close()
