@@ -13,7 +13,7 @@ def server(monkeypatch):
     monkeypatch.setattr(broker, 'reconcile', lambda _: None)
     monkeypatch.setattr(broker.ImageHealth, 'available', lambda _: True)
     return SimpleNamespace(image='image', gpu=GpuDevice('intel.com/gpu=0',memory_mib=256),
-                           require_limits=True, stopping=threading.Event(), slot=threading.BoundedSemaphore(1),
+                           require_limits=True, stopping=threading.Event(), unavailable=threading.Event(), slot=threading.BoundedSemaphore(1),
                            capabilities={'backend':'xpu','memory_mib':256,'torch_version':'fixture'})
 
 
@@ -90,3 +90,12 @@ def test_failed_probe_between_health_check_and_ack_is_not_accepted(server,monkey
         broker.Handler(request,None,server)
         assert transport.receive(reader)=={'error':'UNAVAILABLE'}
         assert not calls and server.slot.acquire(blocking=False)
+
+
+def test_pending_job_cleanup_also_blocks_health_probe(server,monkeypatch):
+    server.unavailable.set()
+    calls=[]
+    monkeypatch.setattr(broker,'probe_runtime',lambda *a,**k:calls.append(True))
+    broker.GpuHealth(server,'probe').check()
+    assert not calls
+    assert server.slot.acquire(blocking=False)

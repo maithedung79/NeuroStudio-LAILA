@@ -246,6 +246,8 @@ class GpuHealth:
         if self.server.stopping.is_set() or not self.server.slot.acquire(blocking=False):
             return
         try:
+            if self.server.stopping.is_set() or self.server.unavailable.is_set():
+                return
             # Never start a new probe after an earlier probe failed to clean up.
             reconcile(self.probe_label)
             value = probe_runtime(self.server.image, self.probe_label, "torch-gpu",
