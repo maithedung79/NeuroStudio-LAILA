@@ -163,6 +163,8 @@ exit $LASTEXITCODE
                 'Default data: NeuroStudio/client under LOCALAPPDATA (Windows) or XDG_DATA_HOME (Linux). NEUROSTUDIO_DATA overrides the base directory.\n'
                 'Pass --data-dir PATH to select an existing personal workspace. Existing legacy data is not moved automatically.\n'
                 'GPU/PyTorch, UMAP, external weights and datasets are not bundled.\n'
+                'Optional PyTorch CPU/NVIDIA CUDA: open Environment and choose automatic PyTorch setup (internet and extra disk space required).\n'
+                'For PyTorch training, Auto probes compatible CUDA GPUs and otherwise uses CPU. The selected environment is kept after restart. scikit-learn models use CPU.\n'
                 'Keep the extracted application in place after first start. To move or upgrade, extract into a new directory and initialize a new environment. Back up data before upgrading.\n'
                 'Maintenance: Start LAILA Client.cmd --maintenance --help\n',encoding='utf-8')
         for notice in license_files:
