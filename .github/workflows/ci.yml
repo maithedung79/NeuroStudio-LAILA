@@ -280,7 +280,9 @@ jobs:
             tests/test_local4a_exploration_learning.py \
             tests/test_local4b_tasks_and_torch.py \
             tests/test_phase2_modelgraph_tabular_seq.py \
-            tests/test_phase3_modelgraph_regression_skip.py
+            tests/test_phase3_modelgraph_regression_skip.py \
+            tests/test_series_horizon_chronology.py \
+            tests/test_issue_regressions_dec18.py
 
       - name: Install Chromium browser
         run: uv run --no-project --python 3.12 --with playwright==1.62.0 python -m playwright install --only-shell chromium

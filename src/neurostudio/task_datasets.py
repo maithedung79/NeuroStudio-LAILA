@@ -43,7 +43,7 @@ def extract_bundle(archive,destination):
 def create_text_csv(csv_path,destination,text_column='text',target_column='label',seed=42):
     import pandas as pd
     from .engine.tasks import save_json, text_identity
-    try:frame=pd.read_csv(csv_path,encoding='utf-8-sig')
+    try:frame=pd.read_csv(csv_path,encoding='utf-8-sig',dtype={text_column:str,target_column:str})
     except (pd.errors.ParserError,pd.errors.EmptyDataError,UnicodeDecodeError,OSError) as e:raise ValueError(f'CSV_FORMAT: Không đọc được CSV văn bản ({e}). Kiểm tra dấu phẩy/dấu nháy và UTF-8.') from e
     if len(frame)>250000 or len(frame.columns)>500:raise ValueError('CSV_LIMIT: Tối đa 250.000 dòng / 500 cột.')
     if text_column not in frame or target_column not in frame:raise ValueError(f'CSV_COLUMNS: Cần cột {text_column!r} và {target_column!r}. Các cột hiện có: '+', '.join(map(str,frame.columns[:30])))
@@ -80,6 +80,8 @@ def stratified_task_split(records,identity,seed):
 
 def create_image_task(source):
     from .engine.tasks import save_json
+    from .engine.portable import verify_dataset
+    verify_dataset({'kind':'images',**source})
     root=Path(source['path']);labels=sorted(path.name for path in root.iterdir() if path.is_dir())
     if not 2<=len(labels)<=1000:raise ValueError('IMAGE_LABELS: Cần 2–1000 thư mục lớp.')
     records=[]

@@ -12,6 +12,7 @@ from urllib.error import URLError
 from urllib.request import urlopen
 
 from playwright.sync_api import expect, sync_playwright
+from local_api import reconcile_jobs
 from web_journey import browser_options, launch_browser
 from web_journey import (
     DESKTOP,
@@ -78,6 +79,10 @@ def main():
                 (await fetch(api+'explain',{method:'POST',headers})).status));
             }""")
             assert sorted(codes) == [200, 200, 200, 429]
+            # Raw fetch bypasses StudioApi's mutation notification. Reconcile
+            # explicitly instead of racing the 10s idle poll with a 10s timeout.
+            queued = reconcile_jobs(page)
+            assert len(queued) == 3 and all(job["state"] == "QUEUED" for job in queued), queued
             expect(page.get_by_text("Đã đầy.")).to_be_visible(timeout=10000)
             expect(page.locator(".job-toast")).to_have_count(0)
             capture(page, args.screenshots, "queue-desktop")

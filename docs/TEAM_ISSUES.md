@@ -1,5 +1,9 @@
 # Bàn giao công việc nhóm LAILA · 17/12/2026
 
+> Cập nhật 19/12/2026: bản tích hợp #198 đã nhận #200 và giữ các sửa engine/nâng cấp. Xem [trạng thái hiện tại và đối chiếu 34 issue](INTEGRATION_STATUS_20261219.md) trước các mốc lịch sử bên dưới.
+
+**#199:** bản sửa và kiểm thử nằm trên `fix/199-codex-restore-shell-path`, xem [báo cáo](RESTORE_SHELL_ARGUMENTS_199.md). Chưa merge/đóng issue; không đổi phân công.
+
 Xem [bàn giao](HANDOFF.md) và [hướng dẫn tiếp quản](HUONG_DAN_TIEP_QUAN.md). Đã gộp các thay đổi Local và Web của #76, #92 cùng #105–#107. Đối chiếu các mục cần nghiệm thu thực tế của #49 và #108 trước khi đóng. Các mục tiếp theo ghi lại lịch sử công việc.
 
 ## Review PR #47

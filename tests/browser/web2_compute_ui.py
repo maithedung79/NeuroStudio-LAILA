@@ -13,6 +13,7 @@ from urllib.error import URLError
 from urllib.request import urlopen
 
 from playwright.sync_api import expect, sync_playwright
+from local_api import reconcile_jobs
 from web_journey import DESKTOP, SMALL, browser_options, fits, free_port, launch_browser, nav, register
 
 
@@ -78,6 +79,11 @@ def main():
                 }"""
             )
             assert status == 200
+            # This raw fetch bypasses StudioApi's job-submitted event. The idle
+            # poll is 10s, exactly the assertion's timeout; explicitly reconcile
+            # both reads just as the application does after its own mutations.
+            queued = reconcile_jobs(page)
+            assert len(queued) == 1 and queued[0]["state"] == "QUEUED", queued
             expect(page.locator(".task-manager .queue-turn")).to_have_text(
                 "Vị trí lượt chờ: #1", timeout=10000
             )

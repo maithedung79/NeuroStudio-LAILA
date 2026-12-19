@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import type {StudioApi} from './auth/bootstrap/session';
 import {getLanguage} from './i18n';
 import {terminal,statusNames} from './jobLabels';
+import {restoreArgument} from './restoreArgument';
 
 const path='/system/restore-file';
 const tr=(vi:string,en:string)=>getLanguage()==='en'?en:vi;
@@ -137,9 +138,15 @@ export function RestoreFile({api,current}:{api:StudioApi;current:string}){
     </div>}
     {stage==='complete'&&<div role="status">
       <strong>{tr('Đã khôi phục vào kho mới.','Restored to a new workspace.')}</strong>
-      <p>{tr('Dừng ứng dụng, chạy lại launcher cá nhân với tham số bên dưới. Kho đang mở không tự đổi.','Stop the app and restart the personal launcher with this argument. The current workspace is unchanged.')}</p>
-      <code>--data-dir "{preview?.destination || current.replace(/[^/\\]+$/, () => folder)}"</code>
-      <p>{tr('Quay lại kho cũ','Return to the original workspace')} · <code>--data-dir "{current}"</code></p>
+      <p>{tr('Dừng ứng dụng rồi chạy lại launcher cá nhân. Chọn tham số đúng với Bash hoặc PowerShell bên dưới. Kho đang mở không tự đổi.','Stop the app and restart the personal launcher. Choose the argument for Bash or PowerShell below. The current workspace is unchanged.')}</p>
+      {([
+        ['new',tr('Kho đã khôi phục','Restored workspace'),preview?.destination || current.replace(/[^/\\]+$/, () => folder)],
+        ['original',tr('Quay lại kho cũ','Return to the original workspace'),current],
+      ] as const).map(([key,label,directory])=><div key={key} data-restore-workspace={key}>
+        <p>{label} · <code data-restore-path>{directory}</code></p>
+        <p>Bash (Linux) · <code data-restore-shell="bash">{restoreArgument(directory,'bash')}</code></p>
+        <p>PowerShell (Windows) · <code data-restore-shell="powershell">{restoreArgument(directory,'powershell')}</code></p>
+      </div>)}
       <button className="text-btn" onClick={()=>{move('idle');review(null)}}>{tr('Xong','Done')}</button>
     </div>}
   </section>

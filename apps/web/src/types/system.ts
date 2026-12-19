@@ -26,6 +26,8 @@ export interface SystemStatus {
   progress?: { percent: number } | null;
   torch_version?: string | null;
   engine_profile?: string | null;
+  installation_profile?: 'tabular' | 'analysis' | 'cpu' | null;
+  local_active_jobs?: number | null;
   engine_ready: boolean;
   engine_torch: boolean;
   engine_nlp: boolean;
