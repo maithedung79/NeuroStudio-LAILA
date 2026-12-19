@@ -7,7 +7,7 @@ Metal is supported by the native runtime; it cannot be injected into Linux Docke
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import os
@@ -24,6 +24,7 @@ class GpuDevice:
     identity: str = ""
     memory_mib: int | None = None
     groups: tuple[int, ...] = ()
+    aliases: tuple[str, ...] = ()
 
     def __post_init__(self):
         kind, _, name = self.selector.partition("=")
@@ -74,7 +75,10 @@ def discover(directories):
                         import yaml
                     except ImportError as exc:
                         raise ValueError("GPU_CDI_YAML: Install neurostudio[gpu-broker] for YAML CDI specs.") from exc
-                    data = yaml.safe_load(stream)
+                    try:
+                        data = yaml.safe_load(stream)
+                    except yaml.YAMLError as exc:
+                        raise ValueError("GPU_CDI_YAML: Invalid CDI YAML configuration.") from exc
             if not isinstance(data, dict) or data.get("kind") not in VENDORS:
                 continue
             devices = data.get("devices")
@@ -105,8 +109,13 @@ def discover(directories):
                 device = GpuDevice(selector, identity, groups=tuple(sorted(groups)))
                 # Prefer persistent UUIDs over ordinal aliases when both exist.
                 previous = found.get(device.identity)
-                if previous is None or ("GPU-" in selector or "MIG-" in selector) and len(selector) > len(previous.selector):
+                if previous is None:
                     found[device.identity] = device
+                else:
+                    preferred = device if ("GPU-" in selector or "MIG-" in selector) and len(selector) > len(previous.selector) else previous
+                    found[device.identity] = replace(preferred, aliases=tuple(sorted({
+                        previous.selector, device.selector, *previous.aliases,
+                    } - {preferred.selector})))
     return sorted(found.values(), key=lambda d: ("MIG-" not in d.selector, d.selector))
 
 

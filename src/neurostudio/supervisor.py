@@ -193,12 +193,13 @@ class Supervisor:
                     try:
                         capabilities = self.worker_capabilities()
                         profile = capabilities['profile']
-                        if job.get('compute_resource') == 'gpu':
-                            if profile != 'torch-gpu':
-                                raise ValueError('WORKER_PROFILE_CHANGED: Tác vụ GPU không được chuyển sang CPU.')
-                            with workspace.connect(snapshot=True) as db:
-                                quota.check_compute(db, workspace, resource='gpu')
-                        state, message = broker_client.execute(self.worker_socket, workspace, job, self.halt,profile=profile,expected_backend=capabilities.get('backend'))
+                        if job.get('compute_resource') == 'gpu' and profile != 'torch-gpu':
+                            state, message = 'FAILED', 'WORKER_PROFILE_CHANGED: Tác vụ GPU không được chuyển sang CPU.'
+                        else:
+                            if job.get('compute_resource') == 'gpu':
+                                with workspace.connect(snapshot=True) as db:
+                                    quota.check_compute(db, workspace, resource='gpu')
+                            state, message = broker_client.execute(self.worker_socket, workspace, job, self.halt,profile=profile,expected_backend=capabilities.get('backend'))
                     except quota.GpuQuotaExceeded as error:
                         state,message='FAILED',str(error)
                     except quota.StorageFull:

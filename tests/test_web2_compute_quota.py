@@ -48,6 +48,7 @@ def test_schema_upgrade_preserves_legacy_v1_and_v2_without_bumping_schema(tmp_pa
         assert row is not None
         assert row["compute_seconds"] == 0.0
         assert row["terminal_state"] == "COMPLETED"
+        assert row["resource"] == "cpu"
     assert store.project("leg1")["project"]["name"] == "Legacy Iris"
     assert store.job("oldrun1")["compute_seconds"] == 0.0
     assert store.compute_usage() is None
@@ -266,12 +267,15 @@ def test_status_queue_position_and_privacy_isolation(tmp_path):
         assert a2["id"] != b1["id"]
 
 
+@pytest.mark.parametrize("resource", ["cpu", "gpu"])
 def test_restart_after_long_downtime_never_charges_downtime_and_keeps_confirmed_work(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, resource
 ):
     """Regression for #97 review: server downtime must not count toward CPU quota."""
     monkeypatch.setenv("NEUROSTUDIO_CPU_SECONDS_DAILY", "3600")
     monkeypatch.setenv("NEUROSTUDIO_CPU_WINDOW_SECONDS", "86400")
+    monkeypatch.setenv("NEUROSTUDIO_GPU_SECONDS_DAILY", "3600")
+    monkeypatch.setenv("NEUROSTUDIO_GPU_WINDOW_SECONDS", "86400")
     app = create_app(tmp_path, accounts=True, start_worker=False)
     store: Store = app.state.store
 
@@ -280,9 +284,9 @@ def test_restart_after_long_downtime_never_charges_downtime_and_keeps_confirmed_
         ws = store.for_owner(owner)
 
         # Enqueue and claim all three jobs before simulating a long server outage.
-        j_prep = a.post(API + "/explain").json()
-        j_ran = a.post(API + "/explain").json()
-        j_old = a.post(API + "/explain").json()
+        j_prep = ws.enqueue("explain", {}, resource=resource)
+        j_ran = ws.enqueue("explain", {}, resource=resource)
+        j_old = ws.enqueue("explain", {}, resource=resource)
         assert store.claim(j_prep["id"])
         assert store.claim(j_ran["id"])
         ws.worker_progress(j_ran["id"], "RUNNING")
@@ -339,7 +343,7 @@ def test_restart_after_long_downtime_never_charges_downtime_and_keeps_confirmed_
             assert old_after["finished_at"] == pytest.approx(t_old + 120.0, abs=1.0)
 
             # Rolling 24h usage includes ONLY the 45s from j_ran (0s for PREPARING, 0s for 25h-old crash).
-            usage = ws.compute_usage()
+            usage = ws.compute_usage(resource=resource)
             assert usage["used_seconds"] == pytest.approx(45.0, abs=0.2)
             assert usage["remaining_seconds"] == pytest.approx(3555.0, abs=0.2)
 
@@ -348,3 +352,54 @@ def test_restart_after_long_downtime_never_charges_downtime_and_keeps_confirmed_
             assert res.status_code == 200
         finally:
             recovered.close()
+
+
+def test_gpu_quota_admission_is_scoped_idempotent_and_resets(tmp_path, monkeypatch):
+    monkeypatch.setenv("NEUROSTUDIO_CPU_SECONDS_DAILY", "1000")
+    monkeypatch.setenv("NEUROSTUDIO_GPU_SECONDS_DAILY", "5")
+    monkeypatch.setenv("NEUROSTUDIO_GPU_WINDOW_SECONDS", "3600")
+    app = create_app(tmp_path, accounts=True, start_worker=False, worker_socket=tmp_path / "broker.sock")
+    supervisor = app.state.supervisor
+    # Protocol fixture only; no GPU work is executed by this admission test.
+    monkeypatch.setattr(supervisor, "worker_available", lambda: True)
+    monkeypatch.setattr(supervisor, "worker_capabilities", lambda: {"profile": "torch-gpu", "backend": "cuda"})
+    store = app.state.store
+    with account(app, "alice") as alice, account(app, "bob") as bob:
+        project = create(alice)
+        request = {"project_id": project["id"], "revision": 1, "idempotency_key": "gpu-run"}
+        response = alice.post(API + "/runs", json=request)
+        assert response.status_code == 200, response.text
+        job = response.json()
+        workspace = store.for_owner(alice.headers["X-Neuro-Account"])
+        assert workspace.job(job["id"])["compute_resource"] == "gpu"
+        assert store.claim(job["id"])
+        workspace.state(job["id"], "COMPLETED", compute_seconds=5.5)
+        assert workspace.compute_usage(resource="gpu")["used_seconds"] == 5.5
+        assert workspace.compute_usage()["used_seconds"] == 5.5
+        assert alice.post(API + "/runs", json=request).json()["id"] == job["id"]
+        blocked = alice.post(API + "/runs", json={**request, "idempotency_key": "new"})
+        assert blocked.status_code == 429, blocked.text
+        assert blocked.json()["code"] == "GPU_QUOTA_EXCEEDED"
+        assert blocked.json()["reset_at"] is not None
+        assert int(blocked.headers["retry-after"]) >= 1
+        other = create(bob)
+        other_response = bob.post(API + "/runs", json={"project_id": other["id"], "revision": 1})
+        assert other_response.status_code == 200, other_response.text
+        assert store.for_owner(bob.headers["X-Neuro-Account"]).compute_usage(resource="gpu")["used_seconds"] == 0
+        now = time.time()
+        _backdate_compute(store, job["id"], started_at=now - 4000, finished_at=now - 3700, compute_seconds=5.5)
+        assert alice.post(API + "/runs", json={**request, "idempotency_key": "after-reset"}).status_code == 200
+
+
+def test_queued_gpu_cancellation_does_not_charge_or_change_legacy_cpu_usage(tmp_path):
+    app = create_app(tmp_path, accounts=True, start_worker=False)
+    store = app.state.store
+    with account(app, "alice") as client:
+        workspace = store.for_owner(client.headers["X-Neuro-Account"])
+        cpu = workspace.enqueue("explain", {})
+        assert store.claim(cpu["id"])
+        workspace.state(cpu["id"], "COMPLETED", compute_seconds=7)
+        gpu = workspace.enqueue("explain", {}, resource="gpu")
+        assert workspace.cancel_queued(gpu["id"])
+        assert workspace.compute_usage(resource="gpu")["used_seconds"] == 0
+        assert workspace.compute_usage()["used_seconds"] == 7

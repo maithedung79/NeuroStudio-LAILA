@@ -169,3 +169,45 @@ def test_cpu_runtime_rejects_forced_accelerators_without_hardware():
     for requested in ("cuda:0", "rocm:0", "xpu:0", "mps"):
         with pytest.raises(RuntimeError, match="GPU_UNAVAILABLE"):
             accel.choose_device(requested)
+
+
+def test_compiled_worker_budget_reaches_canonical_xpu_watchdog(tmp_path, monkeypatch):
+    from neurostudio import worker
+    from neurostudio.compiler import compile_project
+    from neurostudio.core.templates import template
+    from neurostudio.util import atomic_json
+
+    project = compile_project(template("iris"), tmp_path / "compiled-project")
+    # Keep the real generated imports, then substitute a bounded training fixture.
+    # Without worker.py's canonical binding this updates only the standalone copy
+    # and the service watchdog never observes the XPU project budget.
+    with (tmp_path / "compiled-project" / "runtime.py").open("a") as stream:
+        stream.write('''
+
+def train(*args, **kwargs):
+    torch = accelerators.runtime()
+    accelerators.configure_memory(torch.device("xpu:0"), .25, torch)
+    assert torch.watchdog_ended.wait(2), "canonical watchdog missed compiled budget"
+''')
+    atomic_json(tmp_path / "task.json", {"kind": "train", "project": project, "dataset": {}})
+    torch, memory, _ = simulated_runtime(("xpu",))
+    memory["xpu"]["used"] = 3 << 30
+    torch.watchdog_ended = threading.Event()
+    monkeypatch.setenv("NEUROSTUDIO_WORKER_PROFILE", "torch-gpu")
+    monkeypatch.setattr(accel, "_budget", None)
+    monkeypatch.setattr(accel, "runtime", lambda: torch)
+    codes = []
+    def terminate(code):
+        codes.append(code)
+        torch.watchdog_ended.set()
+    stop, thread = accel.start_watchdog(terminate=terminate, interval=.001)
+    original_path = list(sys.path)
+    try:
+        worker.main(tmp_path)
+        assert codes == [79]
+        assert accel._budget[1] == 2 << 30
+        assert (tmp_path / "manifest.json").exists()
+    finally:
+        stop.set()
+        thread.join(timeout=2)
+        sys.path[:] = original_path

@@ -77,7 +77,7 @@ jobs:
           test -z "$(git status --porcelain -- src/neurostudio/static)"
 
       - name: Sync Python engine and dev dependencies (tabular-only, no UMAP/torch)
-        run: uv sync --extra engine --extra dev --locked
+        run: uv sync --extra engine --extra dev --extra gpu-broker --locked
 
       - name: Lint Python with Ruff
         run: uv run --no-sync ruff check src tests scripts hatch_build.py
@@ -159,7 +159,7 @@ jobs:
 
       - name: Sync dev dependencies and build wheel
         run: |
-          uv sync --extra engine --extra dev --locked
+          uv sync --extra engine --extra dev --extra gpu-broker --locked
           uv build --wheel
 
       - name: Install wheel in isolated tabular engine venv
@@ -212,7 +212,7 @@ jobs:
 
       - name: Sync dev dependencies and build wheel
         run: |
-          uv sync --extra engine --extra dev --locked
+          uv sync --extra engine --extra dev --extra gpu-broker --locked
           uv build --wheel
 
       - name: Install wheel in isolated tabular engine venv
@@ -375,7 +375,7 @@ jobs:
           python-version: '3.12'
 
       - name: Sync dev dependencies
-        run: uv sync --extra engine --extra dev --locked
+        run: uv sync --extra engine --extra dev --extra gpu-broker --locked
 
       - name: Validate maintenance services and timers with the CI installation
         shell: bash

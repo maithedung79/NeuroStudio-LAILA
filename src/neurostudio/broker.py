@@ -154,7 +154,7 @@ def select_profile(stack, image, profile, directory, label, *, device="auto", me
     if profile in {"auto", "torch-gpu"}:
         candidates = discover(cdi_directories)
         if device != "auto":
-            candidates = [candidate for candidate in candidates if candidate.selector == device]
+            candidates = [candidate for candidate in candidates if candidate.selector == device or device in candidate.aliases]
         for candidate in candidates:
             candidate = replace(candidate, memory_mib=memory_mib)
             slot = None
