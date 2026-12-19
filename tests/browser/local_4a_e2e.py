@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 from io import BytesIO
 import json
 from pathlib import Path
@@ -97,8 +98,39 @@ def test_exploration_studio(page, python: str, root: Path, tmp_dir: Path) -> Non
         print("PASS #58 Exploration Studio: features, cluster counts, UMAP fallback, reload & standalone export")
 
 
+@contextmanager
+def stable_interception(page):
+    # Keep interception enabled while one-shot routes are consumed. Disabling the
+    # last route can strand the refresh requests triggered by a delayed response.
+    def passthrough(route):
+        route.continue_()
+
+    page.route("**/*", passthrough)
+    try:
+        yield
+    finally:
+        page.unroute("**/*", passthrough)
+
+
+def reconcile_jobs(page):
+    # A poll joins both reads; allow their bodies and UI updates to settle before
+    # asking the sequential scheduler for another reconciliation.
+    page.bring_to_front()
+    page.wait_for_function("document.visibilityState === 'visible'")
+    for _ in range(2):
+        with (
+            page.expect_response(lambda r: r.url.endswith("/api/v1/runs")) as jobs,
+            page.expect_response(lambda r: r.url.endswith("/api/v1/system/status")) as status,
+        ):
+            page.evaluate("() => window.dispatchEvent(new Event('neurostudio-job-submitted'))")
+        assert jobs.value.ok and status.value.ok
+        assert isinstance(jobs.value.json(), list)
+        assert isinstance(status.value.json(), dict)
+        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+
+
 def switch_explorations(page, python: str, root: Path) -> None:
-    with studio(python, root / "exploration-switch", free_port(), local=True) as url:
+    with studio(python, root / "exploration-switch", free_port(), local=True) as url, stable_interception(page):
         api = LocalApi(page, url)
         first = api.job("exploration", data={"dataset_id": "iris", "clusters": 2})
         second = api.job("exploration", data={"dataset_id": "diabetes", "clusters": 4})
@@ -124,12 +156,7 @@ def switch_explorations(page, python: str, root: Path) -> None:
         expect(counts).to_have_count(4)
         with page.expect_event("requestfinished", predicate=lambda r: r == held[0].request):
             held[0].fulfill(response=response)
-        # This checks stale selection after reconciliation. Idle polling has a
-        # separate bounded-cadence test and need not follow a fixed 1.5s clock.
-        page.bring_to_front()
-        for _ in range(2):
-            with page.expect_response(lambda response: response.url.endswith("/api/v1/runs")):
-                page.evaluate("() => window.dispatchEvent(new Event('neurostudio-job-submitted'))")
+        reconcile_jobs(page)
         expect(download).to_have_count(0)
         expect(export).to_be_enabled()
 
@@ -156,7 +183,7 @@ def switch_explorations(page, python: str, root: Path) -> None:
 
 
 def exploration_features(page, python: str, root: Path) -> None:
-    with studio(python, root / "exploration-features", free_port(), local=True) as url:
+    with studio(python, root / "exploration-features", free_port(), local=True) as url, stable_interception(page):
         api = LocalApi(page, url)
         data = "x,y,z,target\n" + "".join(f"{i},{i * 2},{i % 4},{i % 2}\n" for i in range(50))
         imported = api.job(
@@ -174,12 +201,7 @@ def exploration_features(page, python: str, root: Path) -> None:
         page.route(path, lambda route: held.append(route))
         with page.expect_request(path):
             datasets.select_option(dataset_id)
-        # This checks stale selection after reconciliation. Idle polling has a
-        # separate bounded-cadence test and need not follow a fixed 1.5s clock.
-        page.bring_to_front()
-        for _ in range(2):
-            with page.expect_response(lambda response: response.url.endswith("/api/v1/runs")):
-                page.evaluate("() => window.dispatchEvent(new Event('neurostudio-job-submitted'))")
+        reconcile_jobs(page)
         assert len(held) == 1, "The same column lookup restarted on every job-list refresh"
         expect(form).to_contain_text("Đang đọc danh sách cột")
         expect(checks.get_by_role("checkbox")).to_have_count(0)
@@ -212,7 +234,7 @@ def exploration_features(page, python: str, root: Path) -> None:
         assert complete["spec"]["library"]
         with page.expect_event("requestfinished", predicate=lambda r: r == held[0].request):
             held[0].fulfill(response=response)
-        page.wait_for_event("response", predicate=lambda r: r.url.endswith("/api/v1/runs"))
+        reconcile_jobs(page)
         expect(checks.get_by_label("sepal width (cm)")).to_be_checked()
         expect(checks.get_by_label("z", exact=True)).to_have_count(0)
         # A cached CSV profile must stay readable through a broker outage.

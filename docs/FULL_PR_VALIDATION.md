@@ -1,13 +1,35 @@
 # Kiểm tra bản tích hợp các PR đang mở
 
-Bản thử bắt đầu từ main `c24f814`, giữ nguyên main. Ghép các head của #157, #158, #170, #177, #178, #179, #180, #192, #196 và #197. #157 đã nằm trong lịch sử #158. Các nhánh gốc được giữ nguyên; merge commit trong nhánh này ghi nguồn của từng phần.
+Bản thử bắt đầu từ main `c24f814`, ghép các head của #157, #158, #170, #177, #178, #179, #180, #192, #196 và #197. #157 đã nằm trong lịch sử #158. Main và các nhánh gốc giữ nguyên; merge commit ghi nguồn của từng phần. Danh sách SHA nằm trong `FULL_PR_INPUT_HEADS.json`.
 
-Mục tiêu: kiểm tra toàn bộ thay đổi cùng nhau, đặc biệt điều kiện nghiệm thu #185 theo comment mới nhất: #179 kiểm tra CSV trước clean, #197 kiểm tra trước profile/exploration. Test mới `test_integrated_dataset_reads.py` dùng API và worker thật, tham số hóa cả ba job với nguồn giữ nguyên và nguồn đổi từ 30 thành 61 dòng; yêu cầu không công bố kết quả/dataset con khi checksum sai.
+## Comment và hồi quy
 
-#192 có lỗi kiểm thử được tái hiện trên wheel head `514e110`: test chờ hai thẻ code nhưng luồng không reload còn hiển thị cả đường dẫn preview. Commit `9902af2` kiểm tra đủ ba giá trị ở luồng thường và giữ hai lệnh ở luồng lost-ack/reload. Không bỏ kiểm tra đường dẫn, số job, phiên bản, bài học hoặc huấn luyện lại.
+Điều kiện nghiệm thu #185 cần cả #179 (clean) và #197 (profile/exploration). Test mới `test_integrated_dataset_reads.py` chạy API và worker thật cho cả ba job, với CSV giữ nguyên hoặc đổi từ 30 thành 61 dòng. Sáu ca đều đạt: nguồn đổi phải FAILED/DATASET_CHANGED, không công bố kết quả hoặc dataset con; nguồn nguyên vẹn vẫn hoàn tất với 30 dòng. Không viết lại phần clean đã có ở #179.
 
-Các xung đột chỉ nằm ở tài nguyên static sinh tự động của các nhánh độc lập; đã dựng lại toàn bộ bằng mã nguồn sau khi ghép. Không chọn một bundle cũ để thay cho bản tích hợp.
+#192 có hai lỗi kiểm thử đã tái hiện: luồng restore không reload giữ thêm đường dẫn preview nên có ba thẻ code; luồng exploration giữ phản hồi mạng rồi chờ làm mới danh sách tác vụ bị chập chờn. Bản sửa kiểm tra đủ đường dẫn và hai lệnh restore theo đúng trạng thái, giữ bộ chặn mạng hoạt động ổn định trong ca giữ phản hồi, chờ cả danh sách tác vụ và trạng thái hệ thống trước lần đối soát kế tiếp. Giữ nguyên kiểm tra kết quả cũ không ghi đè lựa chọn mới, không đọc lại cột trên mỗi lần poll, số job và dữ liệu sau restore.
 
-Đã đạt tại thời điểm mở draft: 98/98 Node, TypeScript/Vite, Ruff. Bộ backend đầy đủ (gồm PyTorch CPU và UMAP), wheel, các bộ trình duyệt và Docker/broker đang được chạy lại. Trạng thái cuối và giới hạn môi trường sẽ được cập nhật trước khi bàn giao. Không coi job bị bỏ qua hoặc kết quả trên nhánh khác là pass của bản này.
+Xung đột merge chỉ nằm ở tài nguyên static sinh tự động; đã dựng lại toàn bộ từ mã nguồn đã ghép bằng TypeScript/Vite và build hướng dẫn offline.
 
-Các comment mới nhất của #196/#197 xác nhận chức năng trên head riêng; #185 cần bản tích hợp này. Sáu thread của #157/#158 đã có sửa và bằng chứng, vẫn giữ mở để reviewer xác nhận. Các mốc cần người dùng mới, máy đích thật sự ngắt mạng hoặc staging sản xuất vẫn phải nghiệm thu riêng.
+## Kết quả kiểm tra
+
+Bộ mã sản phẩm tích hợp tại `df78660212325256f68e2010e69c901808ebc6d8` đã đạt:
+
+| Nhóm | Kết quả |
+|---|---|
+| Backend đầy đủ, có PyTorch CPU và UMAP | 529 đạt, 5 skip phụ thuộc Docker/broker, 12 cảnh báo |
+| Docker CPU và broker thật tại máy Cloud | 29 đạt, không skip; bao gồm bốn ca đã skip ở lượt backend |
+| Node | 98/98 đạt |
+| TypeScript, Vite, hướng dẫn offline, Ruff, uv lock | Đạt |
+| Wheel cài riêng và kiểm tra dependency | Đạt |
+| UI review imports, CSV validation, reports/restore, upgrade guide, AutoML, sync | 6/6 script đạt |
+| GitHub Actions run 50351829643 trên đúng SHA trên | 8/8 job đạt: Ubuntu, Windows, browser local, browser account, Docker CPU, Torch CPU/UMAP, Firefox, WebKit |
+
+Job Docker của GitHub Actions đã bật nhãn `ci:torch-cpu`, build thêm image torch-cpu và chạy ca hợp đồng hai chủ sở hữu thực tế, không skip. Các nhóm Firefox/WebKit cũng được bật bằng nhãn `ci:cross-browser`. Không cộng các lượt kiểm tra chồng nhau thành số ca độc lập.
+
+Sau mốc trên, thay đổi bổ sung chỉ ở kiểm thử trình duyệt #192 (`0b5b585`) và tài liệu kiểm chứng. Local 4A đầy đủ đã chạy lại đạt trên Chromium 151 và Firefox 153. CI được chạy lại trên head cuối của cả #192 và bản tích hợp; liên kết run và kết quả cuối được ghi trong phần mô tả PR để không tạo vòng lặp commit tài liệu rồi đổi head đã kiểm tra.
+
+## Phạm vi còn mở
+
+Docker tại máy Cloud dùng cgroup driver `none`; kết quả local chỉ xác nhận chức năng, không xác nhận cưỡng chế CPU/RAM. CI Docker dùng `--require-limits`. WebKit trên Linux không thay cho nghiệm thu Safari/macOS hay thiết bị di động. Chưa nghiệm thu CUDA, khóa phát hành chính thức, máy sạch ngắt mạng thật, người mới hoặc staging sản xuất.
+
+Comment mới nhất của #196/#197 đã xác nhận chức năng trên các head riêng; #185 được kiểm tra thêm trên bản tích hợp. Sáu thread của #157/#158 đã có sửa và bằng chứng, vẫn giữ mở để reviewer xác nhận. Các issue kế hoạch và nghiệm thu máy/người thật không được coi là hoàn tất chỉ vì test tự động đạt.
