@@ -47,10 +47,16 @@ def stage(target):
 @contextmanager
 def launch(folder, data, *, offline, repeat):
     name = "Start Local.cmd" if offline else "Start LAILA Local.cmd"
+    shell_name = "Start Local.sh" if offline else "start-local.sh"
+    if offline:
+        manifest = json.loads((folder / "OFFLINE_MANIFEST.json").read_text(encoding="utf-8"))
+        if manifest.get("edition") == "client":
+            name = "Start LAILA Client.cmd"
+            shell_name = "Start LAILA Client.sh"
     command = (
         ["cmd.exe", "/d", "/c", "call", name]
         if os.name == "nt"
-        else ["bash", "Start Local.sh" if offline else "start-local.sh"]
+        else ["bash", shell_name]
     )
     env = {
         k: v

@@ -35,6 +35,8 @@ gpu-broker = [
 
 [project.scripts]
 neurostudio = "neurostudio.launcher:main"
+laila-client = "neurostudio.editions:client_main"
+laila-server = "neurostudio.editions:server_main"
 neurostudio-broker = "neurostudio.broker:main"
 neurostudio-maintenance = "neurostudio.maintenance:main"
 

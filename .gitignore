@@ -48,6 +48,7 @@ Neuros_Studio_LAILA_Source_and_Preview.pdf
 !/scripts/run_browser_suite.py
 !/scripts/lock_accelerator_profiles.py
 !/scripts/staging_rehearsal.sh
+!/scripts/build_distributions.py
 /packaging/*
 !/packaging/core.lock
 !/packaging/uv.json
@@ -55,9 +56,11 @@ Neuros_Studio_LAILA_Source_and_Preview.pdf
 !/.github/workflows/
 /.github/workflows/*
 !/.github/workflows/ci.yml
+!/.github/workflows/distributions.yml
 /assets/*
 !/assets/screenshots/
 !/packaging/worker/
+!/packaging/server/
 
 !/start-local.sh
 !/Start LAILA Local.cmd
