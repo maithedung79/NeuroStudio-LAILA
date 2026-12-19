@@ -32,6 +32,8 @@ dev = ["pytest==8.3.5", "httpx==0.28.1", "build==1.2.2.post1", "ruff==0.11.10"]
 
 [project.scripts]
 neurostudio = "neurostudio.launcher:main"
+laila-client = "neurostudio.editions:client_main"
+laila-server = "neurostudio.editions:server_main"
 neurostudio-broker = "neurostudio.broker:main"
 neurostudio-maintenance = "neurostudio.maintenance:main"
 

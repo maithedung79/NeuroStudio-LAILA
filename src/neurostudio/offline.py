@@ -13,7 +13,8 @@ def local_requirements(text):
     return re.sub(r'([A-Za-z0-9_-]+) @ (https://[^\s;]+)',replace,text)
 
 
-def build_offline(destination,profile='tabular',control=lambda:None,emit=lambda *args:None):
+def build_offline(destination,profile='tabular',control=lambda:None,emit=lambda *args:None,*,edition=None,license_files=()):
+    if edition not in (None, 'client'):raise ValueError('OFFLINE_EDITION: Choose client or leave unset.')
     if profile not in ['tabular','analysis','cpu']:raise ValueError('OFFLINE_PROFILE: Choose tabular, analysis or cpu.')
     if platform.machine().lower() not in ['x86_64','amd64']:raise ValueError('OFFLINE_PLATFORM: x86-64 required.')
     requested = Path(destination).absolute()
@@ -101,6 +102,8 @@ env['PYTHONPATH']=str(root/'app');env['NEUROSTUDIO_ENGINE_PYTHON']=str(python);e
 maintenance=sys.argv[1:2]==['--maintenance']
 module='neurostudio.maintenance' if maintenance else 'neurostudio.launcher'
 arguments=sys.argv[2:] if maintenance else sys.argv[1:]
+if not maintenance and manifest.get('edition')=='client':
+    module='neurostudio.editions';arguments=['client',*arguments]
 command=[str(python),*(['-B'] if maintenance else []),'-m',module,*arguments]
 raise SystemExit(subprocess.call(command,env=env))
 ''', encoding='utf-8')
@@ -133,9 +136,34 @@ exit $LASTEXITCODE
             newline="",
         )
         (dest/'README.txt').write_text('Neuro Studio offline bundle\nBuilt for '+sys.platform+' '+platform.machine()+', profile '+profile+'.\nPersonal workspace without sign-in: bash "Start Local.sh" (Linux) or open "Start Local.cmd" (Windows).\nAccounts: bash "Start Offline.sh" (Linux) or open "Start Offline.cmd" (Windows).\nPython, application, uv and selected dependency wheels are included. No Node or online package index is needed.\nModel weights and datasets are excluded: download/import them before going offline. GPU profiles and pretrained-model caches are not included in this bundle.\nFor upgrades keep the old app with the old workspace; open a restored COPY with the new app.\n\n'+(package/'static'/'upgrade-guide.txt').read_text(encoding='utf-8'), encoding='utf-8')
+        if edition == 'client':
+            # The generic offline export remains unchanged. Distribution downloads
+            # expose one named launcher and always enter personal mode.
+            for old in ('Start Local.cmd', 'Start Local.sh'):
+                (dest/old).unlink()
+            (dest/'Start Offline.cmd').rename(dest/'Start LAILA Client.cmd')
+            (dest/'Start Offline.ps1').rename(dest/'Start LAILA Client.ps1')
+            cmd=dest/'Start LAILA Client.cmd'
+            cmd.write_text('@echo off\r\nsetlocal\r\nset PYTHONUTF8=1\r\npowershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Start LAILA Client.ps1" %*\r\nif errorlevel 1 (\r\n pause\r\n exit /b 1\r\n)\r\n',encoding='utf-8',newline='')
+            (dest/'Start Offline.sh').rename(dest/'Start LAILA Client.sh')
+            (dest/'README.txt').write_text(
+                'LAILA Client — personal offline application\n'
+                'Extract the entire ZIP to a writable folder, then double-click Start LAILA Client.cmd (Windows) or run bash "Start LAILA Client.sh" (Linux).\n'
+                'Python, uv, the built website and CPU CSV/Iris training dependencies are included. No Python/Node installation or internet is needed to start.\n'
+                'No account is required. The service listens on 127.0.0.1 only; the browser opens automatically.\n'
+                'Default data: NeuroStudio/client under LOCALAPPDATA (Windows) or XDG_DATA_HOME (Linux). NEUROSTUDIO_DATA overrides the base directory.\n'
+                'Pass --data-dir PATH to select an existing personal workspace. Existing legacy data is not moved automatically.\n'
+                'GPU/PyTorch, UMAP, external weights and datasets are not bundled.\n'
+                'Keep the extracted application in place after first start. To move or upgrade, extract into a new directory and initialize a new environment. Back up data before upgrading.\n'
+                'Maintenance: Start LAILA Client.cmd --maintenance --help\n',encoding='utf-8')
+        for notice in license_files:
+            notice=Path(notice)
+            shutil.copy2(notice,dest/notice.name)
         build=get_build_info()
         files={p.relative_to(dest).as_posix():file_hash(p) for p in dest.rglob('*') if p.is_file() and p.name!='OFFLINE_MANIFEST.json' and p.suffix!='.pyc' and '__pycache__' not in p.parts}
-        atomic_json(dest/'OFFLINE_MANIFEST.json',dict(platform=sys.platform,architecture=platform.machine(),profile=profile,build=build,files=files))
+        manifest=dict(platform=sys.platform,architecture=platform.machine(),profile=profile,build=build,files=files)
+        if edition is not None:manifest['edition']=edition
+        atomic_json(dest/'OFFLINE_MANIFEST.json',manifest)
         with zipfile.ZipFile(pending,'w',zipfile.ZIP_DEFLATED) as z:
             for p in dest.rglob('*'):
                 control()

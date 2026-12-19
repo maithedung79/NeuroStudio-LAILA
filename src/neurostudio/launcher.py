@@ -10,9 +10,9 @@ from .util import data_home, read_json
 from .workspace_lock import WorkspaceBusy, workspace_lock
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Neuro Studio — local visual ML studio"
+        description="Neuro Studio — local visual ML studio", allow_abbrev=False
     )
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
@@ -43,7 +43,7 @@ def main():
         type=Path,
         help="Unix socket of the separate Linux CPU broker",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.worker_socket is not None and (args.local or os.name == "nt"):
         parser.error("--worker-socket requires account mode on Linux")
     if args.worker_image is not None and (args.local or not args.worker_image.strip()):
