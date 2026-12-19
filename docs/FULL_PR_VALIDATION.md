@@ -38,3 +38,9 @@ Sau mốc bảng trên, có sửa kiểm thử #192/Task Studio, kiểm tra hori
 Docker tại máy Cloud dùng cgroup driver `none`; kết quả local chỉ xác nhận chức năng, không xác nhận cưỡng chế CPU/RAM. CI Docker dùng `--require-limits`. WebKit trên Linux không thay cho nghiệm thu Safari/macOS hay thiết bị di động. Chưa nghiệm thu CUDA, khóa phát hành chính thức, máy sạch ngắt mạng thật, người mới hoặc staging sản xuất.
 
 Comment mới nhất của #196/#197 đã xác nhận chức năng trên các head riêng; #185 được kiểm tra thêm trên bản tích hợp. Sáu thread của #157/#158 đã có sửa và bằng chứng, vẫn giữ mở để reviewer xác nhận. Các issue kế hoạch và nghiệm thu máy/người thật không được coi là hoàn tất chỉ vì test tự động đạt.
+
+## Kết quả mới sau sửa horizon
+
+Trên source sản phẩm `5b628d8`, bộ backend đầy đủ có PyTorch CPU/UMAP đạt **556, 5 skip, 12 cảnh báo**, không lỗi, trong 417,58 giây. Các skip hạ tầng được tách kiểm tra: CI của #197 trên `b2f40e2` đạt 28 Docker CPU qua broker `--require-limits` và 7 ca container Torch; ca Docker cancellation chạy thêm local đạt. CI Torch đạt 68/68 backend (gồm toàn bộ 27 ca horizon) và 2/2 script Torch UI.
+
+Run `50431687542` còn timeout WebKit ở `local_journey.py::edit_during_recovery` khi chờ PUT autosave. Fixture mới giữ interception xuyên suốt hành trình, đưa tab ra trước và kiểm tra visibility/tổng tỷ lệ 100% trước khi chờ. Giữ nguyên phản hồi 404/409, số bản sao, bản nháp 60/25 và dữ liệu đã gửi 65/20; thêm trạng thái input/visibility vào lỗi để lần thất bại sau có bằng chứng cụ thể. Chromium chạy trọn hành trình đã đạt; Firefox đã qua ca hồi phục. Kết quả WebKit và hai hệ điều hành trên head cuối được ghi tại mô tả PR. Sau mốc `5b628d8`, thay đổi này chỉ ở fixture trình duyệt/tài liệu, không đổi `src` hoặc `apps`.
