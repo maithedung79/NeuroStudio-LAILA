@@ -1,12 +1,14 @@
 # Kiểm tra bản tích hợp các PR đang mở
 
-Bản thử bắt đầu từ main `c24f814`, ghép các head của #157, #158, #170, #177, #178, #179, #180, #192, #196 và #197. #157 đã nằm trong lịch sử #158. Main và các nhánh gốc giữ nguyên; merge commit ghi nguồn của từng phần. Danh sách SHA nằm trong `FULL_PR_INPUT_HEADS.json`. Trong lúc kiểm tra, main đã tiến tới `db7456b` sau các merge #196/#170/#178/#179/#177. Đã nhận head mới #180 `f3feff3` và #192 `65e9028`, giữ nguyên commit sửa `0b5b585`. Sau khi giải quyết tài nguyên static bằng cách build lại, `src`, `apps` và `tests` không khác bản tích hợp `6a218c5`; đây là cập nhật lịch sử nhánh và tài liệu, không phát sinh sửa mã sản phẩm mới.
+Bản thử bắt đầu từ main `c24f814`, ghép các head của #157, #158, #170, #177, #178, #179, #180, #192, #196 và #197. #157 đã nằm trong lịch sử #158. Main và các nhánh gốc giữ nguyên; merge commit ghi nguồn của từng phần. Danh sách SHA nằm trong `FULL_PR_INPUT_HEADS.json`. Trong lúc kiểm tra, main đã tiến tới `db7456b` sau các merge #196/#170/#178/#179/#177. Đã nhận head mới #180 `f3feff3` và #192 `65e9028`, giữ nguyên commit sửa `0b5b585`. Tại commit đồng bộ `0bdb7c0`, sau khi build lại static, `src`, `apps` và `tests` không khác `6a218c5`. Bản sửa kiểm thử Task Studio dưới đây được thêm sau mốc đồng bộ đó; `src` và `apps` vẫn giữ nguyên.
 
 ## Comment và hồi quy
 
 Điều kiện nghiệm thu #185 cần cả #179 (clean) và #197 (profile/exploration). Test mới `test_integrated_dataset_reads.py` chạy API và worker thật cho cả ba job, với CSV giữ nguyên hoặc đổi từ 30 thành 61 dòng. Sáu ca đều đạt: nguồn đổi phải FAILED/DATASET_CHANGED, không công bố kết quả hoặc dataset con; nguồn nguyên vẹn vẫn hoàn tất với 30 dòng. Không viết lại phần clean đã có ở #179.
 
 #192 có hai lỗi kiểm thử đã tái hiện: luồng restore không reload giữ thêm đường dẫn preview nên có ba thẻ code; luồng exploration giữ phản hồi mạng rồi chờ làm mới danh sách tác vụ bị chập chờn. Bản sửa kiểm tra đủ đường dẫn và hai lệnh restore theo đúng trạng thái, giữ bộ chặn mạng hoạt động ổn định trong ca giữ phản hồi, chờ cả danh sách tác vụ và trạng thái hệ thống trước lần đối soát kế tiếp. Giữ nguyên kiểm tra kết quả cũ không ghi đè lựa chọn mới, không đọc lại cột trên mỗi lần poll, số job và dữ liệu sau restore.
+
+Run CI `50429507547` phát hiện cùng kiểu chờ thụ động trong `local_task_runs.py:107`: backend Torch/UMAP 41/41 đạt, nhưng script Task Studio chờ `/runs` quá 30 giây. Đã chuyển `stable_interception` và `reconcile_jobs` sang helper dùng chung `local_api.py`, áp dụng cho cả Exploration và Task Studio. Vẫn kiểm đủ hai vòng đối soát, đúng ID/trạng thái FAILED, không hiển thị phản hồi hoặc lỗi của lượt cũ, đúng window/horizon và chỉ đánh giá test lượt được chọn. Script Task Studio đã chạy lại đạt trên wheel PyTorch CPU cài riêng. Không tăng timeout hoặc bỏ assertion.
 
 Xung đột merge chỉ nằm ở tài nguyên static sinh tự động; đã dựng lại toàn bộ từ mã nguồn đã ghép bằng TypeScript/Vite và build hướng dẫn offline.
 
@@ -27,7 +29,7 @@ Bộ mã sản phẩm tích hợp tại `df78660212325256f68e2010e69c901808ebc6d
 
 Job Docker của GitHub Actions đã bật nhãn `ci:torch-cpu`, build thêm image torch-cpu và chạy ca hợp đồng hai chủ sở hữu thực tế, không skip. Các nhóm Firefox/WebKit cũng được bật bằng nhãn `ci:cross-browser`. Không cộng các lượt kiểm tra chồng nhau thành số ca độc lập.
 
-Sau mốc trên, thay đổi bổ sung chỉ ở kiểm thử trình duyệt #192 (`0b5b585`) và tài liệu kiểm chứng. Local 4A đầy đủ đã chạy lại đạt trên Chromium 151 và Firefox 153. Sáu vòng lặp hai ca đồng bộ với tab nền đều đạt trên #192; ba vòng tương tự trên bản tích hợp 6a218c5 cũng đạt. CI được chạy lại trên head cuối của cả #192 và bản tích hợp; liên kết run và kết quả cuối được ghi trong phần mô tả PR để không tạo vòng lặp commit tài liệu rồi đổi head đã kiểm tra.
+Sau mốc trên, thay đổi bổ sung chỉ ở kiểm thử trình duyệt #192 (`0b5b585`), helper đối soát/Task Studio và tài liệu kiểm chứng. Local 4A đầy đủ đã chạy lại đạt trên Chromium 151 và Firefox 153. Sáu vòng lặp hai ca đồng bộ với tab nền đều đạt trên #192; ba vòng tương tự trên bản tích hợp 6a218c5 cũng đạt. CI được chạy lại trên head cuối của cả #192 và bản tích hợp; liên kết run và kết quả cuối được ghi trong phần mô tả PR để không tạo vòng lặp commit tài liệu rồi đổi head đã kiểm tra.
 
 ## Phạm vi còn mở
 
