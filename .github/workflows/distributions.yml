@@ -1,0 +1,92 @@
+name: Client and Server packages
+
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'scripts/build_distributions.py'
+      - 'packaging/**'
+      - 'tests/ops/local_launch.py'
+      - 'tests/ops/server_distribution.py'
+      - 'tests/test_distributions.py'
+      - 'pyproject.toml'
+      - '.github/workflows/distributions.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: distributions-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  client:
+    name: client-${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+          - os: ubuntu-latest
+            platform: linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.7.8'
+          python-version: '3.12'
+      - run: uv sync --extra engine --extra dev --locked
+      - run: uv run --no-sync pytest -q tests/test_distributions.py
+      - name: Build Client with Python and offline CPU dependencies
+        run: uv run --no-sync python scripts/build_distributions.py client
+      - name: Install the actual ZIP, train Iris and CSV, then restart offline
+        shell: bash
+        run: |
+          uv run --no-sync python - <<'PY'
+          from pathlib import Path
+          import subprocess, sys
+          bundles = list(Path('dist/distributions').glob('LAILA-Client-*.zip'))
+          assert len(bundles) == 1, bundles
+          bundle = bundles[0]
+          digest = bundle.with_suffix('.zip.sha256').read_text().strip()
+          subprocess.run([sys.executable, 'tests/ops/local_launch.py', '--bundle', str(bundle), '--sha256', digest], check=True)
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: LAILA-Client-${{ matrix.platform }}-x64
+          path: dist/distributions/*
+          if-no-files-found: error
+          retention-days: 14
+
+  server-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.7.8'
+          python-version: '3.12'
+      - run: uv sync --extra engine --extra dev --locked
+      - run: uv run --no-sync pytest -q tests/test_distributions.py
+      - run: uv build --wheel
+      - name: Build Server with Linux dependency wheels
+        run: uv run --no-sync --with pip==25.1.1 python scripts/build_distributions.py server --wheel dist/neurostudio-0.0.1b1-py3-none-any.whl --wheelhouse
+      - name: Install into an independent environment without a package index
+        run: |
+          uv run --no-sync python -c "from pathlib import Path; from zipfile import ZipFile; ZipFile(next(Path('dist/distributions').glob('LAILA-Server-*.zip'))).extractall('dist/server-install')"
+          uv run --no-sync python dist/server-install/install.py --offline
+          for script in dist/server-install/{install,start-server,build-worker}.sh; do bash -n "$script"; done
+          uv run --no-sync python tests/ops/server_distribution.py dist/server-install
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: LAILA-Server-linux-x64
+          path: dist/distributions/*
+          if-no-files-found: error
+          retention-days: 14
