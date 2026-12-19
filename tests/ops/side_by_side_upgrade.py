@@ -2,6 +2,7 @@
 
 Run with the trusted checkout's Python: python tests/ops/side_by_side_upgrade.py
 --bundle /path/to/same-platform-offline.zip. Does not sign a production release.
+Pass --previous-bundle to verify a transition between two distinct builds.
 """
 
 import argparse
@@ -141,7 +142,7 @@ def maintenance(installation, action, options, outside, *, shell=False):
     return json.loads(result.stdout)
 
 
-def exercise(bundle, tmp):
+def exercise(bundle, tmp, previous_bundle=None):
     with zipfile.ZipFile(bundle) as archive:
         manifest = json.loads(archive.read("OFFLINE_MANIFEST.json"))
     assert manifest["profile"] == "tabular"
@@ -175,13 +176,24 @@ def exercise(bundle, tmp):
     )
     source, copied = tmp / "Kho cũ có dấu", tmp / "Kho sao chép có dấu"
     trusted = tmp / "Bản tin cậy có khoảng trắng"
-    extract_package(bundle, trusted)
+    previous_bundle = previous_bundle or bundle
+    with zipfile.ZipFile(previous_bundle) as archive:
+        previous_manifest = json.loads(archive.read("OFFLINE_MANIFEST.json"))
+    assert previous_manifest["profile"] == manifest["profile"]
+    assert previous_manifest["platform"] == manifest["platform"]
+    assert previous_manifest["architecture"] == manifest["architecture"]
+    if previous_bundle != bundle:
+        assert (
+            previous_manifest["build"]["build_id"] != manifest["build"]["build_id"]
+        ), "Use distinct builds to test an application upgrade"
+    extract_package(previous_bundle, trusted)
     trusted_python = bundled_python(trusted)
     outside = tmp / "Ngoài thư mục bản cài"
     outside.mkdir()
     with running(trusted_python, source, trusted) as api:
         status = api.get("system/status").json()
-        assert status["installation_profile"] == manifest["profile"]
+        assert status["installation_profile"] == previous_manifest["profile"]
+        assert status["build"]["build_id"] == previous_manifest["build"]["build_id"]
         assert status["local_active_jobs"] == 0
         assert status["engine_profile"] is None
         # Change only the workspace's engine-selection metadata. This is not a
@@ -291,6 +303,10 @@ def exercise(bundle, tmp):
         )
     assert workspace_digest(source) == baseline
     with running(trusted_python, source, trusted) as api:
+        assert (
+            api.get("system/status").json()["build"]["build_id"]
+            == previous_manifest["build"]["build_id"]
+        )
         for expected in runs:
             assert (
                 api.get("runs/" + expected["id"]).json()["evaluation"]
@@ -305,6 +321,10 @@ def exercise(bundle, tmp):
             dict(
                 result="PASS",
                 platform=sys.platform,
+                previous_build_id=previous_manifest["build"]["build_id"],
+                distinct_builds=(
+                    previous_manifest["build"]["build_id"] != manifest["build"]["build_id"]
+                ),
                 receipt=receipt,
                 two_csv_runs=True,
                 two_revisions=True,
@@ -324,9 +344,16 @@ def exercise(bundle, tmp):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
+    parser.add_argument(
+        "--previous-bundle", type=Path,
+        help="Trusted older ZIP; must have a different Build ID from --bundle",
+    )
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="LAILA upgrade ") as folder:
-        exercise(args.bundle.resolve(), Path(folder))
+        exercise(
+            args.bundle.resolve(), Path(folder),
+            args.previous_bundle.resolve() if args.previous_bundle else None,
+        )
 
 
 if __name__ == "__main__":
