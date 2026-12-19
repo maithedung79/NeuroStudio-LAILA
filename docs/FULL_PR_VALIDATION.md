@@ -1,6 +1,6 @@
 # Kiểm tra bản tích hợp các PR đang mở
 
-Bản thử bắt đầu từ main `c24f814`, ghép các head của #157, #158, #170, #177, #178, #179, #180, #192, #196 và #197. #157 đã nằm trong lịch sử #158. Main và các nhánh gốc giữ nguyên; merge commit ghi nguồn của từng phần. Danh sách SHA nằm trong `FULL_PR_INPUT_HEADS.json`.
+Bản thử bắt đầu từ main `c24f814`, ghép các head của #157, #158, #170, #177, #178, #179, #180, #192, #196 và #197. #157 đã nằm trong lịch sử #158. Main và các nhánh gốc giữ nguyên; merge commit ghi nguồn của từng phần. Danh sách SHA nằm trong `FULL_PR_INPUT_HEADS.json`. Trong lúc kiểm tra, main đã tiến tới `db7456b` sau các merge #196/#170/#178/#179/#177. Đã nhận head mới #180 `f3feff3` và #192 `65e9028`, giữ nguyên commit sửa `0b5b585`. Sau khi giải quyết tài nguyên static bằng cách build lại, `src`, `apps` và `tests` không khác bản tích hợp `6a218c5`; đây là cập nhật lịch sử nhánh và tài liệu, không phát sinh sửa mã sản phẩm mới.
 
 ## Comment và hồi quy
 
@@ -22,11 +22,12 @@ Bộ mã sản phẩm tích hợp tại `df78660212325256f68e2010e69c901808ebc6d
 | TypeScript, Vite, hướng dẫn offline, Ruff, uv lock | Đạt |
 | Wheel cài riêng và kiểm tra dependency | Đạt |
 | UI review imports, CSV validation, reports/restore, upgrade guide, AutoML, sync | 6/6 script đạt |
+| UI bổ sung startup, CSV preflight, context help, restore recovery | 4/4 script đạt trên 6a218c5 |
 | GitHub Actions run 50351829643 trên đúng SHA trên | 8/8 job đạt: Ubuntu, Windows, browser local, browser account, Docker CPU, Torch CPU/UMAP, Firefox, WebKit |
 
 Job Docker của GitHub Actions đã bật nhãn `ci:torch-cpu`, build thêm image torch-cpu và chạy ca hợp đồng hai chủ sở hữu thực tế, không skip. Các nhóm Firefox/WebKit cũng được bật bằng nhãn `ci:cross-browser`. Không cộng các lượt kiểm tra chồng nhau thành số ca độc lập.
 
-Sau mốc trên, thay đổi bổ sung chỉ ở kiểm thử trình duyệt #192 (`0b5b585`) và tài liệu kiểm chứng. Local 4A đầy đủ đã chạy lại đạt trên Chromium 151 và Firefox 153. CI được chạy lại trên head cuối của cả #192 và bản tích hợp; liên kết run và kết quả cuối được ghi trong phần mô tả PR để không tạo vòng lặp commit tài liệu rồi đổi head đã kiểm tra.
+Sau mốc trên, thay đổi bổ sung chỉ ở kiểm thử trình duyệt #192 (`0b5b585`) và tài liệu kiểm chứng. Local 4A đầy đủ đã chạy lại đạt trên Chromium 151 và Firefox 153. Sáu vòng lặp hai ca đồng bộ với tab nền đều đạt trên #192; ba vòng tương tự trên bản tích hợp 6a218c5 cũng đạt. CI được chạy lại trên head cuối của cả #192 và bản tích hợp; liên kết run và kết quả cuối được ghi trong phần mô tả PR để không tạo vòng lặp commit tài liệu rồi đổi head đã kiểm tra.
 
 ## Phạm vi còn mở
 
