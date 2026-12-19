@@ -1,5 +1,9 @@
 # Bàn giao Neuro Studio · 17/12/2026
 
+## Cập nhật #199 · tham số mở kho sau khôi phục
+
+Nhánh `fix/199-codex-restore-shell-path`, mã sản phẩm `39d466e`, thêm tham số riêng cho Bash/PowerShell và giữ đường dẫn nguyên văn. 96 Node, 36 backend liên quan và bốn hành trình restore Chromium đạt. Xem [bằng chứng và giới hạn](RESTORE_SHELL_ARGUMENTS_199.md). Chưa merge; đối chiếu CI đúng head PR trước khi tích hợp. Không thay nhánh #197/#198 hoặc đóng issue nghiệm thu.
+
 [Tiếp quản](HUONG_DAN_TIEP_QUAN.md) · [Kế hoạch](MASTERPLAN.md) · [Nghiệm thu Local 1–8](LOCAL_ACCEPTANCE.md) · [Báo cáo kiểm thử](WEB_TEST_REPORT.md) · [Việc nhóm](TEAM_ISSUES.md) · [Cài đặt](LOCAL.md) · [Thử với người mới](NOVICE_USABILITY_SCRIPT.md)
 
 ## Bàn giao ngày 17/12/2026
