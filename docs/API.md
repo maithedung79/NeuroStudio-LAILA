@@ -1,5 +1,7 @@
 # Neuro Studio — Đặc tả API Xác thực & Hợp đồng Giao diện Module
 
+Profile dữ liệu bảng: mỗi mục `columns` bổ sung `nonfinite` (số ô +inf/-inf trên toàn cột, không bao gồm ô thiếu). Thư viện dùng trường này để chặn nhãn hồi quy vô hạn. CSV preflight trả lỗi `REGRESSION_VALIDATION_SAMPLES` tại `field=split` khi validation dưới hai dòng; `REGRESSION_TEST_SAMPLES` là cảnh báo tập test dưới hai dòng, không thực hiện đánh giá test trong preflight.
+
 > Luồng đang chạy, các API hồ sơ, lịch sử dự án và tệp ZIP được mô tả ở mục 6. Xem [cách chạy và chuyển dữ liệu](WEB_ACCOUNTS.md).
 >
 > Tài liệu này là **hợp đồng chung (contract)** cho các nhóm phát triển song song từ **Tuần 2 đến Tuần 5**.  
