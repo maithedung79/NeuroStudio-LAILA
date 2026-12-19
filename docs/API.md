@@ -369,11 +369,25 @@ Phân loại hỗ trợ LogisticRegression, DecisionTree, RandomForest và metri
 
 Kết quả schema 1 chứa danh sách ứng viên qua registry, thứ tự cố định theo seed, số lần fit tối đa và plan_hash. Thay ngân sách, cấu hình nguồn hoặc bản dựng làm mất hiệu lực hash. Worker sẽ kiểm tra nội dung CSV, split đã lưu và các nhóm trùng trước khi fit. Các mã từ chối gồm AUTOML_SOURCE, AUTOML_MANIFEST, AUTOML_TASK, AUTOML_FAMILIES và lỗi schema đầu vào.
 
+[Ví dụ JSON schema 1](reports/automl-contract-v1.json) chứa yêu cầu xem trước, phản hồi, yêu cầu gửi chạy và báo cáo thật trên CSV tổng hợp cho phân loại và hồi quy với ba tập chia sẵn. ID chỉ thuộc kho thử đã hủy; muốn gọi API phải thay bằng lượt nguồn của kho hiện tại và lấy `plan_hash` mới. Ví dụ còn có báo cáo hết giờ, hủy, gián đoạn và phiên kết thúc nhưng toàn bộ ứng viên thất bại (`best=null`).
+
+| HTTP | `code` / `detail` | Cách xử lý |
+|---|---|---|
+| 422 | Lỗi schema với vị trí trường trong `detail` | Sửa kiểu, biên, metric, họ mô hình hoặc bỏ trường lạ; không có job mới. |
+| 422 | `INVALID_INPUT` / `AUTOML_SOURCE`, `AUTOML_MANIFEST`, `AUTOML_TASK`, `AUTOML_FAMILIES` | Chọn lượt train bảng hoàn tất có manifest hợp lệ và các họ/metric phù hợp. |
+| 404 | `NOT_FOUND` | Lượt nguồn không thuộc kho đang dùng hoặc không tồn tại. |
+| 403 | `LOCAL_ONLY` | AutoML này chỉ dùng trong kho local; không chuyển sang worker tài khoản. |
+| 409 | `REVISION_CONFLICT` / `AUTOML_PLAN_CHANGED` | Lấy và xác nhận kế hoạch mới; không gửi lại hash cũ. |
+| 409 | `REVISION_CONFLICT` / `AUTOML_PARTIAL_CONFIRMATION` | Đọc cảnh báo và xác nhận dùng báo cáo một phần. |
+| 422 | `INVALID_INPUT` / `AUTOML_REPORT_SCHEMA`, `AUTOML_CANDIDATE_INCOMPLETE` | Đọc lại báo cáo; không sao chép ứng viên thiếu fold hoặc sai schema. |
+
+Lỗi lặp họ xuất hiện trong lỗi schema của `PlanInput`. Xem trước chỉ kiểm metadata và cấu hình; việc đọc toàn bộ dữ liệu, kiểm dấu kiểm nội dung, độ phủ split, nhóm trùng và khả năng lập đủ fold diễn ra trong worker trước fit. Không coi xem trước thành công là bảo đảm đủ ngân sách để chạy mọi fit.
+
 ### Chạy AutoML và đọc báo cáo
 
 `POST /api/v1/local/automl/jobs` nhận ý định xem trước, `plan_hash` và `idempotency_key`. Server tính lại kế hoạch. Cùng khóa và ý định trả cùng job, khác ý định trả 409. AutoML chỉ chạy local, không thuộc danh sách task cho phép của worker tài khoản.
 
-Worker kiểm hash nội dung, hash và độ phủ split đã lưu. Fold chỉ dùng tập train gốc, nhóm đặc trưng trùng luôn đi cùng nhau. Mỗi fold tạo pipeline mới, chạy một luồng CPU. Báo cáo schema 1 ở result của job, được ghi nguyên tử sau từng fold, chứa hash fold, số mẫu, điểm, thời gian và phiên bản thư viện. Không chứa chỉ số dòng hoặc dữ liệu gốc. Chỉ ứng viên đủ fold và điểm hữu hạn được xếp hạng. Hòa điểm giữ thứ tự kế hoạch. reason phân biệt COMPLETED, BUDGET_EXHAUSTED, CANCELLED và FAILED. Nếu supervisor phải dừng tiến trình khi kẹt trong fit, cần đọc trạng thái cuối của job cùng bản báo cáo gần nhất.
+Worker kiểm hash nội dung, hash và độ phủ split đã lưu. Fold chỉ dùng tập train gốc, nhóm đặc trưng trùng luôn đi cùng nhau. Mỗi fold tạo pipeline mới, chạy một luồng CPU. Báo cáo schema 1 ở result của job, được ghi nguyên tử trước fit và sau từng fold, chứa hash fold, số mẫu, điểm, thời gian và phiên bản thư viện. Không chứa chỉ số dòng hoặc dữ liệu gốc. Chỉ ứng viên đủ fold và điểm hữu hạn được xếp hạng. Hòa điểm giữ thứ tự kế hoạch. reason phân biệt COMPLETED, BUDGET_EXHAUSTED, CANCELLED, FAILED và INTERRUPTED. Sau khi thu hồi worker bị kẹt, supervisor chốt lý do kết thúc và đánh dấu ứng viên đang chạy là PARTIAL, giữ nguyên fold hoàn tất và best đủ điều kiện. Trạng thái job hết timeout vẫn là FAILED với lỗi TIMEOUT; lý do báo cáo là BUDGET_EXHAUSTED. Một phiên COMPLETED vẫn có thể có best=null nếu mọi ứng viên thất bại.
 
 ### Bản sao cấu hình AutoML
 

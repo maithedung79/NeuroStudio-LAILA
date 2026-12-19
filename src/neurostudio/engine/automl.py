@@ -74,6 +74,7 @@ def automl(task, out, emit, control):
             trial = dict(candidate, state='RUNNING', folds=[], mean=None, std=None, elapsed_seconds=0)
             report['candidates'].append(trial)
             started = time.monotonic()
+            save()  # Keep the active candidate visible even if its first fit blocks.
             configuration = candidate_project(project, candidate)
             try:
                 for fold_index,(train,validation) in enumerate(folds):

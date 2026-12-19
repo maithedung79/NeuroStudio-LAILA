@@ -1,0 +1,2103 @@
+{
+  "os": "Linux",
+  "python": "3.12.14",
+  "cores": 3,
+  "seed": 42,
+  "scope": "A0 startup subset, same driver and machine, warmup excluded, fresh context/launcher/workspace per sample",
+  "builds": {
+    "baseline": {
+      "sha": "92106faf07534447e9b175d65db2a2bdf799c129",
+      "build": {
+        "version": "0.0.1b1",
+        "build_id": "0.0.1b1+b467e7a845ed",
+        "content_sha256": "b467e7a845ed4bd1dd780f032526fb93b0835a85919976c5d8291ce67a635459",
+        "git_sha": "92106faf0753"
+      }
+    },
+    "candidate": {
+      "sha": "18df57b1f02e3d9ef4a3bf8ed663828a5b9ca1af",
+      "build": {
+        "version": "0.0.1b1",
+        "build_id": "0.0.1b1+e00a0b7d5a77",
+        "content_sha256": "e00a0b7d5a7749cde6e50fb4a03b29da188b04b44ffb9267835be389e6a8ff4f",
+        "git_sha": "18df57b1f02e"
+      }
+    }
+  },
+  "rounds": [
+    {
+      "round": 1,
+      "measurements": {
+        "baseline-empty": {
+          "warmup": {
+            "launcher_ms": 945.74,
+            "home_ms": 1049.37,
+            "open_ms": 1159.67,
+            "initial_traffic": {
+              "requests": {
+                "other": 11,
+                "session": 1,
+                "projects": 1,
+                "templates": 1,
+                "catalog/blocks": 1,
+                "datasets": 1,
+                "system/status": 1,
+                "curriculum": 1,
+                "learning": 1,
+                "runs": 1,
+                "local/state": 1
+              },
+              "body_bytes": {
+                "other": 1704291,
+                "session": 141,
+                "templates": 40179,
+                "catalog/blocks": 81745,
+                "projects": 2,
+                "datasets": 208,
+                "curriculum": 38567,
+                "system/status": 650,
+                "learning": 2,
+                "runs": 2,
+                "local/state": 2
+              },
+              "peak": 8,
+              "failed": 0,
+              "pending": 0
+            }
+          },
+          "samples": [
+            {
+              "launcher_ms": 905.86,
+              "home_ms": 962.44,
+              "open_ms": 1039.21,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "system/status": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs": 1,
+                  "local/state": 1
+                },
+                "body_bytes": {
+                  "other": 1108574,
+                  "session": 141,
+                  "templates": 40179,
+                  "catalog/blocks": 81745,
+                  "projects": 2,
+                  "curriculum": 38567,
+                  "datasets": 208,
+                  "system/status": 650,
+                  "learning": 2,
+                  "runs": 2,
+                  "local/state": 2
+                },
+                "peak": 8,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 727.3,
+              "home_ms": 964.82,
+              "open_ms": 1072.51,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "system/status": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs": 1,
+                  "local/state": 1
+                },
+                "body_bytes": {
+                  "other": 1392346,
+                  "session": 141,
+                  "templates": 40179,
+                  "projects": 2,
+                  "catalog/blocks": 81745,
+                  "curriculum": 38567,
+                  "datasets": 208,
+                  "system/status": 650,
+                  "runs": 2,
+                  "learning": 2,
+                  "local/state": 2
+                },
+                "peak": 8,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 826.37,
+              "home_ms": 994.68,
+              "open_ms": 1086.75,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "system/status": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs": 1,
+                  "local/state": 1
+                },
+                "body_bytes": {
+                  "other": 1640465,
+                  "session": 141,
+                  "templates": 40179,
+                  "catalog/blocks": 81745,
+                  "projects": 2,
+                  "curriculum": 38567,
+                  "datasets": 208,
+                  "system/status": 650,
+                  "learning": 2,
+                  "runs": 2,
+                  "local/state": 2
+                },
+                "peak": 8,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 749.09,
+              "home_ms": 968.19,
+              "open_ms": 1082.7,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "system/status": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs": 1,
+                  "local/state": 1
+                },
+                "body_bytes": {
+                  "other": 1392344,
+                  "session": 141,
+                  "projects": 2,
+                  "templates": 40179,
+                  "catalog/blocks": 81745,
+                  "curriculum": 38567,
+                  "system/status": 650,
+                  "datasets": 208,
+                  "runs": 2,
+                  "learning": 2,
+                  "local/state": 2
+                },
+                "peak": 8,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 854.43,
+              "home_ms": 1056.47,
+              "open_ms": 1135.51,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "system/status": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs": 1,
+                  "local/state": 1
+                },
+                "body_bytes": {
+                  "other": 1476735,
+                  "session": 141,
+                  "projects": 2,
+                  "templates": 40179,
+                  "catalog/blocks": 81745,
+                  "datasets": 208,
+                  "curriculum": 38567,
+                  "system/status": 650,
+                  "learning": 2,
+                  "runs": 2,
+                  "local/state": 2
+                },
+                "peak": 8,
+                "failed": 0,
+                "pending": 0
+              }
+            }
+          ],
+          "summary_ms": {
+            "launcher_ms": {
+              "median": 826.37,
+              "minimum": 727.3,
+              "maximum": 905.86
+            },
+            "home_ms": {
+              "median": 968.19,
+              "minimum": 962.44,
+              "maximum": 1056.47
+            },
+            "open_ms": {
+              "median": 1082.7,
+              "minimum": 1039.21,
+              "maximum": 1135.51
+            }
+          },
+          "faults": {
+            "home_before_curriculum": false,
+            "studio_before_curriculum": false,
+            "held_ms": 3175.69
+          }
+        },
+        "candidate-empty": {
+          "warmup": {
+            "launcher_ms": 871.37,
+            "home_ms": 988.19,
+            "open_ms": 1089.99,
+            "initial_traffic": {
+              "requests": {
+                "other": 11,
+                "session": 1,
+                "projects": 1,
+                "system/status": 1,
+                "runs": 1,
+                "local/state": 1,
+                "templates": 1,
+                "catalog/blocks": 1,
+                "datasets": 1,
+                "curriculum": 1,
+                "learning": 1
+              },
+              "body_bytes": {
+                "other": 1217161,
+                "session": 141,
+                "projects": 2,
+                "runs": 2,
+                "templates": 40179,
+                "system/status": 710,
+                "catalog/blocks": 81745,
+                "local/state": 2,
+                "datasets": 208,
+                "curriculum": 38567,
+                "learning": 2
+              },
+              "peak": 11,
+              "failed": 0,
+              "pending": 0
+            }
+          },
+          "samples": [
+            {
+              "launcher_ms": 828.3,
+              "home_ms": 1022.51,
+              "open_ms": 1215.72,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "system/status": 1,
+                  "runs": 1,
+                  "local/state": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "curriculum": 1,
+                  "learning": 1
+                },
+                "body_bytes": {
+                  "other": 1324834,
+                  "session": 141,
+                  "runs": 2,
+                  "projects": 2,
+                  "templates": 40179,
+                  "catalog/blocks": 81745,
+                  "local/state": 2,
+                  "datasets": 208,
+                  "system/status": 710,
+                  "curriculum": 38567,
+                  "learning": 2
+                },
+                "peak": 11,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 860.91,
+              "home_ms": 986.42,
+              "open_ms": 1066.9,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "system/status": 1,
+                  "runs": 1,
+                  "local/state": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "curriculum": 1,
+                  "learning": 1
+                },
+                "body_bytes": {
+                  "other": 1593289,
+                  "session": 141,
+                  "local/state": 2,
+                  "catalog/blocks": 81745,
+                  "templates": 40179,
+                  "runs": 2,
+                  "projects": 2,
+                  "system/status": 710,
+                  "learning": 2,
+                  "curriculum": 38567,
+                  "datasets": 208
+                },
+                "peak": 11,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 831.84,
+              "home_ms": 983.36,
+              "open_ms": 1109.37,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "system/status": 1,
+                  "runs": 1,
+                  "local/state": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "curriculum": 1,
+                  "learning": 1
+                },
+                "body_bytes": {
+                  "other": 1757019,
+                  "session": 141,
+                  "templates": 40179,
+                  "catalog/blocks": 81745,
+                  "runs": 2,
+                  "projects": 2,
+                  "local/state": 2,
+                  "learning": 2,
+                  "datasets": 208,
+                  "curriculum": 38567,
+                  "system/status": 710
+                },
+                "peak": 11,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 929.52,
+              "home_ms": 1195.21,
+              "open_ms": 1290.6,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "system/status": 1,
+                  "runs": 1,
+                  "local/state": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "curriculum": 1,
+                  "learning": 1
+                },
+                "body_bytes": {
+                  "other": 1693092,
+                  "session": 141,
+                  "local/state": 2,
+                  "projects": 2,
+                  "templates": 40179,
+                  "runs": 2,
+                  "catalog/blocks": 81745,
+                  "system/status": 710,
+                  "datasets": 208,
+                  "learning": 2,
+                  "curriculum": 38567
+                },
+                "peak": 11,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 954.58,
+              "home_ms": 1019.18,
+              "open_ms": 1148.62,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "system/status": 1,
+                  "runs": 1,
+                  "local/state": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "curriculum": 1,
+                  "learning": 1
+                },
+                "body_bytes": {
+                  "other": 1409823,
+                  "session": 141,
+                  "projects": 2,
+                  "templates": 40179,
+                  "runs": 2,
+                  "local/state": 2,
+                  "catalog/blocks": 81745,
+                  "system/status": 710,
+                  "curriculum": 38567,
+                  "learning": 2,
+                  "datasets": 208
+                },
+                "peak": 11,
+                "failed": 0,
+                "pending": 0
+              }
+            }
+          ],
+          "summary_ms": {
+            "launcher_ms": {
+              "median": 860.91,
+              "minimum": 828.3,
+              "maximum": 954.58
+            },
+            "home_ms": {
+              "median": 1019.18,
+              "minimum": 983.36,
+              "maximum": 1195.21
+            },
+            "open_ms": {
+              "median": 1148.62,
+              "minimum": 1066.9,
+              "maximum": 1290.6
+            }
+          },
+          "faults": {
+            "home_before_curriculum": true,
+            "studio_before_curriculum": true,
+            "held_ms": 3308.43
+          }
+        },
+        "baseline-large": {
+          "warmup": {
+            "launcher_ms": 819.8,
+            "home_ms": 1093.62,
+            "open_ms": 1239.12,
+            "initial_traffic": {
+              "requests": {
+                "other": 11,
+                "session": 1,
+                "projects": 1,
+                "templates": 1,
+                "catalog/blocks": 1,
+                "datasets": 1,
+                "system/status": 1,
+                "curriculum": 1,
+                "learning": 1,
+                "runs": 1,
+                "local/state": 2,
+                "runs/history": 2,
+                "runs/:id": 1
+              },
+              "body_bytes": {
+                "other": 1392344,
+                "session": 141,
+                "templates": 40179,
+                "catalog/blocks": 81745,
+                "datasets": 208,
+                "curriculum": 38567,
+                "projects": 126388,
+                "system/status": 650,
+                "learning": 2,
+                "runs": 53401,
+                "local/state": 110,
+                "runs/history": 3732,
+                "runs/:id": 11386
+              },
+              "peak": 8,
+              "failed": 0,
+              "pending": 0
+            }
+          },
+          "samples": [
+            {
+              "launcher_ms": 706.81,
+              "home_ms": 958.16,
+              "open_ms": 1049.21,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "system/status": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs": 1,
+                  "local/state": 2,
+                  "runs/history": 2,
+                  "runs/:id": 1
+                },
+                "body_bytes": {
+                  "other": 1228614,
+                  "session": 141,
+                  "templates": 40179,
+                  "catalog/blocks": 81745,
+                  "projects": 126388,
+                  "datasets": 208,
+                  "curriculum": 38567,
+                  "system/status": 650,
+                  "learning": 2,
+                  "runs": 53401,
+                  "local/state": 110,
+                  "runs/history": 3090,
+                  "runs/:id": 11386
+                },
+                "peak": 8,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 812.57,
+              "home_ms": 1040.78,
+              "open_ms": 1159.41,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "system/status": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs": 1,
+                  "local/state": 2,
+                  "runs/history": 2,
+                  "runs/:id": 1
+                },
+                "body_bytes": {
+                  "other": 1540658,
+                  "session": 141,
+                  "templates": 40179,
+                  "catalog/blocks": 81745,
+                  "curriculum": 38567,
+                  "datasets": 208,
+                  "projects": 126388,
+                  "system/status": 650,
+                  "learning": 2,
+                  "runs": 53401,
+                  "local/state": 110,
+                  "runs/history": 3732,
+                  "runs/:id": 11386
+                },
+                "peak": 8,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 945.69,
+              "home_ms": 1040.38,
+              "open_ms": 1137.94,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "system/status": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs": 1,
+                  "local/state": 2,
+                  "runs/history": 2,
+                  "runs/:id": 1
+                },
+                "body_bytes": {
+                  "other": 1539854,
+                  "session": 141,
+                  "templates": 40179,
+                  "datasets": 208,
+                  "catalog/blocks": 81745,
+                  "curriculum": 38567,
+                  "projects": 126388,
+                  "system/status": 650,
+                  "learning": 2,
+                  "runs": 53401,
+                  "local/state": 110,
+                  "runs/history": 3732,
+                  "runs/:id": 11386
+                },
+                "peak": 8,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 750.83,
+              "home_ms": 1006.87,
+              "open_ms": 1112.42,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "system/status": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs": 1,
+                  "local/state": 2,
+                  "runs/history": 2,
+                  "runs/:id": 1
+                },
+                "body_bytes": {
+                  "other": 1703584,
+                  "session": 141,
+                  "catalog/blocks": 81745,
+                  "templates": 40179,
+                  "datasets": 208,
+                  "curriculum": 38567,
+                  "projects": 126388,
+                  "system/status": 650,
+                  "learning": 2,
+                  "runs": 53401,
+                  "local/state": 110,
+                  "runs/history": 3090,
+                  "runs/:id": 11386
+                },
+                "peak": 8,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 807.21,
+              "home_ms": 1020.42,
+              "open_ms": 1094.31,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "system/status": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs": 1,
+                  "local/state": 2,
+                  "runs/history": 2,
+                  "runs/:id": 1
+                },
+                "body_bytes": {
+                  "other": 1704291,
+                  "session": 141,
+                  "catalog/blocks": 81745,
+                  "templates": 40179,
+                  "curriculum": 38567,
+                  "datasets": 208,
+                  "projects": 126388,
+                  "system/status": 650,
+                  "learning": 2,
+                  "runs": 53401,
+                  "local/state": 110,
+                  "runs/history": 3732,
+                  "runs/:id": 11386
+                },
+                "peak": 8,
+                "failed": 0,
+                "pending": 0
+              }
+            }
+          ],
+          "summary_ms": {
+            "launcher_ms": {
+              "median": 807.21,
+              "minimum": 706.81,
+              "maximum": 945.69
+            },
+            "home_ms": {
+              "median": 1020.42,
+              "minimum": 958.16,
+              "maximum": 1040.78
+            },
+            "open_ms": {
+              "median": 1112.42,
+              "minimum": 1049.21,
+              "maximum": 1159.41
+            }
+          },
+          "faults": {
+            "home_before_curriculum": false,
+            "studio_before_curriculum": false,
+            "held_ms": 3203.72
+          }
+        },
+        "candidate-large": {
+          "warmup": {
+            "launcher_ms": 700.71,
+            "home_ms": 1023.14,
+            "open_ms": 1136.84,
+            "initial_traffic": {
+              "requests": {
+                "other": 11,
+                "session": 1,
+                "projects": 1,
+                "system/status": 1,
+                "runs": 1,
+                "local/state": 2,
+                "templates": 1,
+                "catalog/blocks": 1,
+                "datasets": 1,
+                "curriculum": 1,
+                "learning": 1,
+                "runs/history": 2,
+                "runs/:id": 1
+              },
+              "body_bytes": {
+                "other": 1757017,
+                "session": 141,
+                "catalog/blocks": 81745,
+                "templates": 40179,
+                "local/state": 110,
+                "projects": 126391,
+                "runs": 53401,
+                "curriculum": 38567,
+                "system/status": 710,
+                "datasets": 208,
+                "learning": 2,
+                "runs/history": 3085,
+                "runs/:id": 11432
+              },
+              "peak": 11,
+              "failed": 0,
+              "pending": 0
+            }
+          },
+          "samples": [
+            {
+              "launcher_ms": 711.63,
+              "home_ms": 1023.38,
+              "open_ms": 1088.38,
+              "initial_traffic": {
+                "requests": {
+                  "other": 12,
+                  "session": 1,
+                  "projects": 1,
+                  "system/status": 1,
+                  "runs": 1,
+                  "local/state": 2,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs/history": 2,
+                  "runs/:id": 1
+                },
+                "body_bytes": {
+                  "other": 1757397,
+                  "session": 141,
+                  "catalog/blocks": 81745,
+                  "templates": 40179,
+                  "local/state": 110,
+                  "projects": 126391,
+                  "runs": 53401,
+                  "learning": 2,
+                  "system/status": 710,
+                  "datasets": 208,
+                  "curriculum": 38567,
+                  "runs/history": 3725,
+                  "runs/:id": 11432
+                },
+                "peak": 11,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 861.82,
+              "home_ms": 963.38,
+              "open_ms": 1068.44,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "system/status": 1,
+                  "runs": 1,
+                  "local/state": 2,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs/history": 2,
+                  "runs/:id": 1
+                },
+                "body_bytes": {
+                  "other": 1757019,
+                  "session": 141,
+                  "catalog/blocks": 81745,
+                  "local/state": 110,
+                  "templates": 40179,
+                  "projects": 126391,
+                  "runs": 53401,
+                  "system/status": 710,
+                  "curriculum": 38567,
+                  "datasets": 208,
+                  "learning": 2,
+                  "runs/history": 3725,
+                  "runs/:id": 11432
+                },
+                "peak": 11,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 722.05,
+              "home_ms": 987.42,
+              "open_ms": 1067.5,
+              "initial_traffic": {
+                "requests": {
+                  "other": 12,
+                  "session": 1,
+                  "projects": 1,
+                  "system/status": 1,
+                  "runs": 1,
+                  "local/state": 2,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs/history": 2,
+                  "runs/:id": 1
+                },
+                "body_bytes": {
+                  "other": 1757397,
+                  "session": 141,
+                  "templates": 40179,
+                  "local/state": 110,
+                  "catalog/blocks": 81745,
+                  "projects": 126391,
+                  "runs": 53401,
+                  "system/status": 710,
+                  "curriculum": 38567,
+                  "learning": 2,
+                  "datasets": 208,
+                  "runs/history": 3725,
+                  "runs/:id": 11432
+                },
+                "peak": 11,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 852.53,
+              "home_ms": 994.1,
+              "open_ms": 1092.63,
+              "initial_traffic": {
+                "requests": {
+                  "other": 12,
+                  "session": 1,
+                  "projects": 1,
+                  "system/status": 1,
+                  "runs": 1,
+                  "local/state": 2,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs/history": 2,
+                  "runs/:id": 1
+                },
+                "body_bytes": {
+                  "other": 1445196,
+                  "session": 141,
+                  "projects": 126391,
+                  "templates": 40179,
+                  "local/state": 110,
+                  "catalog/blocks": 81745,
+                  "runs": 53401,
+                  "system/status": 710,
+                  "curriculum": 38567,
+                  "learning": 2,
+                  "datasets": 208,
+                  "runs/history": 3085,
+                  "runs/:id": 11432
+                },
+                "peak": 11,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 697.36,
+              "home_ms": 982.31,
+              "open_ms": 1086.61,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "system/status": 1,
+                  "runs": 1,
+                  "local/state": 2,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs/history": 2,
+                  "runs/:id": 1
+                },
+                "body_bytes": {
+                  "other": 1593289,
+                  "session": 141,
+                  "templates": 40179,
+                  "catalog/blocks": 81745,
+                  "local/state": 110,
+                  "projects": 126391,
+                  "system/status": 710,
+                  "curriculum": 38567,
+                  "learning": 2,
+                  "datasets": 208,
+                  "runs": 53401,
+                  "runs/history": 3725,
+                  "runs/:id": 11432
+                },
+                "peak": 11,
+                "failed": 0,
+                "pending": 0
+              }
+            }
+          ],
+          "summary_ms": {
+            "launcher_ms": {
+              "median": 722.05,
+              "minimum": 697.36,
+              "maximum": 861.82
+            },
+            "home_ms": {
+              "median": 987.42,
+              "minimum": 963.38,
+              "maximum": 1023.38
+            },
+            "open_ms": {
+              "median": 1086.61,
+              "minimum": 1067.5,
+              "maximum": 1092.63
+            }
+          },
+          "faults": {
+            "home_before_curriculum": true,
+            "studio_before_curriculum": true,
+            "held_ms": 3271.29
+          }
+        }
+      }
+    },
+    {
+      "round": 2,
+      "measurements": {
+        "candidate-empty": {
+          "warmup": {
+            "launcher_ms": 723.84,
+            "home_ms": 1012.98,
+            "open_ms": 1117.15,
+            "initial_traffic": {
+              "requests": {
+                "other": 11,
+                "session": 1,
+                "projects": 1,
+                "system/status": 1,
+                "runs": 1,
+                "local/state": 1,
+                "templates": 1,
+                "catalog/blocks": 1,
+                "datasets": 1,
+                "curriculum": 1,
+                "learning": 1
+              },
+              "body_bytes": {
+                "other": 1697223,
+                "session": 141,
+                "runs": 2,
+                "projects": 2,
+                "local/state": 2,
+                "templates": 40179,
+                "catalog/blocks": 81745,
+                "system/status": 709,
+                "datasets": 208,
+                "curriculum": 38567,
+                "learning": 2
+              },
+              "peak": 11,
+              "failed": 0,
+              "pending": 0
+            }
+          },
+          "samples": [
+            {
+              "launcher_ms": 831.14,
+              "home_ms": 1012.75,
+              "open_ms": 1085.37,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "system/status": 1,
+                  "runs": 1,
+                  "local/state": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "curriculum": 1,
+                  "learning": 1
+                },
+                "body_bytes": {
+                  "other": 1529362,
+                  "session": 141,
+                  "projects": 2,
+                  "local/state": 2,
+                  "templates": 40179,
+                  "catalog/blocks": 81745,
+                  "runs": 2,
+                  "system/status": 709,
+                  "datasets": 208,
+                  "learning": 2,
+                  "curriculum": 38567
+                },
+                "peak": 11,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 929.59,
+              "home_ms": 1070.7,
+              "open_ms": 1181.1,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "system/status": 1,
+                  "runs": 1,
+                  "local/state": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "curriculum": 1,
+                  "learning": 1
+                },
+                "body_bytes": {
+                  "other": 1757017,
+                  "session": 141,
+                  "projects": 2,
+                  "local/state": 2,
+                  "templates": 40179,
+                  "catalog/blocks": 81745,
+                  "runs": 2,
+                  "system/status": 709,
+                  "datasets": 208,
+                  "curriculum": 38567,
+                  "learning": 2
+                },
+                "peak": 11,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 824.53,
+              "home_ms": 977.71,
+              "open_ms": 1110.16,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "system/status": 1,
+                  "runs": 1,
+                  "local/state": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "curriculum": 1,
+                  "learning": 1
+                },
+                "body_bytes": {
+                  "other": 1324224,
+                  "session": 141,
+                  "templates": 40179,
+                  "catalog/blocks": 81745,
+                  "projects": 2,
+                  "runs": 2,
+                  "local/state": 2,
+                  "system/status": 709,
+                  "learning": 2,
+                  "datasets": 208,
+                  "curriculum": 38567
+                },
+                "peak": 11,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 851.78,
+              "home_ms": 982.72,
+              "open_ms": 1116.13,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "system/status": 1,
+                  "runs": 1,
+                  "local/state": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "curriculum": 1,
+                  "learning": 1
+                },
+                "body_bytes": {
+                  "other": 1757017,
+                  "session": 141,
+                  "projects": 2,
+                  "catalog/blocks": 81745,
+                  "templates": 40179,
+                  "local/state": 2,
+                  "runs": 2,
+                  "system/status": 709,
+                  "datasets": 208,
+                  "curriculum": 38567,
+                  "learning": 2
+                },
+                "peak": 11,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 746.17,
+              "home_ms": 1026.91,
+              "open_ms": 1147.65,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "system/status": 1,
+                  "runs": 1,
+                  "local/state": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "curriculum": 1,
+                  "learning": 1
+                },
+                "body_bytes": {
+                  "other": 1757017,
+                  "session": 141,
+                  "catalog/blocks": 81745,
+                  "runs": 2,
+                  "projects": 2,
+                  "templates": 40179,
+                  "local/state": 2,
+                  "system/status": 709,
+                  "datasets": 208,
+                  "curriculum": 38567,
+                  "learning": 2
+                },
+                "peak": 11,
+                "failed": 0,
+                "pending": 0
+              }
+            }
+          ],
+          "summary_ms": {
+            "launcher_ms": {
+              "median": 831.14,
+              "minimum": 746.17,
+              "maximum": 929.59
+            },
+            "home_ms": {
+              "median": 1012.75,
+              "minimum": 977.71,
+              "maximum": 1070.7
+            },
+            "open_ms": {
+              "median": 1116.13,
+              "minimum": 1085.37,
+              "maximum": 1181.1
+            }
+          },
+          "faults": {
+            "home_before_curriculum": true,
+            "studio_before_curriculum": true,
+            "held_ms": 3328.97
+          }
+        },
+        "baseline-empty": {
+          "warmup": {
+            "launcher_ms": 880.49,
+            "home_ms": 1058.38,
+            "open_ms": 1159.3,
+            "initial_traffic": {
+              "requests": {
+                "other": 11,
+                "session": 1,
+                "projects": 1,
+                "templates": 1,
+                "catalog/blocks": 1,
+                "datasets": 1,
+                "system/status": 1,
+                "curriculum": 1,
+                "learning": 1,
+                "runs": 1,
+                "local/state": 1
+              },
+              "body_bytes": {
+                "other": 1392346,
+                "session": 141,
+                "templates": 40179,
+                "catalog/blocks": 81745,
+                "datasets": 208,
+                "projects": 2,
+                "curriculum": 38567,
+                "system/status": 649,
+                "learning": 2,
+                "runs": 2,
+                "local/state": 2
+              },
+              "peak": 8,
+              "failed": 0,
+              "pending": 0
+            }
+          },
+          "samples": [
+            {
+              "launcher_ms": 802.5,
+              "home_ms": 1000.06,
+              "open_ms": 1106.52,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "system/status": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs": 1,
+                  "local/state": 1
+                },
+                "body_bytes": {
+                  "other": 1044550,
+                  "session": 141,
+                  "projects": 2,
+                  "templates": 40179,
+                  "catalog/blocks": 81745,
+                  "datasets": 208,
+                  "curriculum": 38567,
+                  "system/status": 649,
+                  "learning": 2,
+                  "runs": 2,
+                  "local/state": 2
+                },
+                "peak": 8,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 634.24,
+              "home_ms": 974.52,
+              "open_ms": 1063.86,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "system/status": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs": 1,
+                  "local/state": 1
+                },
+                "body_bytes": {
+                  "other": 1392346,
+                  "session": 141,
+                  "templates": 40179,
+                  "catalog/blocks": 81745,
+                  "datasets": 208,
+                  "projects": 2,
+                  "curriculum": 38567,
+                  "system/status": 649,
+                  "learning": 2,
+                  "runs": 2,
+                  "local/state": 2
+                },
+                "peak": 8,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 719.52,
+              "home_ms": 1002.38,
+              "open_ms": 1103.41,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "system/status": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs": 1,
+                  "local/state": 1
+                },
+                "body_bytes": {
+                  "other": 1540660,
+                  "session": 141,
+                  "catalog/blocks": 81745,
+                  "templates": 40179,
+                  "datasets": 208,
+                  "projects": 2,
+                  "curriculum": 38567,
+                  "system/status": 649,
+                  "learning": 2,
+                  "runs": 2,
+                  "local/state": 2
+                },
+                "peak": 8,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 647.39,
+              "home_ms": 991.42,
+              "open_ms": 1095.81,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "system/status": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs": 1,
+                  "local/state": 1
+                },
+                "body_bytes": {
+                  "other": 1540660,
+                  "session": 141,
+                  "catalog/blocks": 81745,
+                  "templates": 40179,
+                  "projects": 2,
+                  "curriculum": 38567,
+                  "datasets": 208,
+                  "system/status": 649,
+                  "learning": 2,
+                  "runs": 2,
+                  "local/state": 2
+                },
+                "peak": 8,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 752.11,
+              "home_ms": 1102.15,
+              "open_ms": 1332.99,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "system/status": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs": 1,
+                  "local/state": 1
+                },
+                "body_bytes": {
+                  "other": 1704388,
+                  "session": 141,
+                  "templates": 40179,
+                  "catalog/blocks": 81745,
+                  "projects": 2,
+                  "datasets": 208,
+                  "curriculum": 38567,
+                  "system/status": 649,
+                  "runs": 2,
+                  "learning": 2,
+                  "local/state": 2
+                },
+                "peak": 8,
+                "failed": 0,
+                "pending": 0
+              }
+            }
+          ],
+          "summary_ms": {
+            "launcher_ms": {
+              "median": 719.52,
+              "minimum": 634.24,
+              "maximum": 802.5
+            },
+            "home_ms": {
+              "median": 1000.06,
+              "minimum": 974.52,
+              "maximum": 1102.15
+            },
+            "open_ms": {
+              "median": 1103.41,
+              "minimum": 1063.86,
+              "maximum": 1332.99
+            }
+          },
+          "faults": {
+            "home_before_curriculum": false,
+            "studio_before_curriculum": false,
+            "held_ms": 3191.19
+          }
+        },
+        "candidate-large": {
+          "warmup": {
+            "launcher_ms": 829.15,
+            "home_ms": 1057.71,
+            "open_ms": 1177.81,
+            "initial_traffic": {
+              "requests": {
+                "other": 11,
+                "session": 1,
+                "projects": 1,
+                "system/status": 1,
+                "runs": 1,
+                "local/state": 2,
+                "templates": 1,
+                "catalog/blocks": 1,
+                "datasets": 1,
+                "curriculum": 1,
+                "learning": 1,
+                "runs/history": 2,
+                "runs/:id": 1
+              },
+              "body_bytes": {
+                "other": 1757017,
+                "session": 141,
+                "templates": 40179,
+                "local/state": 110,
+                "projects": 126391,
+                "catalog/blocks": 81745,
+                "runs": 53401,
+                "system/status": 709,
+                "datasets": 208,
+                "learning": 2,
+                "curriculum": 38567,
+                "runs/history": 3725,
+                "runs/:id": 11432
+              },
+              "peak": 11,
+              "failed": 0,
+              "pending": 0
+            }
+          },
+          "samples": [
+            {
+              "launcher_ms": 827.15,
+              "home_ms": 1004.85,
+              "open_ms": 1141.4,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "system/status": 1,
+                  "runs": 1,
+                  "local/state": 2,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs/history": 2,
+                  "runs/:id": 1
+                },
+                "body_bytes": {
+                  "other": 1756213,
+                  "session": 141,
+                  "templates": 40179,
+                  "catalog/blocks": 81745,
+                  "local/state": 110,
+                  "projects": 126391,
+                  "runs": 53401,
+                  "system/status": 709,
+                  "datasets": 208,
+                  "curriculum": 38567,
+                  "learning": 2,
+                  "runs/history": 3725,
+                  "runs/:id": 11432
+                },
+                "peak": 11,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 775.8,
+              "home_ms": 988.57,
+              "open_ms": 1118.34,
+              "initial_traffic": {
+                "requests": {
+                  "other": 12,
+                  "session": 1,
+                  "projects": 1,
+                  "system/status": 1,
+                  "runs": 1,
+                  "local/state": 2,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs/history": 2,
+                  "runs/:id": 1
+                },
+                "body_bytes": {
+                  "other": 1593570,
+                  "session": 141,
+                  "templates": 40179,
+                  "local/state": 110,
+                  "catalog/blocks": 81745,
+                  "projects": 126391,
+                  "runs": 53401,
+                  "datasets": 208,
+                  "curriculum": 38567,
+                  "system/status": 710,
+                  "learning": 2,
+                  "runs/history": 3725,
+                  "runs/:id": 11432
+                },
+                "peak": 11,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 798.93,
+              "home_ms": 985.04,
+              "open_ms": 1126.07,
+              "initial_traffic": {
+                "requests": {
+                  "other": 12,
+                  "session": 1,
+                  "projects": 1,
+                  "system/status": 1,
+                  "runs": 1,
+                  "local/state": 2,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs/history": 2,
+                  "runs/:id": 1
+                },
+                "body_bytes": {
+                  "other": 1445196,
+                  "session": 141,
+                  "catalog/blocks": 81745,
+                  "local/state": 110,
+                  "templates": 40179,
+                  "projects": 126391,
+                  "runs": 53401,
+                  "system/status": 710,
+                  "learning": 2,
+                  "datasets": 208,
+                  "curriculum": 38567,
+                  "runs/history": 3725,
+                  "runs/:id": 11432
+                },
+                "peak": 11,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 1038.18,
+              "home_ms": 1060.37,
+              "open_ms": 1156.91,
+              "initial_traffic": {
+                "requests": {
+                  "other": 12,
+                  "session": 1,
+                  "projects": 1,
+                  "system/status": 1,
+                  "runs": 1,
+                  "local/state": 2,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs/history": 2,
+                  "runs/:id": 1
+                },
+                "body_bytes": {
+                  "other": 1593667,
+                  "session": 141,
+                  "templates": 40179,
+                  "catalog/blocks": 81745,
+                  "local/state": 110,
+                  "runs": 53401,
+                  "projects": 126391,
+                  "datasets": 208,
+                  "system/status": 710,
+                  "learning": 2,
+                  "curriculum": 38567,
+                  "runs/history": 3725,
+                  "runs/:id": 11432
+                },
+                "peak": 11,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 830.97,
+              "home_ms": 1190.89,
+              "open_ms": 1271.82,
+              "initial_traffic": {
+                "requests": {
+                  "other": 12,
+                  "session": 1,
+                  "projects": 1,
+                  "system/status": 1,
+                  "runs": 1,
+                  "local/state": 2,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs/history": 2,
+                  "runs/:id": 1
+                },
+                "body_bytes": {
+                  "other": 1757399,
+                  "session": 141,
+                  "templates": 40179,
+                  "catalog/blocks": 81745,
+                  "local/state": 110,
+                  "projects": 126391,
+                  "runs": 53401,
+                  "system/status": 710,
+                  "curriculum": 38567,
+                  "learning": 2,
+                  "datasets": 208,
+                  "runs/history": 3725,
+                  "runs/:id": 11432
+                },
+                "peak": 11,
+                "failed": 0,
+                "pending": 0
+              }
+            }
+          ],
+          "summary_ms": {
+            "launcher_ms": {
+              "median": 827.15,
+              "minimum": 775.8,
+              "maximum": 1038.18
+            },
+            "home_ms": {
+              "median": 1004.85,
+              "minimum": 985.04,
+              "maximum": 1190.89
+            },
+            "open_ms": {
+              "median": 1141.4,
+              "minimum": 1118.34,
+              "maximum": 1271.82
+            }
+          },
+          "faults": {
+            "home_before_curriculum": true,
+            "studio_before_curriculum": true,
+            "held_ms": 3362.75
+          }
+        },
+        "baseline-large": {
+          "warmup": {
+            "launcher_ms": 846.29,
+            "home_ms": 1009.86,
+            "open_ms": 1100.85,
+            "initial_traffic": {
+              "requests": {
+                "other": 11,
+                "session": 1,
+                "projects": 1,
+                "templates": 1,
+                "catalog/blocks": 1,
+                "datasets": 1,
+                "system/status": 1,
+                "curriculum": 1,
+                "learning": 1,
+                "runs": 1,
+                "local/state": 2,
+                "runs/history": 2,
+                "runs/:id": 1
+              },
+              "body_bytes": {
+                "other": 1228517,
+                "session": 141,
+                "curriculum": 38567,
+                "templates": 40179,
+                "catalog/blocks": 81745,
+                "projects": 126388,
+                "datasets": 208,
+                "runs": 53401,
+                "system/status": 650,
+                "learning": 2,
+                "local/state": 110,
+                "runs/history": 3090,
+                "runs/:id": 11386
+              },
+              "peak": 8,
+              "failed": 0,
+              "pending": 0
+            }
+          },
+          "samples": [
+            {
+              "launcher_ms": 747.27,
+              "home_ms": 1005.49,
+              "open_ms": 1087.37,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "system/status": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs": 1,
+                  "local/state": 2,
+                  "runs/history": 2,
+                  "runs/:id": 1
+                },
+                "body_bytes": {
+                  "other": 1228614,
+                  "session": 141,
+                  "projects": 126388,
+                  "templates": 40179,
+                  "curriculum": 38567,
+                  "catalog/blocks": 81745,
+                  "datasets": 208,
+                  "system/status": 650,
+                  "learning": 2,
+                  "runs": 53401,
+                  "local/state": 110,
+                  "runs/history": 3732,
+                  "runs/:id": 11386
+                },
+                "peak": 8,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 813.01,
+              "home_ms": 1082.75,
+              "open_ms": 1171.86,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "system/status": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs": 1,
+                  "local/state": 2,
+                  "runs/history": 2,
+                  "runs/:id": 1
+                },
+                "body_bytes": {
+                  "other": 1703584,
+                  "session": 141,
+                  "catalog/blocks": 81745,
+                  "templates": 40179,
+                  "curriculum": 38567,
+                  "datasets": 208,
+                  "projects": 126388,
+                  "learning": 2,
+                  "system/status": 650,
+                  "runs": 53401,
+                  "local/state": 110,
+                  "runs/history": 3090,
+                  "runs/:id": 11386
+                },
+                "peak": 8,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 865.86,
+              "home_ms": 1023.7,
+              "open_ms": 1122.3,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "system/status": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs": 1,
+                  "local/state": 2,
+                  "runs/history": 2,
+                  "runs/:id": 1
+                },
+                "body_bytes": {
+                  "other": 1480864,
+                  "session": 141,
+                  "templates": 40179,
+                  "catalog/blocks": 81745,
+                  "datasets": 208,
+                  "curriculum": 38567,
+                  "projects": 126388,
+                  "system/status": 650,
+                  "learning": 2,
+                  "runs": 53401,
+                  "local/state": 110,
+                  "runs/history": 3732,
+                  "runs/:id": 11386
+                },
+                "peak": 8,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 1049.64,
+              "home_ms": 985.0,
+              "open_ms": 1076.32,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "system/status": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs": 1,
+                  "local/state": 2,
+                  "runs/history": 2,
+                  "runs/:id": 1
+                },
+                "body_bytes": {
+                  "other": 1480767,
+                  "session": 141,
+                  "templates": 40179,
+                  "projects": 126388,
+                  "datasets": 208,
+                  "catalog/blocks": 81745,
+                  "curriculum": 38567,
+                  "system/status": 650,
+                  "learning": 2,
+                  "runs": 53401,
+                  "local/state": 110,
+                  "runs/history": 3090,
+                  "runs/:id": 11386
+                },
+                "peak": 8,
+                "failed": 0,
+                "pending": 0
+              }
+            },
+            {
+              "launcher_ms": 804.16,
+              "home_ms": 963.66,
+              "open_ms": 1030.77,
+              "initial_traffic": {
+                "requests": {
+                  "other": 11,
+                  "session": 1,
+                  "projects": 1,
+                  "templates": 1,
+                  "catalog/blocks": 1,
+                  "datasets": 1,
+                  "system/status": 1,
+                  "curriculum": 1,
+                  "learning": 1,
+                  "runs": 1,
+                  "local/state": 2,
+                  "runs/history": 2,
+                  "runs/:id": 1
+                },
+                "body_bytes": {
+                  "other": 1391639,
+                  "session": 141,
+                  "templates": 40179,
+                  "catalog/blocks": 81745,
+                  "projects": 126388,
+                  "datasets": 208,
+                  "curriculum": 38567,
+                  "system/status": 650,
+                  "learning": 2,
+                  "runs": 53401,
+                  "local/state": 110,
+                  "runs/history": 3732,
+                  "runs/:id": 11386
+                },
+                "peak": 8,
+                "failed": 0,
+                "pending": 0
+              }
+            }
+          ],
+          "summary_ms": {
+            "launcher_ms": {
+              "median": 813.01,
+              "minimum": 747.27,
+              "maximum": 1049.64
+            },
+            "home_ms": {
+              "median": 1005.49,
+              "minimum": 963.66,
+              "maximum": 1082.75
+            },
+            "open_ms": {
+              "median": 1087.37,
+              "minimum": 1030.77,
+              "maximum": 1171.86
+            }
+          },
+          "faults": {
+            "home_before_curriculum": false,
+            "studio_before_curriculum": false,
+            "held_ms": 3154.81
+          }
+        }
+      }
+    }
+  ],
+  "browser": "156.0.8078.79",
+  "candidate_large_workspace_preview": {
+    "samples_ms": [
+      104.33,
+      82.39,
+      54.62,
+      57.53,
+      51.8,
+      58.06,
+      50.83,
+      50.86,
+      52.38,
+      51.72
+    ],
+    "summary_ms": {
+      "median": 53.5,
+      "minimum": 50.83,
+      "maximum": 104.33
+    },
+    "jobs_before": 500,
+    "jobs_after": 500
+  },
+  "regressions_over_10_percent": {
+    "empty": {
+      "home_ms": false,
+      "open_ms": false
+    },
+    "large": {
+      "home_ms": false,
+      "open_ms": false
+    }
+  }
+}

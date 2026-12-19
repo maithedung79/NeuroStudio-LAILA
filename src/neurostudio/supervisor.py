@@ -10,6 +10,7 @@ import time
 from . import broker_client, docker_worker, quota
 from .util import atomic_json,read_json
 from .restore_files import discard_upload
+from .automl import finalize_report as finalize_automl_report
 
 TERMINAL={'COMPLETED','FAILED','CANCELLED','INTERRUPTED'}
 
@@ -66,6 +67,7 @@ class Supervisor:
                 workspace.state(job['id'],'FAILED','Job staging bị gián đoạn. Hãy tạo lần chạy mới.',compute_seconds=0.0);continue
             if job['state'] not in TERMINAL|{'QUEUED'}:
                 if self.worker_socket or job['id'] in recovered:
+                    finalize_automl_report(job, self.directory(job['id']), 'INTERRUPTED')
                     workspace.state(job['id'], 'INTERRUPTED', 'Docker worker bị gián đoạn.')
                     continue
                 info=read_json(self.directory(job['id'])/'process.json',{})
@@ -75,6 +77,7 @@ class Supervisor:
                         for child in p.children(recursive=True):child.kill()
                         p.kill()
                 except (psutil.Error,KeyError):pass
+                finalize_automl_report(job, self.directory(job['id']), 'INTERRUPTED')
                 workspace.state(job['id'],'INTERRUPTED','Ứng dụng bị dừng. Có thể tiếp tục từ checkpoint hợp lệ.')
         self.thread=threading.Thread(target=self.loop,daemon=True);self.thread.start()
     def directory(self,id):return self.root/'runs'/id
@@ -210,7 +213,7 @@ class Supervisor:
                     import psutil
                     if not self.image:
                         atomic_json(out/'process.json',dict(pid=self.process.pid,created=psutil.Process(self.process.pid).create_time()))
-                    cancel_started=None;began=time.monotonic();last_beat=began
+                    cancel_started=None;began=time.monotonic();last_beat=began;timed_out=False
                     timeout=job['spec'].get('timeout_seconds',job['spec'].get('project',{}).get('training',{}).get('timeout_seconds',3600))
                     while self.process.poll() is None:
                         state=read_json(out/'status.json',{}).get('state','PREPARING')
@@ -221,7 +224,9 @@ class Supervisor:
                         elif time.monotonic()-last_beat>=1.0:
                             workspace.heartbeat(job['id'])
                             last_beat=time.monotonic()
-                        if self.halt.is_set() or (out/'cancel').exists() or time.monotonic()-began>timeout:
+                        expired = time.monotonic()-began>timeout
+                        timed_out = timed_out or expired
+                        if self.halt.is_set() or (out/'cancel').exists() or expired:
                             if cancel_started is None:cancel_started=time.monotonic()
                             if time.monotonic()-cancel_started>3:kill_tree(self.process);break
                         time.sleep(0.15)
@@ -236,6 +241,7 @@ class Supervisor:
                     state=status.get('state','FAILED');message=status.get('message')
                     if (out/'cancel').exists():state='CANCELLED'
                     elif self.halt.is_set():state='INTERRUPTED'
+                    elif timed_out:state='FAILED';message='TIMEOUT: Đã vượt thời gian cho phép.'
                     elif self.process.returncode!=0 or state not in TERMINAL:state='FAILED';message=message or 'Worker dừng bất thường. Xem worker.log trong gói chẩn đoán.'
                     if workspace.owner_id:
                         quota.allowance(workspace, job["id"])
@@ -253,6 +259,9 @@ class Supervisor:
                         manifest=read_json(out/'manifest.json')
                         if manifest:
                             manifest.update(completed=False,terminal_state=state);atomic_json(out/'manifest.json',manifest)
+                    if state != 'COMPLETED':
+                        reason = 'BUDGET_EXHAUSTED' if state == 'FAILED' and (message or '').startswith('TIMEOUT') else state
+                        finalize_automl_report(job, out, reason, max(0.0, time.monotonic()-began))
                     workspace.state(job['id'],state,message,compute_seconds=max(0.0,time.monotonic()-exec_began))
                 if self.image:
                     marker.unlink(missing_ok=True)

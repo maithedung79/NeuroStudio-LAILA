@@ -185,8 +185,10 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
   const [loadingRun, setLoadingRun] = useState('');
   const [loadingComparison, setLoadingComparison] = useState('');
   const trainSubmitting = useRef(false);
+  const trainSubmission = useRef<symbol | null>(null);
   const csvAccepted = useRef('');
   const csvRequest = useRef(0);
+  const csvController = useRef<AbortController | null>(null);
   const [csvCheck, setCsvCheck] = useState<{key:string; report?:CsvPreflight; error?:string} | null>(null);
   const pendingTrainKey = useRef<{ sig: string; key: string } | null>(null);
   const projectLabsRef = useRef<Record<string, number>>({});
@@ -850,6 +852,8 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
 
   async function train(resume?: string) {
     if (trainSubmitting.current || !validTrainInputs()) return;
+    const submission = Symbol('train');
+    trainSubmission.current = submission;
     trainSubmitting.current = true;
     try {
       const project = draftRef.current;
@@ -857,19 +861,23 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
       const checkKey = project && desc && record ? csvCheckKey(project, desc, workspaceScope, record.id) : '';
       if (!user && !resume && desc?.kind === 'csv' && project && csvAccepted.current !== checkKey) {
         const request = ++csvRequest.current;
+        const controller = new AbortController();
+        csvController.current = controller;
         setCsvCheck({key:checkKey});
         try {
-          let check = await api<{id:string;state:string;result?:CsvPreflight;error?:string}>('/local/csv-preflight', project);
+          let check = await api<{id:string;state:string;result?:CsvPreflight;error?:string}>('/local/csv-preflight', project, 'POST', controller.signal);
           while (!terminal.includes(check.state)) {
             await new Promise(resolve => window.setTimeout(resolve, 500));
             if (request !== csvRequest.current) return;
-            check = await api<typeof check>('/runs/' + check.id);
+            check = await api<typeof check>('/runs/' + check.id, undefined, 'GET', controller.signal);
           }
           if (request !== csvRequest.current) return;
           if (check.state !== 'COMPLETED' || !check.result || check.result.schema_version !== 1) throw Error(check.error || 'PREFLIGHT_FAILED');
           setCsvCheck({key:checkKey, report:check.result});
         } catch (err) {
           if (request === csvRequest.current) setCsvCheck({key:checkKey, error:formatWorkspaceError(err)});
+        } finally {
+          if (csvController.current === controller) csvController.current = null;
         }
         return;
       }
@@ -894,7 +902,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
         setLab(2);
       });
     } finally {
-      trainSubmitting.current = false;
+      if (trainSubmission.current === submission) trainSubmitting.current = false;
     }
   }
 
@@ -1061,11 +1069,21 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
   const evaluating = jobs.some((j) => j.kind === 'evaluate' && j.parent_id === run?.id && !terminal.includes(j.state));
   const selectedDataset = datasets.find((d) => d.id === draft?.data.dataset_id);
   const csvKey = draft && record && selectedDataset ? csvCheckKey(draft, selectedDataset, workspaceScope, record.id) : '';
+  function cancelCsvCheck() {
+    csvRequest.current++;
+    if (csvController.current) {
+      csvController.current.abort();
+      csvController.current = null;
+      trainSubmission.current = null;
+      trainSubmitting.current = false;
+    }
+    setCsvCheck(null);
+  }
   useEffect(() => {
     csvAccepted.current = '';
-    csvRequest.current++;
-    setCsvCheck(null);
+    cancelCsvCheck();
   }, [csvKey]);
+  useEffect(() => () => csvController.current?.abort(), []);
 
   const inputMode = draft ? effectiveInputMode(draft) : 'tabular';
   const tabularProject = !draft ? true : draft.backend === 'sklearn' || inputMode !== 'image';
@@ -1176,13 +1194,13 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
         </a>
         <WorkspaceNav {...nav} />
         {csvCheck && <CsvPreflightDialog report={csvCheck.report} error={csvCheck.error}
-          close={() => { csvRequest.current++; setCsvCheck(null); }}
+          close={cancelCsvCheck}
           confirm={() => {
             if (csvCheck.key !== csvKey || csvCheck.report?.errors.length) return;
             csvAccepted.current = csvKey; setCsvCheck(null); void train();
           }}
           repair={field => {
-            csvRequest.current++; setCsvCheck(null); navigate('studio'); setLab(0);
+            cancelCsvCheck(); navigate('studio'); setLab(0);
             window.setTimeout(() => document.getElementById(field === 'target' ? 'csv-target' : field === 'features' ? 'csv-features' : 'csv-split')?.focus(), 0);
           }} />}
 

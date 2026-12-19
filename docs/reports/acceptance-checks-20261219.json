@@ -1,0 +1,40 @@
+{
+  "product_commit": "523a2e76d080",
+  "build_id": "0.0.1b1+e00a0b7d5a77",
+  "os": "Cloud Linux x86-64",
+  "python": "3.12.14",
+  "node": "24.22.3",
+  "backend": {
+    "command": "OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 uv run --no-sync pytest -q -ra",
+    "passed": 583,
+    "skipped": 5,
+    "warnings": 12,
+    "seconds": 420.46,
+    "skip_scope": "Docker/broker infrastructure; see final CI Docker/Torch jobs"
+  },
+  "node_checks": {
+    "command": "PATH=<PowerShell-directory>:$PATH npm test --prefix apps/web",
+    "passed": 102,
+    "skipped": 0,
+    "shells": [
+      "Bash",
+      "PowerShell 7.5.4"
+    ]
+  },
+  "typecheck_vite": "passed; regenerated static byte-identical to committed assets",
+  "ruff": "passed",
+  "workflow_contract_tests": {
+    "passed": 3
+  },
+  "automl_browser_after_fixture_sync_fix": {
+    "engine": "Chromium 156.0.8078.79",
+    "script_commit": "67e0cb8dc9456e1973c9d5bdb11b12d94bedae4e",
+    "groups_passed": [
+      "206-record history and reload",
+      "unsupported/corrupt schema and retry",
+      "partial consent and safe export",
+      "staged queued cancellation through real API and reload"
+    ],
+    "scope": "One real AutoML plus synthetic historical records; HTTP fixtures for malformed and partial reports; queued job staged without ready marker; real worker hard-kill covered by backend tests"
+  }
+}

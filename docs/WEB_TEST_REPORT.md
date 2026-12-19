@@ -1,5 +1,7 @@
 # Kết quả kiểm thử web
 
+> Mới nhất: [nghiệm thu #133/#134/#142–#144, Build ID `e00a0b7d5a77`](ACCEPTANCE_133_144_20261219.md). 583 Python đạt/5 skip hạ tầng, 102 Node đạt, hồi quy Chromium local/history/CSV/account đạt. Kết quả tích hợp/ZIP bên dưới thuộc bản dựng trước.
+
 > Cập nhật 19/12/2026: bản tích hợp #198 đã nhận #200 và giữ các sửa engine/nâng cấp. Xem [trạng thái hiện tại và đối chiếu 34 issue](INTEGRATION_STATUS_20261219.md) trước các mốc lịch sử bên dưới.
 
 ## #199 · đường dẫn literal sau khôi phục
