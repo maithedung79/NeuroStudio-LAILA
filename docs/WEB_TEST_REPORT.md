@@ -1,5 +1,7 @@
 # Kết quả kiểm thử web
 
+> Cập nhật 19/12/2026: bản tích hợp #198 đã nhận #200 và giữ các sửa engine/nâng cấp. Xem [trạng thái hiện tại và đối chiếu 34 issue](INTEGRATION_STATUS_20261219.md) trước các mốc lịch sử bên dưới.
+
 ## #199 · đường dẫn literal sau khôi phục
 
 Mã sản phẩm `39d466e`: 96 Node với Bash/PowerShell thật, 36 backend liên quan, bốn ca restore Chromium có mất phản hồi/reload đạt. Layout 1440/320 px và wheel/static đạt. [Chi tiết, lệnh chạy và giới hạn Windows](RESTORE_SHELL_ARGUMENTS_199.md).

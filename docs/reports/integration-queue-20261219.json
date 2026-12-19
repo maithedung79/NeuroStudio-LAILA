@@ -1,0 +1,31 @@
+{
+  "schema": "neurostudio-browser-report-v1",
+  "generated_at": "2026-12-19T14:10:10.824201Z",
+  "suite": "queue-reconciliation",
+  "os": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "commit_sha": "2fd02c40ced9",
+  "build_id": "0.0.1b1+7a836e291ceb",
+  "browser": "chromium",
+  "browser_version": "156.0.8078.79",
+  "passed": 2,
+  "failed": 0,
+  "skipped": 0,
+  "duration_seconds": 7.94,
+  "note": null,
+  "results": [
+    {
+      "script": "tests/browser/queue_journey.py",
+      "status": "passed",
+      "exit_code": 0,
+      "duration_seconds": 4.21,
+      "error_tail": []
+    },
+    {
+      "script": "tests/browser/web2_compute_ui.py",
+      "status": "passed",
+      "exit_code": 0,
+      "duration_seconds": 3.73,
+      "error_tail": []
+    }
+  ]
+}

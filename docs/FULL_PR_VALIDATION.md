@@ -1,5 +1,7 @@
 # Kiểm tra bản tích hợp các PR đang mở
 
+> Cập nhật 19/12/2026: bản tích hợp #198 đã nhận #200 và giữ các sửa engine/nâng cấp. Xem [trạng thái hiện tại và đối chiếu 34 issue](INTEGRATION_STATUS_20261219.md) trước các mốc lịch sử bên dưới.
+
 Bản thử bắt đầu từ main `c24f814`, ghép các head của #157, #158, #170, #177, #178, #179, #180, #192, #196 và #197. #157 đã nằm trong lịch sử #158. Main và các nhánh gốc giữ nguyên; merge commit ghi nguồn của từng phần. Danh sách SHA nằm trong `FULL_PR_INPUT_HEADS.json`. Trong lúc kiểm tra, main đã tiến tới `db7456b` sau các merge #196/#170/#178/#179/#177. Đã nhận head mới #180 `f3feff3` và #192 `65e9028`, giữ nguyên commit sửa `0b5b585`. Tại commit đồng bộ `0bdb7c0`, sau khi build lại static, `src`, `apps` và `tests` không khác `6a218c5`. Bản sửa kiểm thử Task Studio được thêm sau mốc đó. Sau comment mới của #187, bản cuối nhận #197 `b2f40e2` (có main `3d8d591`) và sửa thêm kiểm tra horizon trong `engine/tasks.py`; không dùng kết quả source cũ để xác nhận thay đổi mới này.
 
 ## Comment và hồi quy

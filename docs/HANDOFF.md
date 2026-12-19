@@ -1,5 +1,7 @@
 # Bàn giao Neuro Studio · 17/12/2026
 
+> Cập nhật 19/12/2026: bản tích hợp #198 đã nhận #200 và giữ các sửa engine/nâng cấp. Xem [trạng thái hiện tại và đối chiếu 34 issue](INTEGRATION_STATUS_20261219.md) trước các mốc lịch sử bên dưới.
+
 ## Cập nhật #199 · tham số mở kho sau khôi phục
 
 Nhánh `fix/199-codex-restore-shell-path`, mã sản phẩm `39d466e`, thêm tham số riêng cho Bash/PowerShell và giữ đường dẫn nguyên văn. 96 Node, 36 backend liên quan và bốn hành trình restore Chromium đạt. Xem [bằng chứng và giới hạn](RESTORE_SHELL_ARGUMENTS_199.md). Chưa merge; đối chiếu CI đúng head PR trước khi tích hợp. Không thay nhánh #197/#198 hoặc đóng issue nghiệm thu.

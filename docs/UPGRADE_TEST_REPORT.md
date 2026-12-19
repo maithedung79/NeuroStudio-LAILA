@@ -1,5 +1,11 @@
 # Kiểm tra cài cạnh #140
 
+## Cập nhật Linux hai bản · 19/12/2026
+
+Driver nay nhận `--previous-bundle` để bắt buộc hai Build ID khác nhau khi thử nâng cấp. Trong namespace không có mạng ngoài, với root chỉ đọc, cache trống và tmpfs 6 GiB cho các đích thử, ZIP từ #158 `edce186` (`0.0.1b1+24ced4a9715d`) đã nâng cấp thành bản tích hợp #198 (`0.0.1b1+7a836e291ceb`) và quay lui thành công. Bash CLI chạy ngoài checkout; hai lần plan không thay kho/bản cài; giữ hai revision/hai lượt CSV, hash, evaluation, bài học và inference; train mới trên bản sao; mở lại đúng bản cũ/kho cũ và bản mới/kho mới. Khóa ký thử sinh trong RAM.
+
+Lượt đầu trên ổ Cloud dừng đúng với `UPGRADE_DISK_SPACE`; không giảm ngưỡng trong mã. Lượt này kiểm tabular Linux, không thay cho Windows, analysis/cpu, máy sạch vật lý hoặc gián đoạn phần cứng. Xem [báo cáo tích hợp](INTEGRATION_STATUS_20261219.md) cho SHA, phạm vi bằng chứng và điều kiện nghiệm thu còn mở. Các kết quả bên dưới là lịch sử.
+
 Mốc gốc: `6ad0dc0`, đầu nhánh PR #156. Thay đổi được kiểm tra ở commit chứa báo cáo này; xem SHA chính xác trên PR. Máy Windows x64, Python 3.12.10, Node 24.13.1. Không sử dụng VPS, dữ liệu thật hoặc khóa phát hành thật.
 
 | Kiểm tra | Quan sát |

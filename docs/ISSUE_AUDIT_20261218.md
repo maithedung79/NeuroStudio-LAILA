@@ -1,5 +1,7 @@
 # Rà soát issue và comment · 18/12/2026
 
+> Cập nhật 19/12/2026: bản tích hợp #198 đã nhận #200 và giữ các sửa engine/nâng cấp. Xem [trạng thái hiện tại và đối chiếu 34 issue](INTEGRATION_STATUS_20261219.md) trước các mốc lịch sử bên dưới.
+
 Mốc ban đầu: `main c24f814`. Đọc toàn bộ 47 issue đang mở, comment của chúng và timeline review của 8 PR đang mở qua GitHub. Không tạo lại phần đã có PR. Không merge hoặc xác nhận nghiệm thu thay cho người dùng.
 
 | Issue | Trạng thái sau rà soát |

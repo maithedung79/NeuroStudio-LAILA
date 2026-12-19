@@ -1,5 +1,10 @@
 [
   {
+    "pr": 200,
+    "branch": "fix/199-codex-restore-shell-path",
+    "sha": "ac0eacc1adce4473cef3ab30b1db148734bbb11e"
+  },
+  {
     "pr": 197,
     "branch": "fix/173-codex-uncovered-issue-regressions",
     "sha": "8017d041187e8ccbfe3dc75f7b00cb43873e0718"
