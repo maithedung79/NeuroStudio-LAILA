@@ -62,16 +62,24 @@ if __name__ == "__main__":
     train(spec,descriptor,here/"artifacts",emit=lambda kind,data:print(kind,data,flush=True))
 ''',encoding="utf-8")
     write_inference_cli(dest, project.backend)
+    write_evaluate_cli(dest)
+    return spec
+
+
+def write_evaluate_cli(dest):
     (dest/"evaluate.py").write_text('''import json, sys
 from pathlib import Path
-from runtime import evaluate_holdout
+from runtime import digest, evaluate_holdout
 if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     p=Path(__file__).resolve().parent
+    manifest=json.loads((p/"artifacts/manifest.json").read_text(encoding='utf-8'))
+    splits=json.loads((p/"artifacts/splits.json").read_text(encoding='utf-8'))
+    if digest(splits) != manifest.get('split_hash'):
+        raise ValueError('SPLIT_HASH_MISMATCH: Saved split indices do not match the training manifest.')
     print(json.dumps(evaluate_holdout(json.loads((p/"config.json").read_text(encoding='utf-8')),json.loads((p/"dataset-source.json").read_text(encoding='utf-8')),p/"artifacts"),ensure_ascii=False))
 ''',encoding="utf-8")
-    return spec
 
 
 def write_inference_cli(dest, backend):
@@ -97,6 +105,8 @@ def export_run(run_dir,destination):
     original_manifest=json.loads((run_dir/'manifest.json').read_text(encoding='utf-8')) if (run_dir/'manifest.json').is_file() else {}
     if not original_manifest.get('completed'):raise ValueError('RUN_NOT_COMPLETE: Chỉ xuất run đã hoàn tất.')
     shutil.copytree(run_dir/"compiled-project",dest,dirs_exist_ok=True)
+    # Guard historical exports too, without replacing their fitted runtime.
+    write_evaluate_cli(dest)
     artifacts=dest/"artifacts";artifacts.mkdir(exist_ok=True)
     names=["config.json","manifest.json","splits.json","pipeline.joblib","preprocessor.joblib","model.safetensors","evaluation.json","test-evaluation.json","study.json"]
     if original_manifest["backend"] == "torch" and original_manifest.get("input_mode", "image") == "image":

@@ -831,6 +831,8 @@ def evaluate_holdout(spec,descriptor,out,*,save=True):
     verify_dataset(descriptor)
     import numpy as np
     out=Path(out);manifest=json.loads((out/"manifest.json").read_text(encoding='utf-8'));splits=json.loads((out/"splits.json").read_text(encoding='utf-8'))
+    if digest(splits) != manifest.get('split_hash'):
+        raise ValueError('SPLIT_HASH_MISMATCH: Saved split indices do not match the training manifest.')
     if spec["backend"]=="sklearn":
         import joblib
         frame,y,labels=tabular_data(spec,descriptor);model=joblib.load(out/"pipeline.joblib");ix=splits["test"]

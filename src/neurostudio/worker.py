@@ -147,15 +147,8 @@ def main(directory=None, *, on_event=None):
             archive=export_run(task['run_directory'],task['output_directory'])
             atomic_json(out/'result.json',dict(url=f"/api/v1/runs/{Path(task['run_directory']).name}/download",bytes=archive.stat().st_size))
         elif kind=='clean':
-            import pandas as pd
-            source=task['dataset'];desc=task['output_dataset']
-            if source['kind']=='iris':
-                from sklearn.datasets import load_iris
-                ds=load_iris(as_frame=True);frame=ds.data.copy();frame['target']=[ds.target_names[i] for i in ds.target]
-            else:frame=pd.read_csv(source['path'],encoding='utf-8-sig')
-            clean=frame.drop_duplicates();clean.to_csv(desc['path'],index=False)
-            desc.update(hash=file_hash(desc['path']),cleaning_policy='exact_rows_keep_first',removed_rows=len(frame)-len(clean))
-            from neurostudio.engine.data import profile
+            from neurostudio.engine.data import deduplicate_dataset, profile
+            desc=deduplicate_dataset(task['dataset'], task['output_dataset'])
             atomic_json(out/'result.json',dict(dataset=desc,profile=profile(desc)))
         elif kind=='offline_bundle':
             from neurostudio.offline import build_offline

@@ -1,8 +1,14 @@
-import { helpSuggestions, type HelpFacts, type HelpId } from './contextHelp.js';
+import { classMinorityRatio, helpSuggestions, type HelpFacts, type HelpId } from './contextHelp.js';
 const testModule='node:test' as string;
 const assertModule='node:assert/strict' as string;
 const {test}=await import(testModule);
 const {default:assert}=await import(assertModule);
+test('large continuous targets never compute class imbalance or overflow arguments', () => {
+  const counts = Object.fromEntries(Array.from({length: 180000}, (_, index) => [String(index), 1]));
+  assert.equal(classMinorityRatio('regression', counts), undefined);
+  assert.equal(classMinorityRatio('classification', counts), 1);
+  assert.equal(classMinorityRatio('classification', {common: 100, rare: 5}), .05);
+});
 const cases:Array<[HelpId,HelpFacts,HelpFacts]>=[
   ['target',{screen:'data',targetMissing:1},{screen:'data',targetMissing:0,targetExists:true}],
   ['features',{screen:'data',featureCount:0},{screen:'data',featureCount:1}],

@@ -21,6 +21,32 @@ FOLDERS = ("datasets", "runs", "exports", "uploads")
 FORMAT = "neurostudio-workspace-v1"
 
 
+def validate_snapshot_name(name):
+    if not isinstance(name, str):
+        raise ValueError("BACKUP_UNKNOWN_FILE")
+    parts = name.split("/")
+    if name not in ("studio.db", "settings.json") and (
+        parts[0] not in FOLDERS
+        or len(parts) < 2
+        or any(part in {"", ".", ".."} for part in parts)
+        or "\\" in name
+    ):
+        raise ValueError(f"BACKUP_UNKNOWN_FILE: {name}")
+
+
+def validate_snapshot_manifest(manifest):
+    if not isinstance(manifest, dict) or manifest.get("format") != FORMAT:
+        raise ValueError("BACKUP_VERSION_UNSUPPORTED")
+    files = manifest.get("files")
+    if not isinstance(files, dict) or "studio.db" not in files:
+        raise ValueError("BACKUP_DATABASE_MISSING")
+    if not isinstance(manifest.get("source_root"), str) or not manifest["source_root"]:
+        raise ValueError("BACKUP_SOURCE_MISSING")
+    for name in files:
+        validate_snapshot_name(name)
+    return files
+
+
 def _rmtree_retry(path: Path) -> None:
     """Clean temporary directories reliably on Windows where handles linger briefly."""
     for attempt in range(8):
@@ -153,6 +179,7 @@ def backup_workspace(root, destination, control=lambda: None, *, write_sha256=Fa
         with zipfile.ZipFile(pending, "x", zipfile.ZIP_DEFLATED) as archive:
             for path, name in snapshot_files(root, database):
                 control()
+                validate_snapshot_name(name)
                 with (
                     path.open("rb") as src,
                     archive.open(name, "w", force_zip64=True) as out,
@@ -192,23 +219,9 @@ def backup_workspace(root, destination, control=lambda: None, *, write_sha256=Fa
 def extract_snapshot(archive, destination, control):
     with zipfile.ZipFile(archive) as z:
         manifest = json.loads(z.read("BACKUP_MANIFEST.json"))
-        if manifest["format"] != FORMAT:
-            raise ValueError("BACKUP_VERSION_UNSUPPORTED")
-        files = manifest["files"]
-        if not isinstance(files, dict) or "studio.db" not in files:
-            raise ValueError("BACKUP_DATABASE_MISSING")
-        if not isinstance(manifest["source_root"], str) or not manifest["source_root"]:
-            raise ValueError("BACKUP_SOURCE_MISSING")
+        files = validate_snapshot_manifest(manifest)
         for name, expected in files.items():
             control()
-            parts = name.split("/")
-            if name not in ("studio.db", "settings.json") and (
-                parts[0] not in FOLDERS
-                or len(parts) < 2
-                or any(part in {"", ".", ".."} for part in parts)
-                or "\\" in name
-            ):
-                raise ValueError("BACKUP_UNKNOWN_FILE")
             target = safe_child(destination, name)
             target.parent.mkdir(parents=True, exist_ok=True)
             with z.open(name) as src, target.open("xb") as out:
