@@ -1,7 +1,11 @@
 """Real CPU journeys for the local data library and experiments."""
 
 import argparse
+import json
 from pathlib import Path
+import shutil
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 
 from playwright.sync_api import Error, expect, sync_playwright
@@ -810,14 +814,28 @@ def file_restore(page, python, root, *, lost_ack=False, folder_name="Kho khôi p
             jobs = api.get("runs").json()
             assert [job["id"] for job in jobs if job["kind"] == "restore"] == restores
         expect(card).to_contain_text("Đã khôi phục vào kho mới.", timeout=35000)
-        expected_codes = [
-            f'--data-dir "{destination}"', f'--data-dir "{root.parent / "empty-B"}"'
-        ]
-        # The uninterrupted page retains its preview destination. After reload,
-        # only the lookup marker is restored, so the preview is absent.
+        for key, directory in [('new', destination), ('original', root.parent / 'empty-B')]:
+            workspace = card.locator(f'[data-restore-workspace="{key}"]')
+            expect(workspace.locator('[data-restore-path]')).to_have_text(str(directory))
+            # Read the argument actually offered to the user and let a real shell
+            # parse it; matching displayed text alone missed Bash expanding $$.
+            for shell, executable in [('bash', 'bash'), ('powershell', 'pwsh')]:
+                argument = workspace.locator(f'[data-restore-shell="{shell}"]').inner_text()
+                required = shell == ('powershell' if sys.platform == 'win32' else 'bash')
+                if not required and not shutil.which(executable):
+                    continue
+                script = (
+                    f'set -- {argument}; printf \'%s\\0\' "$@"'
+                    if shell == 'bash' else
+                    'function Receive-Arguments { ConvertTo-Json -Compress -InputObject @($args) }; Receive-Arguments ' + argument
+                )
+                command = ([executable, '--noprofile', '--norc', '-c', script] if shell == 'bash' else
+                           [executable, '-NoProfile', '-NonInteractive', '-Command', script])
+                result = subprocess.run(command, capture_output=True, text=True, encoding='utf-8', check=True)
+                received = result.stdout.split('\0')[:-1] if shell == 'bash' else json.loads(result.stdout)
+                assert received == ['--data-dir', str(directory)], (shell, argument, received)
         if not lost_ack:
-            expected_codes.insert(0, str(destination))
-        expect(card.locator('code')).to_have_text(expected_codes)
+            expect(card.locator('code').first).to_have_text(str(destination))
         assert len([job for job in api.get('runs').json() if job['kind'] == 'restore']) == 1
         assert not api.get("projects").json()
         assert not [d for d in api.get("datasets").json() if d["kind"] == "csv"]
