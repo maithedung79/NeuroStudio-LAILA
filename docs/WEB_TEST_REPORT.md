@@ -1,5 +1,9 @@
 # Kết quả kiểm thử web
 
+## #199 · đường dẫn literal sau khôi phục
+
+Mã sản phẩm `39d466e`: 96 Node với Bash/PowerShell thật, 36 backend liên quan, bốn ca restore Chromium có mất phản hồi/reload đạt. Layout 1440/320 px và wheel/static đạt. [Chi tiết, lệnh chạy và giới hạn Windows](RESTORE_SHELL_ARGUMENTS_199.md).
+
 ## Phase 4 · kiểm tra cục bộ cho #110
 
 Trên Debian 13 x86-64, thử wheel tích hợp `0.0.1b1+b467e7a845ed` và wheel trước `0.0.1b1+9c7437ec05b1`, Python 3.12.14 với httpx 0.28.1 trong hai môi trường thử. [Kịch bản tải](../tests/ops/load_rehearsal.py) dùng loopback, dữ liệu tổng hợp và hộp thư bộ nhớ.

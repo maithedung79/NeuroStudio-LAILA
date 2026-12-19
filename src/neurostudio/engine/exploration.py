@@ -21,11 +21,18 @@ def example_rows(columns, dtypes):
 
 def frame_data(descriptor,target='target'):
     import pandas as pd
+    if __package__:
+        from .portable import verify_dataset
+    else:
+        def verify_dataset(data):
+            import hashlib
+            if data['kind']=='csv' and hashlib.sha256(Path(data['path']).read_bytes()).hexdigest()!=data['hash']:raise ValueError('DATASET_CHANGED: File dữ liệu đã thay đổi. Nhập thành version mới.')
+    if descriptor.get('hash') or descriptor.get('inventory_path'):verify_dataset(descriptor)
     if descriptor['kind'] in ['iris','diabetes']:
         from sklearn.datasets import load_iris,load_diabetes
         frame=(load_iris if descriptor['kind']=='iris' else load_diabetes)(as_frame=True).data
     else:
-        frame=pd.read_csv(descriptor['path'],encoding='utf-8-sig')
+        frame=pd.read_csv(descriptor['path'],encoding='utf-8-sig',dtype=descriptor.get('csv_dtypes'))
     if target in frame:frame=frame.drop(columns=target)
     return frame
 
@@ -96,7 +103,14 @@ def run_exploration(config,descriptor,out,control=lambda:None):
         cluster_counts[str(label)]=int((labels==label).sum())
     metrics={'clusters':k,'noise_samples':int((labels<0).sum()),'samples':len(frame),'features':matrix.shape[1]}
     if 1<k<int(selected.sum()):
-        metrics.update(silhouette=float(silhouette_score(matrix[selected],labels[selected],sample_size=min(1000,int(selected.sum())),random_state=config['seed'])),davies_bouldin=float(davies_bouldin_score(matrix[selected],labels[selected])))
+        rng=np.random.default_rng(config['seed']);eligible=np.flatnonzero(selected)
+        representatives=np.array([rng.choice(np.flatnonzero(labels==label)) for label in sorted(set(labels[selected]))])
+        if len(representatives)>1000:representatives=rng.choice(representatives,1000,replace=False)
+        remaining=np.setdiff1d(eligible,representatives)
+        sample=np.concatenate([representatives,rng.choice(remaining,min(1000-len(representatives),len(remaining)),replace=False)])
+        if 1<len(set(labels[sample]))<len(sample):metrics['silhouette']=float(silhouette_score(matrix[sample],labels[sample]))
+        else:metrics['silhouette_unavailable']='Sample needs between 2 and n-1 clusters.'
+        metrics['davies_bouldin']=float(davies_bouldin_score(matrix[selected],labels[selected]))
     if method=='kmeans':metrics['inertia']=float(model.inertia_)
     supports=dict(clustering=method=='kmeans',projection=projection in {'pca','umap'})
     result=dict(metrics=metrics,cluster_counts=cluster_counts,supports_new_samples=supports,input_columns=frame.columns.tolist(),points=[dict(x=float(p[0]),y=float(p[1]),cluster=int(label),row=int(index)) for p,label,index in zip(points,labels,indices)],projection=projection,method=method,note=note,supervised_score=False,elapsed_seconds=time.monotonic()-began,features=prep.get_feature_names_out().tolist())

@@ -161,6 +161,7 @@ def infer_layer(name,p,inputs):
             if any(output[i]>=max(stride[i],dilation[i]) for i in range(d)):raise ValueError('output_padding must be smaller than stride or dilation on each axis.')
             result=[(x-1)*stride[i]-2*padding[i]+dilation[i]*(k[i]-1)+output[i]+1 for i,x in enumerate(s[2:])]
         elif p['padding_mode']=='reflect' and any(padding[i]>=x or p['padding']=='same' and dilation[i]*(k[i]-1)-padding[i]>=x for i,x in enumerate(s[2:])):raise ValueError('Reflection padding must be smaller than its input dimension.')
+        if not transposed and p['padding_mode']=='circular' and any(padding[i]>x or p['padding']=='same' and dilation[i]*(k[i]-1)-padding[i]>x for i,x in enumerate(s[2:])):raise ValueError('Circular padding cannot exceed its input dimension on either side.')
         s=[s[0],p['out_channels'],*result];params=p['out_channels']*(p['in_channels']//p['groups'])*math.prod(k)+int(p['bias'])*p['out_channels']
     elif name.startswith(('MaxPool','AvgPool')):
         d=int(name[-2])

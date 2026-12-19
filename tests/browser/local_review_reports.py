@@ -51,7 +51,7 @@ def main():
         if args.section != 'restore':
             offline_reports(page, python, root/'reports')
             legacy_hash(page, python, root/'legacy-hash')
-        for index, name in enumerate(('Kho $&', 'Kho $$', 'Kho tiếng Việt') if args.section != 'reports' else ()):
+        for index, name in enumerate(('Kho $&', 'Kho $$', 'Kho tiếng Việt', "Kho 'cũ'") if args.section != 'reports' else ()):
             case = root/('restore-'+str(index))
             case.mkdir()
             file_restore(page, python, case/'A', lost_ack=True, folder_name=name)

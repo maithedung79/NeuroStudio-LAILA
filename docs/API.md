@@ -355,6 +355,12 @@ Hai probe nằm **ngoài** tiền tố `/api/v1`, dùng Host đã cấu hình, k
 
 `GET /api/v1/system/restore-file/operations/{operation_id}` chỉ đọc, trả `id`, `state`, tên thư mục `folder` và cờ `restored`. Liên kết nằm trong giao dịch tạo job, tồn tại qua khởi động lại. Mã tra cứu không cho phép xác nhận hay hủy. Khi không đọc được trạng thái, trình duyệt giữ mã và cho thử tra cứu lại. Không tải lại ZIP hoặc tự xác nhận. Giao diện cũ vẫn có thể gửi confirm không có query và đọc lịch sử tác vụ.
 
+### Trạng thái cài đặt local
+
+`GET /api/v1/system/status` giữ `queue` cho hạn mức tài khoản. Trong local, `queue` có thể là null; `local_active_jobs` đếm tất cả job chưa kết thúc trong phạm vi kho/owner, không bị giới hạn 200 mục lịch sử. Tài khoản trả null cho trường local này.
+
+`installation_profile` là tabular/analysis/cpu đọc từ OFFLINE_MANIFEST.json của **chính package đang chạy**, khi nền tảng và Build ID/content hash khớp; không đọc manifest từ thư mục hiện hành hay engine.json của kho. Thiếu/không khớp thì null. `engine_profile` vẫn mô tả môi trường huấn luyện đang chọn và có thể thay đổi riêng. UI đối chiếu receipt với installation_profile, không với engine_profile. Trường khớp không thay thế kiểm tra chữ ký phát hành; tài khoản không nhận profile máy local.
+
 ### Kế hoạch AutoML local
 
 `POST /api/v1/local/automl/plan` nhận `source_run`, `families`, `metric`, `folds`, `candidates` và `budget_seconds`. Nguồn phải là lượt train scikit-learn hoàn tất, có manifest và hash dữ liệu cùng hash split. Chỉ hỗ trợ CSV, Iris và Diabetes. Xem trước không tạo job.

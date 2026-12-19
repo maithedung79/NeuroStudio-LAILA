@@ -1,5 +1,6 @@
 """Small HTTP client for the local browser tests."""
 
+from contextlib import contextmanager
 import time
 
 from web_journey import API
@@ -14,6 +15,39 @@ def intercepted(page, routes):
         # Keep dispatching Playwright events while the response is withheld.
         page.wait_for_timeout(20)
     return routes[0]
+
+
+@contextmanager
+def stable_interception(page):
+    # Keep interception enabled while one-shot routes are consumed. Disabling the
+    # last route can strand the refresh requests triggered by a delayed response.
+    def passthrough(route):
+        route.continue_()
+
+    page.route("**/*", passthrough)
+    try:
+        yield
+    finally:
+        page.unroute("**/*", passthrough)
+
+
+def reconcile_jobs(page):
+    # A poll joins both reads; allow their bodies and UI updates to settle before
+    # asking the sequential scheduler for another reconciliation.
+    page.bring_to_front()
+    page.wait_for_function("document.visibilityState === 'visible'")
+    for _ in range(2):
+        with (
+            page.expect_response(lambda r: r.url.endswith("/api/v1/runs")) as jobs,
+            page.expect_response(lambda r: r.url.endswith("/api/v1/system/status")) as status,
+        ):
+            page.evaluate("() => window.dispatchEvent(new Event('neurostudio-job-submitted'))")
+        assert jobs.value.ok and status.value.ok
+        latest_jobs = jobs.value.json()
+        assert isinstance(latest_jobs, list)
+        assert isinstance(status.value.json(), dict)
+        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    return latest_jobs
 
 
 class LocalApi:

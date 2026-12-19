@@ -7,7 +7,7 @@ import time
 
 from ..automl import candidate_project, digest
 from ..util import atomic_json, read_json
-from .portable import Cancelled, audit_duplicate_splits, regression_result, sklearn_model, tabular_data, tabular_frame, verify_dataset
+from .portable import Cancelled, audit_duplicate_splits, regression_result, sklearn_model, tabular_data, tabular_frame, verify_dataset, row_identities
 
 
 def automl(task, out, emit, control):
@@ -46,7 +46,7 @@ def automl(task, out, emit, control):
         all_rows = [index for rows in splits.values() for index in rows]
         if len(all_rows) != len(frame) or any(type(index) is not int for index in all_rows) or set(all_rows) != set(range(len(frame))):
             raise ValueError('AUTOML_SPLIT_ROWS')
-        groups = frame.astype(str).apply(lambda row: digest(row.tolist()),axis=1).to_numpy()
+        groups = row_identities(frame).to_numpy()
         audit_duplicate_splits(groups.tolist(), splits)
         source = np.asarray(splits['train'])
         x, target, train_groups = frame.iloc[source], y[source], groups[source]
