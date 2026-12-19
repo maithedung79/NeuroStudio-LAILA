@@ -182,7 +182,10 @@ jobs:
             tests/browser/local_tabular_e2e.py \
             tests/browser/local_a11y_and_help.py \
             tests/browser/local_task_studio_ui.py \
-            tests/browser/local_run_history_200.py
+            tests/browser/local_run_history_200.py \
+            tests/browser/local_startup.py \
+            tests/browser/local_csv_acceptance.py \
+            tests/browser/local_automl_acceptance.py
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()

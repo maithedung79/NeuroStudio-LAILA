@@ -15,7 +15,7 @@ from .build_info import get_build_info
 from .core.schema import Project
 from .core.validation import resolve
 from .storage import Conflict
-from .util import read_json
+from .util import atomic_json, read_json
 from .engine.portable import verify_dataset
 
 SPACE = {
@@ -27,6 +27,32 @@ SPACE = {
     'RandomForestRegressor': [{'n_estimators': n, 'max_depth': depth} for n in [50, 100] for depth in [5, 0]],
 }
 FAMILIES = Literal['LogisticRegression', 'DecisionTree', 'RandomForest', 'Ridge', 'DecisionTreeRegressor', 'RandomForestRegressor']
+
+
+def finalize_report(job, directory, reason, elapsed_seconds=None):
+    """Seal a partial report after its worker has stopped, including recovery.
+
+    A blocked fit cannot run the engine's finally block when it is killed.
+    Keep completed folds and the last eligible best; never promote a partial fit.
+    """
+    if job['kind'] != 'automl':
+        return
+    path = Path(directory) / 'result.json'
+    try:
+        report = read_json(path)
+        if not isinstance(report, dict) or report.get('schema_version') != 1 or report.get('plan') != job['spec'].get('plan'):
+            return
+        report['reason'] = reason
+        for trial in report.get('candidates', []):
+            if trial.get('state') == 'RUNNING':
+                trial.update(state='PARTIAL', mean=None, std=None)
+        if elapsed_seconds is not None:
+            report['elapsed_seconds'] = max(report.get('elapsed_seconds', 0), elapsed_seconds)
+        atomic_json(path, report)
+    except (OSError, ValueError, TypeError, AttributeError):
+        # A corrupt/read-only report must not prevent recovery of the queue.
+        import logging
+        logging.getLogger(__name__).warning('Could not finalize the interrupted AutoML report')
 
 
 def digest(value):

@@ -1,0 +1,162 @@
+"""AutoML history beyond 200 jobs and corrupt/partial result recovery (#144)."""
+
+import argparse
+from copy import deepcopy
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+from playwright.sync_api import expect, sync_playwright
+from local_api import LocalApi, stable_interception
+from web_journey import DESKTOP, SMALL, browser_options, fits, free_port, launch_browser, nav, studio
+
+
+SEED_HISTORY = '''
+import json,sys
+from neurostudio.storage import Store
+from neurostudio.util import atomic_json
+from pathlib import Path
+data=json.load(sys.stdin);store=Store(sys.argv[1]);source=data['job'];ids=[]
+for _ in range(205):
+    job=store.enqueue('automl', source['spec'], project_id=source['project_id'], parent=source['parent_id'])
+    path=Path(sys.argv[1])/'runs'/job['id'];path.mkdir(parents=True,exist_ok=True)
+    atomic_json(path/'result.json',data['report'])
+    store.state(job['id'],'COMPLETED');ids.append(job['id'])
+print(json.dumps(ids))
+'''
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--python', type=Path, required=True)
+    browser_options(parser)
+    args = parser.parse_args()
+    python = str(args.python.absolute())
+    with TemporaryDirectory(prefix='laila-automl-acceptance-') as tmp, sync_playwright() as pw:
+        browser = launch_browser(pw, args)
+        page = browser.new_page(viewport=DESKTOP, accept_downloads=True)
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        with studio(python, Path(tmp)/'workspace', free_port(), local=True) as url:
+            api = LocalApi(page, url)
+            record = api.write('projects', data=api.get('templates').json()['iris'])
+            source = api.train(record)
+            intent = dict(source_run=source['id'], families=['DecisionTree', 'LogisticRegression'], metric='accuracy_mean', folds=3, candidates=2, budget_seconds=30)
+            plan = api.write('local/automl/plan', data=intent)
+            job = api.job('local/automl/jobs', data={**intent, 'plan_hash': plan['plan_hash'], 'idempotency_key': 'real-history-source'})
+            assert job['result']['best'] and len(job['result']['candidates']) == 2
+            report = job['result']
+            seed = subprocess.run([python, '-c', SEED_HISTORY, str(Path(tmp)/'workspace')], input=json.dumps({'job':job,'report':report}), text=True, capture_output=True, check=True)
+            newer = json.loads(seed.stdout)
+            assert job['id'] not in {item['id'] for item in api.get('runs').json()}
+            page.goto(url)
+            page.locator('.open-project').click()
+            nav(page, 'Huấn luyện')
+            panel = page.locator('.automl-panel')
+            select = panel.get_by_label('Lịch sử AutoML của lượt nguồn')
+            for _ in range(12):
+                if select.locator(f'option[value="{job["id"]}"]').count():
+                    break
+                more = panel.get_by_role('button', name='Tải lịch sử cũ')
+                expect(more).to_be_visible(timeout=15000)
+                with page.expect_response(lambda r: '/runs/history?' in r.url):
+                    more.click()
+            expect(select.locator(f'option[value="{job["id"]}"]')).to_have_count(1)
+            select.select_option(job['id'])
+            expect(panel.locator('tbody tr')).to_have_count(2, timeout=15000)
+            page.reload()
+            page.locator('.open-project').click()
+            nav(page, 'Huấn luyện')
+            assert len([j for j in api.get('runs').json() if j['kind']=='train']) == 0  # Old train is outside the live 200.
+            all_trains = api.get('runs/history?kind=train&limit=20').json()['total']
+            assert all_trains == 1
+            select = panel.get_by_label('Lịch sử AutoML của lượt nguồn')
+            select.select_option(newer[-1])
+            expect(panel.locator('tbody tr')).to_have_count(2, timeout=15000)
+            order = panel.locator('tbody tr td:first-child').all_text_contents()
+            page.locator('.language-toggle').click()
+            expect(panel).to_contain_text('Highest score among completed candidates')
+            assert panel.locator('tbody tr td:first-child').all_text_contents() == order
+            page.locator('.language-toggle').click()
+            expect(panel).to_contain_text(str(report['best']['mean']))
+            print('PASS #144 206 AutoML sessions: paginate to the oldest, reload and find existing results without submitting again', flush=True)
+
+            response_value = {'report': deepcopy(report)}
+
+            def result(route):
+                response = route.fetch()
+                value = response.json()
+                value['result'] = response_value['report']
+                route.fulfill(json=value)
+
+            endpoint = '**/api/v1/runs/'+newer[-1]
+            with stable_interception(page):
+                page.route(endpoint, result)
+                for broken in [dict(report, schema_version=99), dict(report, candidates=None),
+                               {**report, 'candidates': [{**report['candidates'][0], 'elapsed_seconds': None}]}]:
+                    response_value['report'] = broken
+                    select.select_option(newer[-2])
+                    select.select_option(newer[-1])
+                    expect(panel.get_by_role('alert')).to_contain_text('báo cáo', timeout=15000)
+                    expect(panel.get_by_role('button', name='Thử trong dự án mới')).to_have_count(0)
+                    expect(panel.get_by_role('button', name='Tải tóm tắt AutoML')).to_have_count(0)
+                    assert not errors, errors
+                response_value['report'] = deepcopy(report)
+                panel.get_by_role('button', name='Thử đọc lại').click()
+                expect(panel.locator('tbody tr')).to_have_count(2, timeout=15000)
+                print('PASS #144 unknown schema and malformed report are explicit, cannot copy/download, and can recover', flush=True)
+
+                failed = deepcopy(report)
+                failed['best'] = None
+                failed['completed_folds'] = 0
+                for item in failed['candidates']:
+                    item.update(state='FAILED', mean=None, std=None, folds=[])
+                response_value['report'] = failed
+                select.select_option(newer[-2])
+                select.select_option(newer[-1])
+                expect(panel.locator('tbody')).to_contain_text('FAILED', timeout=15000)
+                expect(panel.get_by_text('Điểm cao nhất trong các ứng viên đã hoàn tất', exact=False)).to_have_count(0)
+                expect(panel.get_by_role('button', name='Thử trong dự án mới')).to_have_count(0)
+
+                partial = deepcopy(report)
+                partial['reason'] = 'BUDGET_EXHAUSTED'
+                partial['candidates'][1].update(state='PARTIAL', mean=None, std=None, folds=[])
+                partial['best'] = deepcopy(partial['candidates'][0])
+                response_value['report'] = partial
+                select.select_option(newer[-2])
+                select.select_option(newer[-1])
+                expect(panel.get_by_text('Báo cáo chưa đầy đủ', exact=False)).to_be_visible(timeout=15000)
+                expect(panel.get_by_role('button', name='Thử trong dự án mới')).to_have_count(1)
+                panel.get_by_role('button', name='Thử trong dự án mới').click()
+                dialog = page.get_by_role('dialog', name='Thử cấu hình trong bản sao')
+                create = dialog.get_by_role('button', name='Tạo bản sao cấu hình')
+                expect(create).to_be_disabled()
+                dialog.get_by_role('checkbox').check()
+                expect(create).to_be_enabled()
+                dialog.get_by_role('button', name='Đóng', exact=True).click()
+
+                response_value['report']['source_directory'] = '/private/operator/path'
+                response_value['report']['secret_note'] = 'must not be exported'
+                select.select_option(newer[-2])
+                select.select_option(newer[-1])
+                expect(panel.get_by_role('button', name='Tải tóm tắt AutoML')).to_be_visible()
+                page.set_viewport_size(SMALL)
+                fits(page)
+                with page.expect_download() as download:
+                    panel.get_by_role('button', name='Tải tóm tắt AutoML').click()
+                summary = Path(download.value.path()).read_text()
+                assert '/private/' not in summary and 'secret_note' not in summary
+                assert json.loads(summary)['reason'] == 'BUDGET_EXHAUSTED'
+                assert api.get('runs/history?kind=train&limit=1').json()['total'] == 1
+                assert api.get('runs/history?kind=evaluate&limit=1').json()['total'] == 0
+                assert api.get('projects').json() == [record]
+                page.unroute(endpoint, result)
+                print('PASS #144 partial candidates need consent; safe JSON at 320px has no private extras or automatic train/test/copy', flush=True)
+            page.goto('about:blank')
+        assert not errors, errors
+        browser.close()
+
+
+if __name__ == '__main__':
+    main()

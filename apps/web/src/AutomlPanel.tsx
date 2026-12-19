@@ -5,13 +5,11 @@ import { getLanguage } from './i18n';
 import { terminal } from './jobLabels';
 import { Dialog } from './projects/ProjectLibrary';
 import { useRunHistory } from './useRunHistory';
+import { isAutomlReport, type AutomlTrial as Trial } from './automlReport';
 const tr=(vi:string,en:string)=>getLanguage()==='en'?en:vi;
 type Candidate={candidate_id:string;family:string;parameters:Record<string,number|string|boolean|null>};
 type Plan={schema_version:number;plan_hash:string;source_run:string;revision:number;task:string;target:string;seed:number;metric:string;folds:number;budget_seconds:number;max_fits:number;dataset_hash:string;split_hash:string;candidates:Candidate[]};
-type Fold={fold:number;score:number;train_count:number;validation_count:number;train_hash:string;validation_hash:string};
-type Trial=Candidate&{state:string;mean:number|null;std:number|null;folds:Fold[];elapsed_seconds:number};
-type Report={schema_version:number;plan:Plan;reason:string;candidates:Trial[];best:Trial|null;elapsed_seconds:number;completed_folds:number;versions:Record<string,string>};
-type Job=RunSummary&{result?:Report};
+type Job=RunSummary&{result?:unknown};
 export function AutomlPanel({api,source,created,openProject}:{api:StudioApi;source:RunDetail;created:(project:SavedProjectRecord)=>void;openProject:(id:string)=>void}) {
   const regression=source.spec.project?.task==='regression';
   const families=regression?['Ridge','DecisionTreeRegressor','RandomForestRegressor']:['LogisticRegression','DecisionTree','RandomForest'];
@@ -60,7 +58,8 @@ export function AutomlPanel({api,source,created,openProject}:{api:StudioApi;sour
     catch(e){setError(e instanceof Error?e.message:tr('Chưa nhận được mã tác vụ. Gửi lại dùng cùng khóa.','No acknowledgement. Retry uses the same key.'));}
     finally{setBusy(false);}
   }
-  const report=job?.result?.schema_version===1?job.result:undefined;
+  const report=isAutomlReport(job?.result)?job.result:undefined;
+  const invalidReport=job?.result!=null&&!report;
   const isPartial=!!job&&(job.state!=='COMPLETED'||report?.reason!=='COMPLETED');
   async function duplicate(){
     if(!candidate||!job||busy)return;setBusy(true);setError('');
@@ -92,6 +91,7 @@ export function AutomlPanel({api,source,created,openProject}:{api:StudioApi;sour
     {job&&<p role="status">{job.id.slice(0,8)} · {job.state} · {report?.completed_folds??0} fold · {report?.elapsed_seconds.toFixed(1)??'—'}s</p>}
     {job&&!terminal.includes(job.state)&&<button className="secondary" onClick={()=>void api('/runs/'+job.id+'/cancel',{}).then(()=>setRetry(value=>value+1)).catch(()=>setReadError(true))}>{tr('Hủy AutoML','Cancel AutoML')}</button>}
     {readError&&<p role="alert">{tr('Chưa đọc được tiến độ. Tác vụ vẫn có thể đang chạy.','Progress unavailable. The job may still be running.')} <button onClick={()=>setRetry(value=>value+1)}>{tr('Thử đọc lại','Retry reading')}</button></p>}
+    {invalidReport&&<p role="alert">{tr('Không đọc được báo cáo AutoML: phiên bản hoặc nội dung không hợp lệ.','Cannot read this AutoML report: its version or contents are unsupported.')} <button onClick={()=>setRetry(value=>value+1)}>{tr('Thử đọc lại','Retry reading')}</button></p>}
     {report&&<>
       <p>{tr('Chỉ ứng viên đủ mọi fold mới được xếp hạng. Hòa điểm giữ thứ tự kế hoạch.','Only candidates with all folds are ranked. Ties keep plan order.')}</p>
       {report.best&&<p>{tr('Điểm cao nhất trong các ứng viên đã hoàn tất','Highest score among completed candidates')} · {report.best.family} · {report.best.mean}</p>}
