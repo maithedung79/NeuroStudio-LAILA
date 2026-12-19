@@ -47,3 +47,12 @@ def test_auto_plan_refuses_ambiguous_vendors_or_missing_pinned_device(monkeypatc
     assert build.select_profile('auto', inventory={'recommended_profile':'cpu'}) == 'torch-cpu'
     with pytest.raises(ValueError, match='MPS_NATIVE'):
         build.select_profile('auto', inventory={'recommended_profile':'mps'})
+
+
+def test_inactive_platform_wheel_is_localized_but_not_required(tmp_path):
+    text='torch @ https://download.pytorch.org/whl/cpu/torch-2.8.0%2Bcpu-cp312-cp312-win_amd64.whl#sha256=abc ; sys_platform == "win32" \\\n    --hash=sha256:abc\n'
+    result=build.local_requirements(text,tmp_path)
+    assert 'file:///wheels/torch-2.8.0+cpu-cp312-cp312-win_amd64.whl#sha256=abc' in result
+    assert 'sys_platform == "win32"' in result and '--hash=sha256:abc' in result
+    with pytest.raises(ValueError,match='MISSING'):
+        build.local_requirements(text.replace('win32','linux'),tmp_path)

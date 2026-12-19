@@ -45,15 +45,27 @@ def select_profile(requested, *, device="auto", directories=(), inventory=None):
 
 def local_requirements(text, wheels):
     """Keep hashes/markers while mapping only official Torch URLs to downloaded wheels."""
+    try:
+        from packaging.markers import Marker
+    except ImportError:
+        from pip._vendor.packaging.markers import Marker
     def replace(match):
         url = urlsplit(match[0])
         if url.hostname not in {"download.pytorch.org", "download-r2.pytorch.org"}:
             raise ValueError("BUILD_WHEEL_ORIGIN: Unexpected direct wheel origin")
         name = unquote(url.path.rsplit("/", 1)[-1])
-        if "/" in name or "\\" in name or not name.endswith(".whl") or not (wheels / name).is_file():
+        if "/" in name or "\\" in name or not name.endswith(".whl") or active and not (wheels / name).is_file():
             raise ValueError("BUILD_WHEEL_MISSING: " + name)
         return "file:///wheels/" + quote(name, safe="-_.+") + ("#" + url.fragment if url.fragment else "")
-    return re.sub(r"(?<= @ )https://[^\s;]+", replace, text)
+    lines=[]
+    for line in re.sub(r"\\\r?\n", " ", text).splitlines():
+        active=True
+        if ' @ ' in line and ';' in line:
+            marker=re.split(r'\s+--hash=',line.split(';',1)[1],maxsplit=1)[0].strip()
+            active=Marker(marker).evaluate({'sys_platform':'linux','platform_machine':'x86_64',
+                                           'platform_system':'Linux','os_name':'posix','python_version':'3.12'})
+        lines.append(re.sub(r"(?<= @ )https://[^\s;]+", replace, line))
+    return '\n'.join(lines)+'\n'
 
 
 def plan(profile):
