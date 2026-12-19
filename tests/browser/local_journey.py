@@ -5,9 +5,9 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect, sync_playwright
 
-from local_api import LocalApi
+from local_api import LocalApi, stable_interception
 from local_csv import csv_roundtrip
 from local_import import csv_import_checks
 from local_offline import offline_bundle
@@ -319,9 +319,21 @@ def edit_during_recovery(page, python, root):
                 api.write(path, method="PUT", data={"revision": 1, "project": {**project, "name": "Tab 2"}})
             train = page.get_by_label("train %", exact=True)
             validation = page.get_by_label("validation %", exact=True)
-            with page.expect_response(lambda r: r.url.endswith(path) and r.request.method == "PUT") as saved:
-                train.fill("65")
-                validation.fill("20")
+            # Downloads/peer tabs can leave WebKit's autosave timer in the background.
+            page.bring_to_front()
+            page.wait_for_function("document.visibilityState === 'visible'")
+            try:
+                with page.expect_response(lambda r: r.url.endswith(path) and r.request.method == "PUT") as saved:
+                    train.fill("65")
+                    validation.fill("20")
+                    expect(page.locator('.split-inputs + p')).to_contain_text('100%')
+            except PlaywrightTimeoutError as error:
+                state = page.evaluate("""() => ({visibility: document.visibilityState,
+                    splits: [...document.querySelectorAll('.split-inputs input')].map(input => ({
+                        label: input.getAttribute('aria-label'), value: input.value, disabled: input.disabled})),
+                    saved: document.querySelector('.saved')?.textContent,
+                    splitState: document.querySelector('.split-inputs + p')?.textContent})""")
+                raise AssertionError(f"Recovery autosave response missing: {state}") from error
             assert saved.value.status == (404 if deleted else 409)
             warning = page.locator(".save-conflict")
             delay_project_ack(page, "/api/v1/projects")
@@ -467,31 +479,34 @@ def main():
 
         context.on("page", observe)
         page = context.new_page()
-        with studio(python, root, free_port(), local=True) as url:
-            verify_assets(url)
-            page.goto(url)
-            stage = "drafts"
-            drafts(page, url)
-            stage = "switch_with_draft"
-            switch_with_draft(page, url)
-            stage = "duplicate_after_failed_save"
-            duplicate_after_failed_save(page)
-            stage = "interrupted_recovery"
-            interrupted_recovery(page, url)
-            stage = "storage_conflict"
-            storage_conflict(page, url)
-            if args.offline_zip:
-                stage = "offline_bundle"
-                offline_bundle(page, url, args.offline_zip)
-            page.goto("about:blank")
-        stage = "edit_during_duplicate"
-        edit_during_duplicate(page, python, Path(temp).resolve())
-        stage = "edit_during_recovery"
-        edit_during_recovery(page, python, Path(temp).resolve())
-        stage = "csv_import_checks"
-        csv_import_checks(page, python, Path(temp).resolve())
-        stage = "csv_roundtrip"
-        csv_roundtrip(page, python, Path(temp).resolve())
+        # Keep the network interceptor alive across one-shot handlers and navigation.
+        # In particular, unroute must not release an unrelated in-flight WebKit save.
+        with stable_interception(page):
+            with studio(python, root, free_port(), local=True) as url:
+                verify_assets(url)
+                page.goto(url)
+                stage = "drafts"
+                drafts(page, url)
+                stage = "switch_with_draft"
+                switch_with_draft(page, url)
+                stage = "duplicate_after_failed_save"
+                duplicate_after_failed_save(page)
+                stage = "interrupted_recovery"
+                interrupted_recovery(page, url)
+                stage = "storage_conflict"
+                storage_conflict(page, url)
+                if args.offline_zip:
+                    stage = "offline_bundle"
+                    offline_bundle(page, url, args.offline_zip)
+                page.goto("about:blank")
+            stage = "edit_during_duplicate"
+            edit_during_duplicate(page, python, Path(temp).resolve())
+            stage = "edit_during_recovery"
+            edit_during_recovery(page, python, Path(temp).resolve())
+            stage = "csv_import_checks"
+            csv_import_checks(page, python, Path(temp).resolve())
+            stage = "csv_roundtrip"
+            csv_roundtrip(page, python, Path(temp).resolve())
         assert not errors, errors
         context.close()
         browser.close()
