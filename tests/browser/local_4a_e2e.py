@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
 from io import BytesIO
 import json
 from pathlib import Path
@@ -13,7 +12,7 @@ from zipfile import ZipFile
 
 from playwright.sync_api import expect, sync_playwright
 
-from local_api import LocalApi, intercepted
+from local_api import LocalApi, intercepted, reconcile_jobs, stable_interception
 from web_journey import DESKTOP, browser_options, free_port, launch_browser, studio
 
 
@@ -96,37 +95,6 @@ def test_exploration_studio(page, python: str, root: Path, tmp_dir: Path) -> Non
         assert len(json.loads(out)) == 2
         page.goto("about:blank")
         print("PASS #58 Exploration Studio: features, cluster counts, UMAP fallback, reload & standalone export")
-
-
-@contextmanager
-def stable_interception(page):
-    # Keep interception enabled while one-shot routes are consumed. Disabling the
-    # last route can strand the refresh requests triggered by a delayed response.
-    def passthrough(route):
-        route.continue_()
-
-    page.route("**/*", passthrough)
-    try:
-        yield
-    finally:
-        page.unroute("**/*", passthrough)
-
-
-def reconcile_jobs(page):
-    # A poll joins both reads; allow their bodies and UI updates to settle before
-    # asking the sequential scheduler for another reconciliation.
-    page.bring_to_front()
-    page.wait_for_function("document.visibilityState === 'visible'")
-    for _ in range(2):
-        with (
-            page.expect_response(lambda r: r.url.endswith("/api/v1/runs")) as jobs,
-            page.expect_response(lambda r: r.url.endswith("/api/v1/system/status")) as status,
-        ):
-            page.evaluate("() => window.dispatchEvent(new Event('neurostudio-job-submitted'))")
-        assert jobs.value.ok and status.value.ok
-        assert isinstance(jobs.value.json(), list)
-        assert isinstance(status.value.json(), dict)
-        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
 
 
 def switch_explorations(page, python: str, root: Path) -> None:

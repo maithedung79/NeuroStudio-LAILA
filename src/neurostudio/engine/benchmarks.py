@@ -91,11 +91,12 @@ def prepare(root,name,control=lambda:None,emit=lambda *args:None):
 
 
 def write(root,name,task,labels,splits,source):
+    from .tasks import text_identity
     seen=set();filtered={};removed={}
     for split in ['test','validation','train']:
         kept=[];removed[split]=0
         for row in splits[split]:
-            identity=' '.join(row['text'].split()).lower() if 'text' in row else row.get('audio',row.get('image'))
+            identity=text_identity(row['text']) if 'text' in row else row.get('audio',row.get('image'))
             if identity in seen:removed[split]+=1;continue
             seen.add(identity);kept.append(row)
         filtered[split]=kept

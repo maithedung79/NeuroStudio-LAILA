@@ -93,6 +93,7 @@ def load_dataset(path,task=None,control=lambda:None):
                             if not 4000<=rate<=96000 or not 0<dur<=30:
                                 raise ValueError(f'AUDIO_LENGTH: Tệp {relative} dài {dur:.2f}s (cần >0 và ≤30 giây, sample rate 4–96 kHz). Hãy cắt hoặc resample tệp WAV.')
                             audio_rates.add(rate);audio_channels.add(ch);audio_durations.append(dur)
+                            identity=hashlib.sha256(json.dumps([rate,ch,2,nframes]).encode()+wf.readframes(nframes)).hexdigest()
                     except wave.Error as e:
                         raise ValueError(f'AUDIO_FORMAT: Không đọc được tệp WAV {relative} ({e}). Cần WAV PCM 16-bit không nén.') from e
                     except EOFError as e:
@@ -104,6 +105,10 @@ def load_dataset(path,task=None,control=lambda:None):
                             width,height=im.size
                             if width*height>50_000_000 or width<1 or height<1:raise ValueError(f'IMAGE_SIZE: Ảnh {relative} vượt giới hạn hoặc rỗng.')
                             im.verify()
+                        from PIL import ImageOps
+                        with Image.open(file) as im:
+                            decoded=(im if data['task'] in ['segmentation','detection'] else ImageOps.exif_transpose(im)).convert('RGB')
+                            identity=hashlib.sha256(json.dumps(decoded.size).encode()+decoded.tobytes()).hexdigest()
                     except (UnidentifiedImageError,OSError,ValueError) as e:
                         if isinstance(e,ValueError) and str(e).startswith('IMAGE_SIZE:'):raise
                         raise ValueError(f'IMAGE_CORRUPT: Tệp ảnh không hợp lệ hoặc bị hỏng ({relative}).') from e
@@ -140,6 +145,23 @@ def load_dataset(path,task=None,control=lambda:None):
             train_classes={r['label'] for r in rows}
             if len(train_classes)<2:
                 raise ValueError('DATASET_CLASSES: Tập train cần ít nhất 2 lớp khác nhau để huấn luyện phân loại.')
+    if data['task']=='time_series':
+        source=data.get('source',{})
+        if not isinstance(source,dict):raise ValueError('SERIES_TIME: Source metadata must be an object.')
+        horizon=source.get('horizon',1)
+        if type(horizon) is not int or horizon<1:raise ValueError('SERIES_TIME: Source horizon must be a positive integer.')
+        indexed=[('source_start' in r or 'source_end' in r) for rows in data['splits'].values() for r in rows]
+        data['chronology_checked']=all(indexed)
+        if any(indexed):
+            if not all(indexed):raise ValueError('SERIES_TIME: Source indices must be present for every window or none.')
+            ranges={}
+            for split,rows in data['splits'].items():
+                for row in rows:
+                    start,end=row.get('source_start'),row.get('source_end')
+                    # The inclusive end covers the forecast target as well as the inputs.
+                    if type(start) is not int or type(end) is not int or start<0 or end!=start+len(row['values'])+horizon-1:raise ValueError('SERIES_TIME: Inclusive source end must match start, window and horizon.')
+                ranges[split]=(min(r['source_start'] for r in rows),max(r['source_end'] for r in rows))
+            if ranges['train'][1]>=ranges['validation'][0] or ranges['validation'][1]>=ranges['test'][0]:raise ValueError('SERIES_TIME: Train, validation and test must be chronologically ordered and disjoint.')
     data['root']=str(root.resolve());data['manifest_hash']=digest(path);data['file_hashes']=hashes;data['counts']=counts
     if audio_durations:
         data['audio_audit']=dict(sample_rates_hz=sorted(audio_rates),channels=sorted(audio_channels),min_duration_seconds=round(min(audio_durations),3),max_duration_seconds=round(max(audio_durations),3),used_seconds=1.0,resampled_hz=8000,mono_policy='average_channels_when_stereo')
@@ -535,7 +557,10 @@ def evaluate(model,rows,data,config,vocab,tokenizer,device,control=lambda:None):
                 truth.extend(y.cpu().tolist());predictions.extend(out.softmax(1).cpu().tolist())
     if task=='time_series':
         from sklearn.metrics import mean_squared_error,mean_absolute_error,r2_score
-        metrics=dict(mse=float(mean_squared_error(truth,predictions)),mae=float(mean_absolute_error(truth,predictions)),r2=float(r2_score(truth,predictions)),samples=count);metrics['rmse']=math.sqrt(metrics['mse'])
+        if count<2 and (config.get('primary_metric')=='r2' or 'r2' in config.get('metrics',[])):raise ValueError('SERIES_R2_SAMPLES: R² cần ít nhất hai mẫu trong tập đánh giá.')
+        metrics=dict(mse=float(mean_squared_error(truth,predictions)),mae=float(mean_absolute_error(truth,predictions)),samples=count);metrics['rmse']=math.sqrt(metrics['mse'])
+        if count>=2:metrics['r2']=float(r2_score(truth,predictions))
+        else:metrics['unavailable_metrics']={'r2':'R² needs at least two evaluation samples.'}
         return add_custom(metrics,config,np.asarray(truth),np.asarray(predictions)),[dict(truth=a,predicted=b) for a,b in zip(truth,predictions)][:200]
     if task=='image_reconstruction':
         mse=loss_sum/max(1,count);metrics=dict(mse=mse,psnr=-10*math.log10(max(mse,1e-12)),samples=count)
@@ -547,7 +572,7 @@ def evaluate(model,rows,data,config,vocab,tokenizer,device,control=lambda:None):
         if any(m in config.get('metrics',[]) for m in ['bleu','rouge_l']):
             references=[];hypotheses=[]
             for row in rows:
-                control();words=tokens(row.get('target_text',row['text']))[:config['max_length']]
+                control();words=tokens(row.get('target_text',row['text']) if config['model']=='seq2seq_gru' else row['text'])[:config['max_length']]
                 prompt=row['text']
                 if config['model']!='seq2seq_gru':
                     cut=max(1,len(words)//2);prompt=' '.join(words[:cut]);words=words[cut:]
@@ -603,8 +628,9 @@ def train(config,dataset_path,out,emit=lambda *args:None,control=lambda:None):
     rows=limited(rows,config.get('train_limit'));validation=limited(validation,config.get('validation_limit'))
     if config['task']=='time_series':
         values=np.asarray([r['values'] for r in rows],dtype=float)
-        horizon=int(data.get('source',{}).get('horizon',1) or 1)
+        horizon=data.get('source',{}).get('horizon',1)
         config={**config,'series_scaler':dict(mean=float(values.mean()),std=max(float(values.std()),1e-8),window=values.shape[1],horizon=horizon)}
+    if config['task']=='time_series' and len(validation)<2 and (config.get('primary_metric')=='r2' or 'r2' in config.get('metrics',[])):raise ValueError('SERIES_R2_SAMPLES: R² cần ít nhất hai mẫu validation.')
     device,reason=select_device(config['device'],config['memory_fraction'])
     if device.type=='cuda':torch.cuda.reset_peak_memory_stats(device)
     vocab=vocabulary(rows,config['max_vocab']) if config['model'] in ['bigru','transformer','causal_gru','seq2seq_gru'] else None
@@ -612,6 +638,7 @@ def train(config,dataset_path,out,emit=lambda *args:None,control=lambda:None):
     save_json(out/'config.json',config);save_json(out/'labels.json',data['labels'])
     audit=dict(manifest_hash=data['manifest_hash'],file_hashes=data['file_hashes'],source_counts=data['counts'],used_train=len(rows),used_validation=len(validation),test_used_for_training=False)
     if data.get('audio_audit'):audit['audio']=data['audio_audit']
+    if config['task']=='time_series':audit['chronology_checked']=data['chronology_checked']
     save_json(out/'data-audit.json',audit)
     model,tokenizer=make_model(config,len(data['labels']),out,vocab,initialize=True);model=model.to(device)
     if (out/'pretrained-source.json').is_file():

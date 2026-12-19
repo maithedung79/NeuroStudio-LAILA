@@ -8,10 +8,13 @@ def build(spec,control=lambda:None):
     import pandas as pd
     from sklearn.model_selection import train_test_split
     from .data import extract_images
-    from .portable import audit_duplicate_splits
+    from .portable import audit_duplicate_splits, row_identities
     destination=Path(spec['directory']);destination.mkdir(parents=True,exist_ok=True);uploads=spec['files'];frames={};records={};labels=[]
     image=Path(uploads['train']).suffix.lower()=='.zip';target=spec['target'];task=spec['task'];mode=spec['mode'];seed=spec.get('seed',42)
-    for split,path in uploads.items():
+    csv_dtypes={}
+    for split in ['train','validation','test']:
+        if split not in uploads:continue
+        path=uploads[split]
         control()
         if image:
             folder=destination/('input-'+split);extract_images(path,folder)
@@ -19,7 +22,10 @@ def build(spec,control=lambda:None):
                 if directory.is_dir() and directory.name not in labels:labels.append(directory.name)
             records[split]=[(file,parent.name) for parent in sorted(folder.iterdir()) if parent.is_dir() for file in sorted(parent.iterdir()) if file.is_file() and file.suffix.lower() in ['.jpg','.jpeg','.png','.bmp','.webp']]
         else:
-            frame=pd.read_csv(path,encoding='utf-8-sig')
+            frame=pd.read_csv(path,encoding='utf-8-sig',dtype=csv_dtypes)
+            if split=='train':
+                csv_dtypes={c:str for c in frame.select_dtypes(exclude=['number','bool']).columns}
+                if csv_dtypes:frame=pd.read_csv(path,encoding='utf-8-sig',dtype=csv_dtypes)
             if target not in frame:raise ValueError('SPLIT_TARGET: Every CSV must include the selected target column.')
             if frames and list(frame.columns)!=list(next(iter(frames.values())).columns):raise ValueError('SPLIT_COLUMNS: CSV columns must match in name and order.')
             if len(frame)>250000 or len(frame.columns)>500:raise ValueError('SPLIT_LIMIT: At most 250000 rows and 500 columns.')
@@ -40,7 +46,7 @@ def build(spec,control=lambda:None):
             for source,label in records[name]:
                 control();h=hashlib.sha256(source.read_bytes()).hexdigest();fingerprints.append(h);all_labels.append(labels.index(label));row_paths.append((source,label))
         else:
-            frame=frames[name];all_labels.extend(frame[target].astype(str).tolist());fingerprints.extend(pd.util.hash_pandas_object(frame.drop(columns=target).astype(str),index=False).astype(str).tolist())
+            frame=frames[name];all_labels.extend(frame[target].astype(str).tolist());fingerprints.extend(row_identities(frame.drop(columns=target)).tolist())
     def divide(indices,test_fraction):
         stratify=np.asarray(all_labels)[indices] if task=='classification' else None
         try:a,b=train_test_split(indices,test_size=test_fraction,random_state=seed,stratify=stratify)
@@ -70,6 +76,6 @@ def build(spec,control=lambda:None):
         desc=dict(kind='images',path=str(folder),inventory_path=str(inventory_path),inventory_hash=hashlib.sha256(inventory_path.read_bytes()).hexdigest(),hash=hashlib.sha256(json.dumps(source_hashes,sort_keys=True).encode()).hexdigest())
     else:
         combined=pd.concat([frames[name] for name in ['train','validation','test'] if name in frames],ignore_index=True);path=destination/'data.csv';combined.to_csv(path,index=False)
-        desc=dict(kind='csv',path=str(path),hash=hashlib.sha256(path.read_bytes()).hexdigest())
+        desc=dict(kind='csv',path=str(path),hash=hashlib.sha256(path.read_bytes()).hexdigest(),csv_dtypes={c:'str' for c in csv_dtypes})
     desc.update(id=spec['dataset_id'],name=spec['name'],task=task,splits=partitions,split_policy=mode,split_counts={k:len(v) for k,v in partitions.items()},source_hashes=source_hashes)
     return desc

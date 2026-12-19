@@ -9,7 +9,7 @@ from zipfile import ZipFile
 
 from playwright.sync_api import expect, sync_playwright
 
-from local_api import LocalApi
+from local_api import LocalApi, intercepted, reconcile_jobs, stable_interception
 from web_journey import DESKTOP, browser_options, free_port, launch_browser, nav, studio
 
 
@@ -79,7 +79,7 @@ def bundled_series(page, python, root):
 
 
 def switch_forecasts(page, python, root):
-    with studio(python, root / "forecasts", free_port(), local=True) as url:
+    with studio(python, root / "forecasts", free_port(), local=True) as url, stable_interception(page):
         api = LocalApi(page, url)
         first, second = forecast(api, 5), forecast(api, 9)
         page.goto(url)
@@ -95,16 +95,15 @@ def switch_forecasts(page, python, root):
         page.route(path, lambda route: held.append(route), times=1)
         with page.expect_request(path):
             predict.click()
-        response = held[0].fetch()
+        response = intercepted(page, held).fetch()
         stale = api.wait_for_job(response.json())
         assert stale["result"]["window"] == 5
         saved.filter(has_text="Series 9").click()
         expect(results.locator(".section-head strong")).to_contain_text("Series 9")
         with page.expect_event("requestfinished", predicate=lambda r: r == held[0].request):
             held[0].fulfill(response=response)
-        # Allow both the job list and the completed job details to arrive.
-        for _ in range(2):
-            page.wait_for_event("response", predicate=lambda r: r.url.endswith("/api/v1/runs"))
+        # Force reconciliation; idle polls follow a separate bounded cadence.
+        reconcile_jobs(page)
         expect(results.locator(".prediction-result")).to_have_count(0)
         expect(input_box).to_have_accessible_name("Cửa sổ đầu vào (mảng JSON gồm 9 số)")
         input_box.fill(json.dumps(list(range(9))))
@@ -126,16 +125,16 @@ def switch_forecasts(page, python, root):
             predict.click()
         saved.filter(has_text="Series 9").click()
         expect(results.locator(".section-head strong")).to_contain_text("Series 9")
-        response = held[0].fetch()
+        response = intercepted(page, held).fetch()
         failed_id = response.json()["id"]
         held[0].fulfill(response=response)
         for _ in range(20):
-            jobs = page.wait_for_event("response", predicate=lambda r: r.url.endswith("/api/v1/runs"))
-            if any(j["id"] == failed_id and j["state"] == "FAILED" for j in jobs.json()):
+            jobs = reconcile_jobs(page)
+            if any(j["id"] == failed_id and j["state"] == "FAILED" for j in jobs):
                 break
         else:
             raise AssertionError("Expected the invalid sample to fail")
-        page.wait_for_event("response", predicate=lambda r: r.url.endswith("/api/v1/runs"))
+        reconcile_jobs(page)
         expect(page.locator(".banner.error")).to_have_count(0)
         expect(results).not_to_contain_text("SERIES_INPUT")
         input_box.fill("[]")
