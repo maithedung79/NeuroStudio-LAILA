@@ -13,7 +13,7 @@ Mốc ban đầu: `main c24f814`. Đọc toàn bộ 47 issue đang mở, comment
 | [#188](https://github.com/maithedung79/NeuroStudio-LAILA/issues/188) | Đã sửa trong [PR #197](https://github.com/maithedung79/NeuroStudio-LAILA/pull/197); kiểm thử theo cả mô tả và comment. |
 | [#187](https://github.com/maithedung79/NeuroStudio-LAILA/issues/187) | Đã sửa trong [PR #197](https://github.com/maithedung79/NeuroStudio-LAILA/pull/197); kiểm thử theo cả mô tả và comment. |
 | [#186](https://github.com/maithedung79/NeuroStudio-LAILA/issues/186) | Đã sửa trong [PR #197](https://github.com/maithedung79/NeuroStudio-LAILA/pull/197); kiểm thử theo cả mô tả và comment. |
-| [#185](https://github.com/maithedung79/NeuroStudio-LAILA/issues/185) | Cần #179 cho clean và #197 cho profile/exploration; 6 ca API/worker tích hợp trong [PR #198](https://github.com/maithedung79/NeuroStudio-LAILA/pull/198) đã đạt. Giữ mở chờ tích hợp. |
+| [#185](https://github.com/maithedung79/NeuroStudio-LAILA/issues/185) | #197 đã ghép main có clean từ #179 cùng profile/exploration; 6 ca API/worker được dùng nguyên ở cả #197 và #198, đã đạt. Giữ mở chờ đủ ba nhánh có trên main. |
 | [#184](https://github.com/maithedung79/NeuroStudio-LAILA/issues/184) | Đã sửa trong [PR #197](https://github.com/maithedung79/NeuroStudio-LAILA/pull/197); kiểm thử theo cả mô tả và comment. |
 | [#183](https://github.com/maithedung79/NeuroStudio-LAILA/issues/183) | Đã sửa trong [PR #197](https://github.com/maithedung79/NeuroStudio-LAILA/pull/197); kiểm thử theo cả mô tả và comment. |
 | [#182](https://github.com/maithedung79/NeuroStudio-LAILA/issues/182) | Đã sửa trong [PR #197](https://github.com/maithedung79/NeuroStudio-LAILA/pull/197); kiểm thử theo cả mô tả và comment. |

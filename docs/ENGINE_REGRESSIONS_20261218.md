@@ -40,3 +40,19 @@ Wheel build/cài riêng đã đạt; đọc wheel đối chiếu từng byte to�
 
 - `f96240d` sửa guard best để vẫn chấp nhận best từ lượt cha khi tăng số epoch. Bộ cũ phát hiện hash toàn cấu hình thay đổi theo epochs; không dùng hash này để từ chối checkpoint đã được kiểm tra tương thích. Chạy lại 5 ca resume/ENOSPC đạt, gồm cosine scheduler, tăng epochs, best thuộc epoch trước và hai vị trí lỗi công bố best.
 - Chromium 151.0.7922.34 với Playwright 1.62.0 trên wheel đã cài riêng: `local_a11y_and_help.py` đạt, qua các màn hình, Việt/Anh, ba theme, 1440/320 px, bàn phím và chẩn đoán. Lượt đầu timeout khi chờ bảng readiness; lượt chạy lại giữ nguyên assertion và timeout đã đạt.
+
+## Cập nhật theo main `3d8d591`
+
+Đã ghép main sau khi #196/#170/#178/#179/#177/#180/#192 được merge, giải quyết các xung đột static bằng build TypeScript/Vite từ nguồn đã ghép. Nhánh clean của #185 từ #179 hiện có trong cùng checkout với profile/exploration; mang nguyên bộ `test_integrated_dataset_reads.py` đã có ở #198 vào PR này, không viết lại clean.
+
+Kiểm tra sau ghép: 91 ca engine/account/split integrity đạt, 6/6 ca API/worker của #185 đạt, 94/94 Node đạt; TypeScript/Vite, Ruff và diff check đạt. Các tệp Python engine khớp từng byte với bản tích hợp #198 đã chạy bộ backend đầy đủ. Bộ sáu API kiểm nguồn CSV nguyên vẹn và nguồn đổi 30 → 61 dòng cho clean/profile/exploration, gồm điều kiện không công bố dataset con hoặc kết quả khi sai checksum.
+
+CI chạy lại trên commit đồng bộ mới; trạng thái cuối và link run nằm trong mô tả PR. Các bằng chứng trước vẫn được ghi theo đúng phạm vi/head, không dùng việc merge lịch sử để giả nhận đã chạy test trên một head khác.
+
+## Bổ sung theo comment mới của #187
+
+Đã tái hiện fixture `horizon=3`, cửa sổ 64..67, target 70 nhưng source_end=69: mã trước không báo SERIES_TIME. Bộ đọc nay yêu cầu horizon khai báo là số nguyên dương (không ép boolean, float, chuỗi hoặc null) và source_end đúng bằng source_start + độ dài cửa sổ + horizon - 1 trước khi so ranh giới train/validation/test. Train dùng nguyên horizon đã được kiểm tra. Manifest cũ thiếu toàn bộ chỉ số vẫn dùng được, audit chronology_checked=false; thiếu source mặc định một bước.
+
+Thêm 27 regression trong `test_series_horizon_chronology.py`: ba ca ZIP đối chứng của comment qua API/worker thật; không công bố dataset hoặc result.json khi sai; kiểm tra horizon/interval mâu thuẫn; horizon 1 và 3 với/không có chỉ số đều train và holdout được với audit trung thực; manifest sai dừng trước tạo model. Bộ mới cùng 84 regression engine đã đạt 111/111. Bộ Torch/UMAP trong CI được bổ sung file này để thực sự chạy các ca CPU cần PyTorch. Helper đối soát Task/Exploration dùng bản đã được kiểm tra trên #198, không giữ kiểu chờ thụ động gây timeout.
+
+Bộ backend đầy đủ và CI được chạy lại sau sửa mã này; kết quả toàn bộ trên source cũ không được coi là nghiệm thu bản sửa mới. Xem link run và kết quả cuối trong mô tả PR.

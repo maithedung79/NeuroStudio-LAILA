@@ -1,6 +1,6 @@
 # Kiểm tra bản tích hợp các PR đang mở
 
-Bản thử bắt đầu từ main `c24f814`, ghép các head của #157, #158, #170, #177, #178, #179, #180, #192, #196 và #197. #157 đã nằm trong lịch sử #158. Main và các nhánh gốc giữ nguyên; merge commit ghi nguồn của từng phần. Danh sách SHA nằm trong `FULL_PR_INPUT_HEADS.json`. Trong lúc kiểm tra, main đã tiến tới `db7456b` sau các merge #196/#170/#178/#179/#177. Đã nhận head mới #180 `f3feff3` và #192 `65e9028`, giữ nguyên commit sửa `0b5b585`. Tại commit đồng bộ `0bdb7c0`, sau khi build lại static, `src`, `apps` và `tests` không khác `6a218c5`. Bản sửa kiểm thử Task Studio dưới đây được thêm sau mốc đồng bộ đó; `src` và `apps` vẫn giữ nguyên.
+Bản thử bắt đầu từ main `c24f814`, ghép các head của #157, #158, #170, #177, #178, #179, #180, #192, #196 và #197. #157 đã nằm trong lịch sử #158. Main và các nhánh gốc giữ nguyên; merge commit ghi nguồn của từng phần. Danh sách SHA nằm trong `FULL_PR_INPUT_HEADS.json`. Trong lúc kiểm tra, main đã tiến tới `db7456b` sau các merge #196/#170/#178/#179/#177. Đã nhận head mới #180 `f3feff3` và #192 `65e9028`, giữ nguyên commit sửa `0b5b585`. Tại commit đồng bộ `0bdb7c0`, sau khi build lại static, `src`, `apps` và `tests` không khác `6a218c5`. Bản sửa kiểm thử Task Studio được thêm sau mốc đó. Sau comment mới của #187, bản cuối nhận #197 `b2f40e2` (có main `3d8d591`) và sửa thêm kiểm tra horizon trong `engine/tasks.py`; không dùng kết quả source cũ để xác nhận thay đổi mới này.
 
 ## Comment và hồi quy
 
@@ -10,7 +10,9 @@ Bản thử bắt đầu từ main `c24f814`, ghép các head của #157, #158, 
 
 Run CI `50429507547` phát hiện cùng kiểu chờ thụ động trong `local_task_runs.py:107`: backend Torch/UMAP 41/41 đạt, nhưng script Task Studio chờ `/runs` quá 30 giây. Đã chuyển `stable_interception` và `reconcile_jobs` sang helper dùng chung `local_api.py`, áp dụng cho cả Exploration và Task Studio. Vẫn kiểm đủ hai vòng đối soát, đúng ID/trạng thái FAILED, không hiển thị phản hồi hoặc lỗi của lượt cũ, đúng window/horizon và chỉ đánh giá test lượt được chọn. Script Task Studio đã chạy lại đạt trên wheel PyTorch CPU cài riêng. Không tăng timeout hoặc bỏ assertion.
 
-Xung đột merge chỉ nằm ở tài nguyên static sinh tự động; đã dựng lại toàn bộ từ mã nguồn đã ghép bằng TypeScript/Vite và build hướng dẫn offline.
+Comment mới #187 (`7858831406`) tìm thấy ZIP horizon=3 khai báo thiếu một bước trong source_end nên giấu target train ở đầu validation. Đã tái hiện ca này trên source cũ, sửa horizon phải là số nguyên dương và end phải đúng start + window + horizon - 1. Nhận đủ 27 test mới từ #197: ba ca ZIP qua API/worker thật, không công bố dataset khi lỗi, không tạo model trước khi kiểm tra, và train/holdout horizon 1/3 với manifest có/không có chỉ số. 111 test mới + hồi quy engine đã đạt, file mới chạy lại riêng 27/27 đạt. CI Torch được bổ sung chính file này; helper Task/Exploration của #198 cũng được mang về #197 để CI tùy chọn chạy ổn định.
+
+Xung đột merge gồm tài nguyên static sinh tự động và một dòng trạng thái tài liệu #185; đã dựng lại toàn bộ từ mã nguồn đã ghép bằng TypeScript/Vite và build hướng dẫn offline.
 
 ## Kết quả kiểm tra
 
@@ -29,7 +31,7 @@ Bộ mã sản phẩm tích hợp tại `df78660212325256f68e2010e69c901808ebc6d
 
 Job Docker của GitHub Actions đã bật nhãn `ci:torch-cpu`, build thêm image torch-cpu và chạy ca hợp đồng hai chủ sở hữu thực tế, không skip. Các nhóm Firefox/WebKit cũng được bật bằng nhãn `ci:cross-browser`. Không cộng các lượt kiểm tra chồng nhau thành số ca độc lập.
 
-Sau mốc trên, thay đổi bổ sung chỉ ở kiểm thử trình duyệt #192 (`0b5b585`), helper đối soát/Task Studio và tài liệu kiểm chứng. Local 4A đầy đủ đã chạy lại đạt trên Chromium 151 và Firefox 153. Sáu vòng lặp hai ca đồng bộ với tab nền đều đạt trên #192; ba vòng tương tự trên bản tích hợp 6a218c5 cũng đạt. CI được chạy lại trên head cuối của cả #192 và bản tích hợp; liên kết run và kết quả cuối được ghi trong phần mô tả PR để không tạo vòng lặp commit tài liệu rồi đổi head đã kiểm tra.
+Sau mốc bảng trên, có sửa kiểm thử #192/Task Studio, kiểm tra horizon #187 và tài liệu. Bộ backend đầy đủ đang được chạy lại với cả PyTorch CPU/UMAP sau sửa horizon. Kết quả cuối được ghi trong mô tả PR. Local 4A đầy đủ đã chạy lại đạt trên Chromium 151 và Firefox 153. Sáu vòng lặp hai ca đồng bộ với tab nền đều đạt trên #192; ba vòng tương tự trên bản tích hợp 6a218c5 cũng đạt. CI được chạy lại trên head cuối của cả #192 và bản tích hợp; liên kết run và kết quả cuối được ghi trong phần mô tả PR để không tạo vòng lặp commit tài liệu rồi đổi head đã kiểm tra.
 
 ## Phạm vi còn mở
 

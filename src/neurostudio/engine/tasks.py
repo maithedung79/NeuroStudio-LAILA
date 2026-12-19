@@ -146,6 +146,10 @@ def load_dataset(path,task=None,control=lambda:None):
             if len(train_classes)<2:
                 raise ValueError('DATASET_CLASSES: Tập train cần ít nhất 2 lớp khác nhau để huấn luyện phân loại.')
     if data['task']=='time_series':
+        source=data.get('source',{})
+        if not isinstance(source,dict):raise ValueError('SERIES_TIME: Source metadata must be an object.')
+        horizon=source.get('horizon',1)
+        if type(horizon) is not int or horizon<1:raise ValueError('SERIES_TIME: Source horizon must be a positive integer.')
         indexed=[('source_start' in r or 'source_end' in r) for rows in data['splits'].values() for r in rows]
         data['chronology_checked']=all(indexed)
         if any(indexed):
@@ -154,7 +158,8 @@ def load_dataset(path,task=None,control=lambda:None):
             for split,rows in data['splits'].items():
                 for row in rows:
                     start,end=row.get('source_start'),row.get('source_end')
-                    if type(start) is not int or type(end) is not int or start<0 or end<start+len(row['values']):raise ValueError('SERIES_TIME: Invalid inclusive source interval.')
+                    # The inclusive end covers the forecast target as well as the inputs.
+                    if type(start) is not int or type(end) is not int or start<0 or end!=start+len(row['values'])+horizon-1:raise ValueError('SERIES_TIME: Inclusive source end must match start, window and horizon.')
                 ranges[split]=(min(r['source_start'] for r in rows),max(r['source_end'] for r in rows))
             if ranges['train'][1]>=ranges['validation'][0] or ranges['validation'][1]>=ranges['test'][0]:raise ValueError('SERIES_TIME: Train, validation and test must be chronologically ordered and disjoint.')
     data['root']=str(root.resolve());data['manifest_hash']=digest(path);data['file_hashes']=hashes;data['counts']=counts
@@ -623,7 +628,7 @@ def train(config,dataset_path,out,emit=lambda *args:None,control=lambda:None):
     rows=limited(rows,config.get('train_limit'));validation=limited(validation,config.get('validation_limit'))
     if config['task']=='time_series':
         values=np.asarray([r['values'] for r in rows],dtype=float)
-        horizon=int(data.get('source',{}).get('horizon',1) or 1)
+        horizon=data.get('source',{}).get('horizon',1)
         config={**config,'series_scaler':dict(mean=float(values.mean()),std=max(float(values.std()),1e-8),window=values.shape[1],horizon=horizon)}
     if config['task']=='time_series' and len(validation)<2 and (config.get('primary_metric')=='r2' or 'r2' in config.get('metrics',[])):raise ValueError('SERIES_R2_SAMPLES: R² cần ít nhất hai mẫu validation.')
     device,reason=select_device(config['device'],config['memory_fraction'])
