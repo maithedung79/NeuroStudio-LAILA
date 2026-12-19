@@ -193,8 +193,9 @@ class Supervisor:
                     try:
                         capabilities = self.worker_capabilities()
                         profile = capabilities['profile']
-                        if job.get('compute_resource') == 'gpu' and profile != 'torch-gpu':
-                            state, message = 'FAILED', 'WORKER_PROFILE_CHANGED: Tác vụ GPU không được chuyển sang CPU.'
+                        resource = job.get('compute_resource', 'cpu')
+                        if (resource == 'gpu') != (profile == 'torch-gpu'):
+                            state, message = 'FAILED', 'WORKER_PROFILE_CHANGED: Worker đã đổi loại tài nguyên sau khi xếp hàng. Hãy gửi lại tác vụ.'
                         else:
                             if job.get('compute_resource') == 'gpu':
                                 with workspace.connect(snapshot=True) as db:

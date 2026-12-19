@@ -185,22 +185,25 @@ def test_capability_negotiation_filters_untrusted_details(monkeypatch, changes, 
         assert set(result) == {"profile", "backend", "torch_version", "memory_mib"}
 
 
-def test_queued_gpu_job_retains_profile_change_reason_without_execution(tmp_path, monkeypatch):
+@pytest.mark.parametrize("resource,initial_profile,new_profile", [
+    ("gpu", "torch-gpu", "torch-cpu"), ("cpu", "torch-cpu", "torch-gpu"),
+])
+def test_queued_job_retains_profile_change_reason_without_execution(tmp_path, monkeypatch, resource, initial_profile, new_profile):
     from neurostudio import broker_client
     from neurostudio.api import create_app
     from test_account_workspace import account
 
     app = create_app(tmp_path, accounts=True, start_worker=False, worker_socket=tmp_path / "offline.sock")
     supervisor = app.state.supervisor
-    monkeypatch.setattr(supervisor, "worker_capabilities", lambda: {"profile": "torch-gpu", "backend": "xpu"})
+    monkeypatch.setattr(supervisor, "worker_capabilities", lambda: {"profile": initial_profile})
     executed = []
     monkeypatch.setattr(broker_client, "execute", lambda *a, **k: executed.append(True))
     with account(app, "alice") as client:
         workspace = app.state.store.for_owner(client.headers["X-Neuro-Account"])
         job = supervisor.submit(workspace, "profile", {"dataset": workspace.dataset("iris")})
-        assert job["compute_resource"] == "gpu"
+        assert job["compute_resource"] == resource
         supervisor.ready(job["id"])
-        monkeypatch.setattr(supervisor, "worker_capabilities", lambda: {"profile": "torch-cpu", "backend": "cpu"})
+        monkeypatch.setattr(supervisor, "worker_capabilities", lambda: {"profile": new_profile})
         supervisor.start()
         try:
             import time
