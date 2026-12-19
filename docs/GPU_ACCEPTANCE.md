@@ -1,0 +1,109 @@
+# Build và nghiệm thu GPU trên máy thuê
+
+Bộ công cụ này chuẩn bị nghiệm thu có thể tái hiện; **chỉ báo cáo từ lần chạy phần cứng thật mới xác nhận cấu hình đã đạt**. Cloud CPU không chứng minh CUDA/ROCm/XPU/MPS hoạt động. Không cần sở hữu máy GPU: thuê VM/bare-metal Linux có GPU, quyền Docker, driver và CDI. GPU thuộc máy chạy worker; trình duyệt có thể chạy trên máy CPU.
+
+## 1. Chọn máy
+
+- Bắt đầu bằng NVIDIA: một GPU 16–24 GiB VRAM, RAM host tối thiểu 16 GiB, đĩa trống khoảng 80 GiB. VM/bare-metal phải cho phép cgroup v2 và Docker device/CDI. Một container notebook hoặc dịch vụ chỉ cho chạy container con hạn chế thường không đủ.
+- Cài driver NVIDIA phù hợp, NVIDIA Container Toolkit/CDI theo tài liệu nhà cung cấp. Không cấp `--privileged`, không mount Docker socket vào web/worker và không dùng selector `all`.
+- ROCm: Linux/card/driver được bản Torch ROCm 6.4 hỗ trợ. XPU: Intel GPU/driver được Torch 2.8 hỗ trợ. Loader Level Zero có trong recipe, **Intel userspace GPU driver tương thích phải được CDI cung cấp hoặc nằm trong runtime base do operator kiểm tra**. Một loader đơn lẻ không phải driver.
+- MPS dùng native macOS Apple Silicon, không Docker Linux. AMD Windows/DirectML chưa được triển khai.
+- Chỉ dùng host GPU dành riêng cho thử nghiệm. Bộ nghiệm thu chủ động hủy job, crash broker và dọn container của lần chạy; không chạy cạnh dịch vụ production.
+
+## 2. Lấy đúng mã và chuẩn bị host
+
+Audit một SHA đầy đủ 40 ký tự rồi checkout detached vào SHA đó. Dùng kho tạm, không chép dữ liệu hoặc secrets production. Script nghiệm thu từ chối checkout dirty/sai SHA và Docker daemon ở máy khác.
+
+```bash
+git clone https://github.com/maithedung79/NeuroStudio-LAILA.git
+cd NeuroStudio-LAILA
+git checkout --detach SHA_DA_REVIEW
+uv sync --locked --extra engine --extra dev --extra gpu-broker
+```
+
+Chạy bằng user non-root có quyền Docker local. Toàn bộ môi trường host ở bước này không cần Torch; Torch được cài trong image. Dành riêng một thư mục socket do user broker sở hữu, mode 0700; các broker dùng chung GPU phải dùng chung thư mục khóa. CDI JSON/YAML phải do root/operator sở hữu và không writable bởi group/others. Docker daemon phải được cấu hình đọc đúng các thư mục CDI đó.
+
+Gói Server Linux mới mang thêm PyYAML theo `gpu-broker.lock` trong wheelhouse để broker đọc CDI YAML khi cài offline. Web production vẫn phải chạy bằng user không có quyền Docker; chỉ tiến trình broker riêng được giữ quyền này. Gói Server không mang wheel GPU hay cấp thêm quyền cho web.
+
+## 3. Build một runtime cho một node
+
+Xem plan trước, không tải wheel:
+
+```bash
+bash packaging/worker/build.sh auto --plan
+bash packaging/worker/build.sh cuda --plan
+```
+
+Các target và tag:
+
+| Target | Tag | Runtime |
+| --- | --- | --- |
+| `cpu` | `neurostudio-worker:cpu` | tabular/sklearn, default |
+| `torch-cpu` | `neurostudio-worker:torch-cpu` | Torch CPU |
+| `cuda` | `neurostudio-worker:torch-cuda` | Torch 2.8 CUDA 12.8 |
+| `cuda-legacy` | `neurostudio-worker:torch-cuda-legacy` | Torch 2.7.1 CUDA 11.8 |
+| `rocm` | `neurostudio-worker:torch-rocm` | Torch 2.8 ROCm 6.4 |
+| `xpu` | `neurostudio-worker:torch-xpu` | Torch 2.8 XPU |
+
+```bash
+uv run --no-sync --with pip==25.1.1 python packaging/worker/build.py cuda
+# Máy AMD/Intel: thay cuda bằng rocm/xpu.
+```
+
+`auto` ưu tiên vendor của CDI, dùng thông tin NVIDIA để chọn CUDA/legacy. Nếu có nhiều vendor phải chọn `--gpu-device` hoặc target rõ. Không có GPU thì chọn Torch CPU; selector đã ghim mà không tồn tại sẽ lỗi, không âm thầm chọn CPU. Không nhận MPS/Windows/ARM vào Docker builder.
+
+Mỗi image chỉ có một bản Torch. Python wheels được tải riêng bằng locks/hash chính thức, rồi cài `--no-index` trong build; hai domain Torch được xử lý cùng tên wheel URL-encoded, giữ hash/markers. GPU recipe tải thư viện OS có kiểm chữ ký từ Debian trong bước riêng có mạng; pip install không có mạng. Image ghi danh sách package OS ở `/usr/local/share/neurostudio-os-packages.txt`. Sau build, pin image ID/digest khi triển khai và ghi nó trong báo cáo. Không coi phiên bản package OS từ apt là lock bất biến giữa hai ngày build.
+
+`--runtime-base IMAGE@sha256:...` cho phép operator cung cấp base Python 3.12 có Intel userspace driver tương thích. Không nhận tag base trôi nổi. Kiểm tra import ở build chỉ chứng minh wheel/OS library nạp được; startup strict và nghiệm thu mới kiểm kernel/driver thật. Không cài wheel GPU vào venv CPU để giả lập phần cứng.
+
+Builder kiểm dung lượng trước tải: GPU cần 30 GiB, ROCm 45 GiB trống; CPU 4 GiB, Torch CPU 6 GiB. Runtime Docker có thể tạo thêm bản sao layer, đặc biệt driver lưu trữ `vfs`. Dùng máy thuê lớn hơn thay vì bỏ kiểm tra giới hạn.
+
+## 4. Nghiệm thu broker GPU thật
+
+Ví dụ NVIDIA, thay SHA và CDI selector bằng giá trị đã kiểm tra:
+
+```bash
+uv run --no-sync python tests/ops/gpu_acceptance.py \
+  --commit SHA_DA_REVIEW \
+  --image neurostudio-worker:torch-cuda \
+  --backend cuda --gpu-device 'nvidia.com/gpu=TEN_THIET_BI_CDI' \
+  --memory-mib 1024 --dedicated-host \
+  --report-dir work/gpu-report-lan-1
+```
+
+Với ROCm/XPU dùng backend `rocm`/`xpu` và selector tương ứng `amd.com/gpu=...`/`intel.com/gpu=...`. Chọn thư mục report mới cho mỗi lần; `--cdi-dir` lặp lại nếu không dùng `/etc/cdi`, `/var/run/cdi`.
+
+Bộ kiểm tra luôn dùng `torch-gpu` và `--require-limits`; không có cờ bỏ strict. Các ca bắt buộc:
+
+1. Kernel GPU forward/backward, backend và build identity của image khớp checkout, cgroup CPU/RAM/PID/no-swap thực sự được xác minh.
+2. Hai tài khoản train ModelGraph MLP bằng hai CSV tổng hợp riêng; manifest phải ghi đúng GPU, safetensors thực được xuất, truy cập chéo bị từ chối và ledger GPU được tính.
+3. Timeout và cancel sau khi đã nhận device event của mô hình GPU, dọn container và PID/context.
+4. Crash/restart broker trong lúc GPU model đang chạy, thu hồi container cũ; shutdown sạch không để worker sống sót.
+5. Vượt budget 128 MiB bằng allocation được giới hạn kích thước, nhận exit 79 thay vì host OOM. CUDA/HIP có allocator cap, XPU dùng watchdog; không phải hard VRAM partition và có thể overshoot.
+6. Heartbeat dừng job khi hết quota GPU, admission 429, idempotency, tài khoản khác độc lập và window reset.
+
+`acceptance.json` chỉ `passed` khi pytest exit 0, đủ ca, không lỗi/fail/skip và cleanup thành công. `hardware.json`, `pytest.log`, `junit.xml`, `resources.jsonl` ghi bằng chứng. Script timeout/ngắt sẽ dọn các broker/container đã journal; không quét/xóa workload khác. Không cộng unit test fake GPU vào kết quả này. Report chứa metadata máy/GPU, giữ artifact riêng, không đưa secrets hay dữ liệu thật vào lần nghiệm thu.
+
+Nếu strict startup thất bại do Docker/cgroup/CDI/driver, báo cáo thất bại là đúng. Sửa cấu hình host rồi chạy lại trong thư mục report mới; không đổi cờ để biến failure thành pass.
+
+## 5. Readiness và khôi phục
+
+Broker GPU probe kernel lúc startup và trước mỗi job; probe nền mặc định 15 giây, chỉ chạy khi lấy được slot giữa các job. `--gpu-health-seconds` nhận 5..300 giây. Dashboard đọc cache, không chờ kernel probe. Nếu probe thắng slot sau ping, client giữ job queued để scheduler thử lại; không gửi dữ liệu trước ACK. Health lỗi thì ready false, không chuyển CPU. Probe cleanup lỗi chặn probe mới cho đến khi dọn được orphan.
+
+Container được gắn nhãn theo GPU identity. Sau khi lấy khóa GPU, broker thu hồi orphan của slot trước khi probe, kể cả broker trước dùng socket khác. Chỉ dùng cùng thư mục khóa cho các broker chia sẻ GPU. Shutdown đợi probe đang chạy dọn xong trước khi nhả khóa; SIGKILL cần lần restart tiếp theo reconcile.
+
+Rollback: dừng broker, xác nhận không còn container nhãn riêng, quay lại image/commit đã nghiệm thu. Giữ nguyên kho và ledger; không sửa job GPU queued thành CPU. Gửi lại job mới sau khi operator đổi profile.
+
+## 6. Workflow và native backends
+
+`.github/workflows/gpu-acceptance.yml` chỉ manual trên workflow main, runner operator gắn nhãn `neurostudio-gpu`, environment `gpu-acceptance`. Operator cấu hình required reviewer cho environment và runner ephemeral, không đặt secrets production. Workflow chỉ chấp nhận SHA đã thuộc lịch sử main trước khi đụng Docker; không tự chạy mã PR/fork chưa tin cậy. Khi WIP chưa merge, chạy CLI trên máy thuê sau khi tự audit SHA; không nới gate workflow. Chưa thuê máy hoặc chạy workflow này trong Cloud CPU.
+
+Native macOS/Windows không chạy broker Docker Linux. Sau khi cài đúng lock vào venv native riêng, chạy:
+
+```bash
+# mps trên Apple Silicon; Windows dùng xpu hoặc cuda.
+uv run --no-sync python tests/ops/native_gpu_acceptance.py \
+  --commit SHA_DA_REVIEW --backend mps --report-dir work/native-mps-lan-1
+```
+
+Báo cáo native chỉ chứng minh kernel + ModelGraph MLP/1D đã thử, không phải quota/container production hay toàn bộ Task Studio. Chưa chạy GPU thực thì ma trận vendor/OS vẫn ghi **chưa nghiệm thu**. GPU web production hiện giới hạn dữ liệu bảng/chuỗi 1D; ảnh/audio/NLP không tự được mở chỉ nhờ bộ công cụ này.

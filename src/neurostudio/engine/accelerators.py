@@ -134,6 +134,10 @@ def synchronize(device, torch=None):
 
 def choose_device(requested, *, fraction=.2, strict=False, torch=None):
     torch = torch or runtime()
+    if os.environ.get("NEUROSTUDIO_WORKER_PROFILE") == "torch-cpu":
+        if requested not in {"auto", "cpu"}:
+            raise RuntimeError("GPU_UNAVAILABLE: This worker is CPU-only.")
+        return torch.device("cpu"), "CPU worker profile" if requested == "auto" else None
     if requested == "cpu":
         return torch.device("cpu"), None
     strict = strict or isolated_gpu()
@@ -188,6 +192,8 @@ def describe(device, torch=None):
 
 def seed_all(seed, torch=None):
     torch = torch or runtime()
+    if os.environ.get("NEUROSTUDIO_WORKER_PROFILE") == "torch-cpu":
+        return
     for kind in ("cuda", "xpu", "mps"):
         api = getattr(torch, kind, None)
         if api is None:

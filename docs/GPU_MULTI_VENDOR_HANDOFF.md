@@ -1,5 +1,7 @@
 # Bàn giao GPU nhiều hãng · WIP · 19/12/2026
 
+
+Cập nhật GPU: xem [GPU_ACCEPTANCE.md](GPU_ACCEPTANCE.md) cho build targets, readiness nền, máy thuê, bộ nghiệm thu opt-in và phạm vi bằng chứng. Phần số liệu/lộ trình lịch sử bên dưới không thay thế nghiệm thu GPU thật.
 > **Chưa hoàn tất, chưa nghiệm thu GPU thật.** Người dùng yêu cầu dừng viết mã và bàn giao cho agent khác. Kết quả trung gian dưới đây không chứng minh toàn bộ nhánh đã đạt.
 
 Tiếp tục sau `02c96b4`: xem [GPU_STABILIZATION.md](GPU_STABILIZATION.md) cho sửa CDI alias/YAML, lỗi đổi profile, tests mới và bằng chứng kiểm tra lại. Snapshot môi trường và tests bên dưới thuộc phiên trước; phần đóng gói GPU và nghiệm thu phần cứng vẫn còn dở.

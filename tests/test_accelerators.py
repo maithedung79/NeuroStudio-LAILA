@@ -211,3 +211,13 @@ def train(*args, **kwargs):
         stop.set()
         thread.join(timeout=2)
         sys.path[:] = original_path
+
+
+def test_cpu_worker_stays_cpu_even_if_host_runtime_exposes_a_gpu(monkeypatch):
+    monkeypatch.setenv('NEUROSTUDIO_WORKER_PROFILE','torch-cpu')
+    torch,_,calls=simulated_runtime(('cuda','xpu'))
+    device,reason=accel.choose_device('auto',torch=torch)
+    assert device.type=='cpu' and reason
+    assert not calls
+    with pytest.raises(RuntimeError,match='CPU-only'):
+        accel.choose_device('cuda:0',torch=torch)

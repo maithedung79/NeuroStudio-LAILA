@@ -1,5 +1,7 @@
 # Vận hành LAILA trên một máy Linux
 
+
+Cập nhật GPU: xem [GPU_ACCEPTANCE.md](GPU_ACCEPTANCE.md) cho build targets, readiness nền, máy thuê, bộ nghiệm thu opt-in và phạm vi bằng chứng. Phần số liệu/lộ trình lịch sử bên dưới không thay thế nghiệm thu GPU thật.
 Đây là cấu hình tham chiếu cho [#46](https://github.com/maithedung79/NeuroStudio-LAILA/issues/46). Các phép thử dùng dữ liệu giả, Nginx trên loopback và SMTP thử. Chưa phát hành lên Internet. Đọc [kết quả thực tế](WEB_TEST_REPORT.md), [hướng dẫn tài khoản](WEB_ACCOUNTS.md) và [dịch vụ CPU](DOCKER_CPU.md).
 
 ## Kiến trúc

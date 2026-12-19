@@ -12,6 +12,11 @@ from neurostudio.gpu_worker import GpuDevice, discover
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="CDI broker requires POSIX permissions and flock")
 
 
+@pytest.fixture(autouse=True)
+def no_real_docker_for_contract_fixtures(monkeypatch):
+    monkeypatch.setattr(broker, "reconcile", lambda _: None)
+
+
 def spec(directory, devices, *, suffix="json", kind="nvidia.com/gpu"):
     path = directory / ("gpu." + suffix)
     path.write_text(json.dumps({"kind": kind, "devices": devices}))
@@ -113,7 +118,7 @@ def test_probe_cleanup_failure_blocks_auto_fallback(tmp_path, monkeypatch):
     monkeypatch.setattr(broker, "reconcile", reconcile)
     with ExitStack() as stack, pytest.raises(broker.ProbeCleanupError, match="GPU_PROBE_CLEANUP"):
         broker.select_profile(stack, "image", "auto", tmp_path, "label")
-    assert calls == ["create"]
+    assert calls == []  # Orphan cleanup must succeed before even creating a probe.
 
 
 @pytest.mark.skipif(os.name != "posix", reason="Linux broker uses flock")
@@ -246,7 +251,8 @@ def test_broker_rechecks_capability_before_ack_or_container(monkeypatch, profile
         assert server.slot.acquire(blocking=False)
 
 
-def test_client_pins_capability_and_does_not_send_body_after_rejection(tmp_path, monkeypatch):
+@pytest.mark.parametrize("error,state", [("WORKER_PROFILE_CHANGED","FAILED"),("BUSY","QUEUED")])
+def test_client_pins_capability_and_does_not_send_body_after_rejection(tmp_path, monkeypatch, error, state):
     from contextlib import contextmanager
     import io
     import threading
@@ -258,17 +264,18 @@ def test_client_pins_capability_and_does_not_send_body_after_rejection(tmp_path,
     (root / "runs" / run_id).mkdir(parents=True)
     writer = io.BytesIO()
     reader = io.BytesIO()
-    transport.send(reader, {"error": "WORKER_PROFILE_CHANGED"})
+    transport.send(reader, {"error": error})
     reader.seek(0)
     @contextmanager
     def connect(*args, **kwargs):
         yield None, reader, writer
     monkeypatch.setattr(broker_client, "connect", connect)
     monkeypatch.setattr(broker_client, "prepare", lambda *a, **k: ({}, {}))
-    state, message = broker_client.execute("unused", SimpleNamespace(root=root),
+    result, message = broker_client.execute("unused", SimpleNamespace(root=root),
                                            {"id": run_id, "kind": "train"}, threading.Event(),
                                            profile="torch-gpu", expected_backend="xpu")
-    assert state == "FAILED" and message.startswith("WORKER_PROFILE_CHANGED:")
+    assert result == state
+    assert message is None if state == "QUEUED" else message.startswith("WORKER_PROFILE_CHANGED:")
     writer.seek(0)
     header = transport.receive(writer)
     assert header["profile"] == "torch-gpu" and header["backend"] == "xpu"

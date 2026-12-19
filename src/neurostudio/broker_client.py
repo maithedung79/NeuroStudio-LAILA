@@ -325,6 +325,10 @@ def execute(path, workspace, job, halt, *, profile="tabular", expected_backend=N
             },
         )
         reply = wire.receive(reader, 1024)
+        if reply == {"error": "BUSY"}:
+            # A periodic kernel probe may have won the slot after the ping.
+            # No task body or artifact has been sent; let the scheduler retry.
+            return "QUEUED", None
         if reply == {"error": "WORKER_PROFILE_CHANGED"}:
             return "FAILED", "WORKER_PROFILE_CHANGED: Broker đã đổi profile/backend; hãy gửi lại tác vụ."
         if reply != {"accepted": True}:

@@ -68,6 +68,7 @@ def container_options(profile: str = "tabular", *, gpu: GpuDevice | None = None)
         "--user=65532:65532",
         "--env=NEUROSTUDIO_ISOLATED=1",
         f"--env=NEUROSTUDIO_WORKER_PROFILE={profile}",
+        "--env=NVIDIA_VISIBLE_DEVICES=void",
     ]
     if profile in {"torch-cpu", "torch-gpu"}:
         opts.extend(
@@ -80,10 +81,10 @@ def container_options(profile: str = "tabular", *, gpu: GpuDevice | None = None)
         )
     if gpu is not None:
         opts.extend([
+            "--label=" + gpu.label,
             "--device=" + gpu.selector,
             "--env=NEUROSTUDIO_GPU_MEMORY_MIB=" + (str(gpu.memory_mib) if gpu.memory_mib is not None else "auto"),
             # CDI supplies device nodes/libraries; never combine it with the legacy NVIDIA hook.
-            "--env=NVIDIA_VISIBLE_DEVICES=void",
             "--env=NVIDIA_DRIVER_CAPABILITIES=compute,utility",
         ])
         opts.extend("--group-add=" + str(group) for group in gpu.groups)
@@ -162,6 +163,12 @@ def select_profile(stack, image, profile, directory, label, *, device="auto", me
                 descriptor = os.open(directory / candidate.lock_name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
                 slot = os.fdopen(descriptor, "a+b")
                 fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                # The previous owner may have died with another socket name.
+                # Only the holder of this physical GPU lock may reap its orphans.
+                try:
+                    reconcile(candidate.label)
+                except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                    raise ProbeCleanupError("GPU_PROBE_CLEANUP: GPU slot still has orphan containers.") from exc
                 capabilities = probe_runtime(image, label, "torch-gpu", gpu=candidate, require_limits=require_limits)
                 stack.callback(slot.close)
                 slot = None
@@ -209,6 +216,64 @@ class ImageHealth:
                     self.ready = False
                 self.expires = time.monotonic() + 5
             return self.ready
+
+
+class GpuHealth:
+    """Run serialized kernel probes off the request path, only between jobs."""
+
+    def __init__(self, server, probe_label, interval=15):
+        self.server = server
+        self.image = ImageHealth(server.image)
+        self.probe_label = probe_label
+        self.interval = interval
+        self.ready = True  # select_profile just completed the startup kernel probe
+        self.lock = threading.Lock()
+        self.stop = threading.Event()
+        self.wake = threading.Event()
+        self.thread = threading.Thread(target=self.watch, daemon=True)
+
+    def available(self):
+        with self.lock:
+            ready = self.ready
+        return ready and self.image.available()
+
+    def invalidate(self):
+        with self.lock:
+            self.ready = False
+        self.wake.set()
+
+    def check(self):
+        if self.server.stopping.is_set() or not self.server.slot.acquire(blocking=False):
+            return
+        try:
+            # Never start a new probe after an earlier probe failed to clean up.
+            reconcile(self.probe_label)
+            value = probe_runtime(self.server.image, self.probe_label, "torch-gpu",
+                                  gpu=self.server.gpu, require_limits=self.server.require_limits)
+            if value != self.server.capabilities:
+                raise ValueError("WORKER_PROFILE_CHANGED")
+            with self.lock:
+                self.ready = True
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            with self.lock:
+                self.ready = False
+            LOG.warning("GPU kernel health check failed; no CPU fallback")
+        finally:
+            self.server.slot.release()
+
+    def watch(self):
+        while not self.stop.is_set():
+            self.wake.wait(self.interval)
+            self.wake.clear()
+            if not self.stop.is_set():
+                self.check()
+
+    def close(self):
+        self.stop.set()
+        self.wake.set()
+        # Docker create/start/cleanup have their own bounded timeouts. Keep the
+        # GPU lock held until an in-flight probe has completed its cleanup.
+        self.thread.join()
 
 
 def create_args(
@@ -298,6 +363,8 @@ def supervise(server, connection, identifier, timeout):
             raise RuntimeError("Docker client stopped before the job")
         if reason is None and getattr(server, "profile", "tabular") == "torch-gpu":
             reason = {78: "gpu_unavailable", 79: "gpu_memory"}.get(int(code))
+            if reason == "gpu_unavailable":
+                server.health.invalidate()
         return {
             "type": "exit",
             "code": int(code),
@@ -378,6 +445,11 @@ class Handler(socketserver.BaseRequestHandler):
                     wire.send(writer, {"error": "BUSY"})
                     return
                 try:
+                    # A background GPU probe could have failed after the first
+                    # availability check but before this slot was acquired.
+                    if not self.server.health.available() or self.server.unavailable.is_set() or self.server.stopping.is_set():
+                        wire.send(writer, {"error": "UNAVAILABLE"})
+                        return
                     # No body is sent until this acknowledgement. Leave the data
                     # stream to docker start, never decode training files here.
                     connection.setblocking(True)
@@ -399,11 +471,13 @@ class Handler(socketserver.BaseRequestHandler):
 
 
 def serve(path: Path, image: str, *, require_limits=False, profile: str = "tabular", gpu_device="auto",
-          gpu_memory_mib=None, cdi_directories=(Path("/etc/cdi"), Path("/var/run/cdi"))):
+          gpu_memory_mib=None, cdi_directories=(Path("/etc/cdi"), Path("/var/run/cdi")), gpu_health_seconds=15):
     import fcntl
 
     if profile not in (*wire.WORKER_PROFILES, "auto"):
         raise ValueError(f"Unsupported worker profile: {profile}")
+    if not 5 <= gpu_health_seconds <= 300:
+        raise ValueError("GPU_HEALTH_INTERVAL: Choose 5..300 seconds")
 
     class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
         request_queue_size = 8
@@ -449,6 +523,10 @@ def serve(path: Path, image: str, *, require_limits=False, profile: str = "tabul
             server.profile = profile
             server.gpu = gpu
             server.capabilities = capabilities
+            if profile == "torch-gpu":
+                server.health = GpuHealth(server, probe_label, gpu_health_seconds)
+                server.health.thread.start()
+                stack.callback(server.health.close)
             for sig in (signal.SIGTERM, signal.SIGINT):
                 signal.signal(sig, lambda *_: server.stopping.set())
             LOG.info("%s broker ready on %s", profile, path)
@@ -487,6 +565,7 @@ def main():
     )
     parser.add_argument("--gpu-device", default="auto", help="Automatically select one compatible CDI device, or pin its fully qualified name")
     parser.add_argument("--gpu-memory-mib", type=int, help="Operator VRAM ceiling in MiB; default is 70%% of budgetable device memory")
+    parser.add_argument("--gpu-health-seconds", type=int, default=15, help="Kernel health checks between jobs, 5..300 seconds")
     parser.add_argument("--cdi-dir", type=Path, action="append", help="Trusted CDI directory configured in Docker; repeat for multiple directories")
     args = parser.parse_args()
     if sys.platform != "linux":
@@ -500,6 +579,7 @@ def main():
             profile=args.profile,
             gpu_device=args.gpu_device,
             gpu_memory_mib=args.gpu_memory_mib,
+            gpu_health_seconds=args.gpu_health_seconds,
             cdi_directories=args.cdi_dir or (Path("/etc/cdi"), Path("/var/run/cdi")),
         )
     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:

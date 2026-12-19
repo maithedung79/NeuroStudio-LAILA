@@ -43,6 +43,10 @@ class GpuDevice:
     def lock_name(self):
         return "gpu-" + hashlib.sha256((self.identity or self.selector).encode()).hexdigest() + ".lock"
 
+    @property
+    def label(self):
+        return "io.laila.gpu-slot=" + self.lock_name[4:-5]
+
 
 def discover(directories):
     """Read bounded JSON/YAML specs from trusted CDI directories.
@@ -146,13 +150,22 @@ def probe(*, cpu=False):
 def main():
     parser = argparse.ArgumentParser(description="Probe the runtime inside a disposable worker")
     parser.add_argument("--cpu", action="store_true")
+    parser.add_argument("--details", action="store_true", help="Operator-only hardware/build diagnostics")
     args = parser.parse_args()
     try:
         if os.environ.get("NEUROSTUDIO_REQUIRE_LIMITS") == "1":
             from .worker_limits import enforced
             if not enforced():
                 raise RuntimeError("WORKER_LIMITS")
-        print(json.dumps(probe(cpu=args.cpu), allow_nan=False))
+        result = probe(cpu=args.cpu)
+        if args.details:
+            from .engine import accelerators
+            from .build_info import get_build_info
+            torch = accelerators.runtime()
+            devices = accelerators.available_devices(torch)
+            result.update(build=get_build_info(), devices=[accelerators.describe(d, torch) for d in devices],
+                          cuda_runtime=getattr(torch.version, "cuda", None), hip_runtime=getattr(torch.version, "hip", None))
+        print(json.dumps(result, allow_nan=False))
     except (RuntimeError, ValueError, ImportError, OSError, AssertionError) as error:
         import sys
         print("GPU_PROBE_FAILED: " + str(error), file=sys.stderr)

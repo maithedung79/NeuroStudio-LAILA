@@ -41,7 +41,7 @@ def build_server(output, wheel, *, wheelhouse=False):
             script.write_text(script.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
         (stage / "wheels").mkdir()
         shutil.copy2(wheel, stage / "wheels" / wheel.name)
-        locks = [ROOT / "src/neurostudio" / name for name in ("core-runtime.lock", "engine-base.lock")]
+        locks = [ROOT / "src/neurostudio" / name for name in ("core-runtime.lock", "engine-base.lock", "gpu-broker.lock")]
         (stage / "requirements.lock").write_text(
             "\n".join(path.read_text(encoding="utf-8") for path in locks), encoding="utf-8"
         )

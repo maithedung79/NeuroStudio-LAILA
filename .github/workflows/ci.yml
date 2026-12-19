@@ -80,7 +80,7 @@ jobs:
         run: uv sync --extra engine --extra dev --extra gpu-broker --locked
 
       - name: Lint Python with Ruff
-        run: uv run --no-sync ruff check src tests scripts hatch_build.py
+        run: uv run --no-sync ruff check src tests scripts packaging/worker/build.py hatch_build.py
 
       - name: Run Backend test suite (tabular-only)
         run: uv run --no-sync pytest -v
@@ -284,6 +284,9 @@ jobs:
           "$TORCH_PYTHON" -m pytest -v \
             tests/test_accelerators.py \
             tests/test_gpu_worker.py \
+            tests/test_gpu_health.py \
+            tests/test_worker_build.py \
+            tests/test_gpu_acceptance_tools.py \
             tests/test_hardware_inventory.py \
             tests/test_web2_compute_quota.py \
             tests/test_local4a_exploration_learning.py \
