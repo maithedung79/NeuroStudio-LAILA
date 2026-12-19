@@ -88,6 +88,7 @@ def test_server_rejects_stale_wheel_and_modified_installer_files(tmp_path):
     with zipfile.ZipFile(result["path"]) as archive:
         archive.extractall(folder)
         assert not any("studio.db" in name or ".auth-key" in name for name in archive.namelist())
+        assert b"\r\n" not in archive.read("start-server.sh")
     verify = [sys.executable, str(folder / "install.py"), "--verify-only"]
     assert subprocess.run(verify, capture_output=True).returncode == 0
     (folder / "start-server.sh").write_text("changed")
