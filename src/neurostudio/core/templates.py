@@ -30,7 +30,7 @@ def template(name="iris"):
             backend="torch",
             classes=3,
             data={"dataset_id": "iris", "target": "target", "input_mode": "tabular"},
-            training={"epochs": 8, "batch_size": 16, "learning_rate": 0.01, "device": "cpu"},
+            training={"epochs": 8, "batch_size": 16, "learning_rate": 0.01, "device": "auto"},
             graphs=[
                 data,
                 chain(
@@ -52,7 +52,7 @@ def template(name="iris"):
             backend="torch",
             classes=3,
             data={"dataset_id": "iris", "target": "target", "input_mode": "sequence_cl"},
-            training={"epochs": 8, "batch_size": 16, "learning_rate": 0.01, "device": "cpu"},
+            training={"epochs": 8, "batch_size": 16, "learning_rate": 0.01, "device": "auto"},
             graphs=[
                 data,
                 chain(
@@ -125,7 +125,7 @@ def template(name="iris"):
             backend="torch",
             classes=3,
             data={"dataset_id": "iris", "target": "target", "input_mode": "tabular"},
-            training={"epochs": 8, "batch_size": 16, "learning_rate": 0.01, "device": "cpu"},
+            training={"epochs": 8, "batch_size": 16, "learning_rate": 0.01, "device": "auto"},
             graphs=[data, {"kind": "model", "nodes": nodes, "edges": edges}, exp],
         )
     if name == "iris_concat_mlp":
@@ -154,7 +154,7 @@ def template(name="iris"):
             backend="torch",
             classes=3,
             data={"dataset_id": "iris", "target": "target", "input_mode": "tabular"},
-            training={"epochs": 8, "batch_size": 16, "learning_rate": 0.01, "device": "cpu"},
+            training={"epochs": 8, "batch_size": 16, "learning_rate": 0.01, "device": "auto"},
             graphs=[data, {"kind": "model", "nodes": nodes, "edges": edges}, exp],
         )
     if name == "diabetes_mlp":
@@ -168,7 +168,7 @@ def template(name="iris"):
                 "epochs": 10,
                 "batch_size": 32,
                 "learning_rate": 0.02,
-                "device": "cpu",
+                "device": "auto",
                 "loss": "mse",
                 "metrics": ["rmse", "mae", "r2"],
                 "primary_metric": "rmse",
@@ -201,7 +201,7 @@ def template(name="iris"):
                 "epochs": 10,
                 "batch_size": 32,
                 "learning_rate": 0.02,
-                "device": "cpu",
+                "device": "auto",
                 "loss": "huber",
                 "metrics": ["rmse", "mae", "r2"],
                 "primary_metric": "rmse",

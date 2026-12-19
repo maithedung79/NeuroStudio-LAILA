@@ -264,7 +264,7 @@ export function TaskConfigForm({
           list="task-devices"
           value={config.device}
           required
-          pattern="auto|cpu|cuda:[0-9]+"
+          pattern="auto|cpu|mps|(cuda|rocm|xpu):[0-9]+"
           onChange={(e) => updateField('device', e.target.value)}
         />
         <datalist id="task-devices">
@@ -272,6 +272,9 @@ export function TaskConfigForm({
           <option value="cpu" />
           <option value="cuda:0" />
           <option value="cuda:1" />
+          <option value="rocm:0" />
+          <option value="xpu:0" />
+          <option value="mps" />
         </datalist>
       </label>
       {renderNumberField('memory_fraction', t('Giới hạn VRAM · tỷ lệ tổng bộ nhớ GPU'), 0.05, 0.9, 0.05)}

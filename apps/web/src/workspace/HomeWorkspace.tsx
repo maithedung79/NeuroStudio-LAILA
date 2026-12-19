@@ -43,6 +43,7 @@ export interface HomeWorkspaceProps {
   conflict: boolean;
   importing: boolean;
   tabularOnly: boolean;
+  torchEnabled?: boolean;
   workerOffline: boolean;
   templatesReady: boolean;
   draftRef: MutableRefObject<Project | null>;
@@ -89,6 +90,7 @@ export function HomeWorkspace({
   conflict,
   importing,
   tabularOnly,
+  torchEnabled,
   workerOffline,
   draftRef,
   pageRef,
@@ -208,7 +210,7 @@ export function HomeWorkspace({
           history={(entry) => showHistory(entry as SavedProjectRecord)}
           importProject={() => projectImportRef.current?.click()}
         />
-        <DemoGallery tabularOnly={tabularOnly} onCreate={create} busy={busy || !templatesReady} />
+        <DemoGallery tabularOnly={tabularOnly} torchEnabled={torchEnabled} onCreate={create} busy={busy || !templatesReady} />
         <section className="card custom-import">
           <div>
             <h2>{t('Dùng dữ liệu của bạn')}</h2>

@@ -56,6 +56,14 @@ class Supervisor:
             return False
         return not self.worker_socket or broker_client.available(self.worker_socket)
 
+    def worker_capabilities(self):
+        if self.worker_socket:
+            value = broker_client.capabilities(self.worker_socket)
+            if value:
+                self._last_worker_capabilities = value
+            return value or getattr(self, '_last_worker_capabilities', {'profile': 'tabular'})
+        return {'profile': 'tabular'}
+
     def start(self):
         # Workspace lock in launcher prevents multiple owners. A previous supervisor owns no surviving processes:
         # recovery records include PID + creation time to avoid PID-reuse kills.
@@ -93,8 +101,9 @@ class Supervisor:
 
     def submit(self,workspace,kind,spec,project_id=None,parent=None,key=None):
         from .storage import Conflict
+        profile = self.worker_capabilities()['profile'] if self.worker_socket else 'tabular'
         if self.isolated:
-            docker_worker.validate_task(kind, spec)
+            docker_worker.validate_task(kind, spec, profile=profile)
         if self.require_service and not self.worker_available():
             from .operations import WorkerUnavailable
             raise WorkerUnavailable()
@@ -103,7 +112,7 @@ class Supervisor:
             self.check_export_space(kind, parent)
         with self.operation_lock:
             if read_json(self.root/'setup.json',{}).get('state')=='RUNNING':raise Conflict('Đang cài môi trường, vui lòng chờ.')
-            job=workspace.enqueue(kind,spec,project_id,parent,key)
+            job=workspace.enqueue(kind,spec,project_id,parent,key,resource='gpu' if profile == 'torch-gpu' else 'cpu')
             out=self.directory(job['id']);out.mkdir(parents=True,exist_ok=True)
             if job['state']!='QUEUED' or (out/'ready').exists():return job
             task=dict(spec,kind=kind,run_id=job['id'],project_id=project_id,parent_run=parent)
@@ -182,7 +191,16 @@ class Supervisor:
                 exec_began = time.monotonic()
                 if self.worker_socket:
                     try:
-                        state, message = broker_client.execute(self.worker_socket, workspace, job, self.halt)
+                        capabilities = self.worker_capabilities()
+                        profile = capabilities['profile']
+                        if job.get('compute_resource') == 'gpu':
+                            if profile != 'torch-gpu':
+                                raise ValueError('WORKER_PROFILE_CHANGED: Tác vụ GPU không được chuyển sang CPU.')
+                            with workspace.connect(snapshot=True) as db:
+                                quota.check_compute(db, workspace, resource='gpu')
+                        state, message = broker_client.execute(self.worker_socket, workspace, job, self.halt,profile=profile,expected_backend=capabilities.get('backend'))
+                    except quota.GpuQuotaExceeded as error:
+                        state,message='FAILED',str(error)
                     except quota.StorageFull:
                         raise
                     except Exception:
@@ -192,8 +210,8 @@ class Supervisor:
                             state, message = "CANCELLED", None
                         else:
                             import logging
-                            logging.getLogger(__name__).exception("CPU broker job failed")
-                            state, message = "FAILED", "WORKER_UNAVAILABLE: Không thể nhận kết quả từ dịch vụ CPU."
+                            logging.getLogger(__name__).exception("Broker job failed")
+                            state, message = "FAILED", "WORKER_UNAVAILABLE: Không thể nhận kết quả từ dịch vụ huấn luyện."
                     if state == "COMPLETED" and job["kind"] == "evaluate":
                         self.record_test(job)
                     atomic_json(out / 'status.json', {'state': state, 'message': message})

@@ -100,7 +100,7 @@ export function TrainLab({
   return (
     <>
       <div className={'training-layout' + (run ? ' has-run' : '')}>
-        <TrainingSettings draft={draft} edit={edit} registry={registry} gpus={gpuOptions} />
+        <TrainingSettings draft={draft} edit={edit} registry={registry} gpus={gpuOptions} workerProfile={system?.engine_profile} acceleratorBackend={system?.accelerator_backend} />
         <div id="training-log" tabIndex={-1} className="training-main">
           <section className="run-status card" role="status">
             <div>

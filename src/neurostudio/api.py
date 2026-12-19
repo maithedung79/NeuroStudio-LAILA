@@ -143,6 +143,7 @@ def create_app(
     if accounts:
         quota.Limits.configured()
         quota.ComputeLimits.configured()
+        quota.ComputeLimits.configured('gpu')
         workspace.include_router(account_data.router)
         workspace.include_router(personal_data.router)
 
@@ -272,7 +273,7 @@ def create_app(
         retry_after = max(1, math.ceil((error.reset_at or time.time()) - time.time()))
         return JSONResponse(
             {
-                'code': 'CPU_QUOTA_EXCEEDED',
+                'code': error.resource + '_QUOTA_EXCEEDED',
                 'detail': str(error),
                 'used_seconds': error.used_seconds,
                 'limit_seconds': error.limit_seconds,
@@ -314,16 +315,21 @@ def create_app(
                         if event['type']=='download':progress=event['data'];break
                     except ValueError:pass
         if supervisor.isolated:
+            capability = supervisor.worker_capabilities()
+            worker_profile = capability['profile']
+            ready = supervisor.worker_available()
             return dict(
-                version=__version__, build=get_build_info(), progress=progress, torch_version=None,
-                engine_profile="tabular", engine_ready=supervisor.worker_available(),
-                engine_torch=False, engine_nlp=False, data_directory=None, engine_python=None,
-                worker_mode="docker-cpu", worker_service=bool(supervisor.worker_socket),
+                version=__version__, build=get_build_info(), progress=progress, torch_version=capability.get('torch_version'),
+                engine_profile=worker_profile, engine_ready=ready,
+                engine_torch=ready and worker_profile in {'torch-cpu','torch-gpu'}, engine_nlp=False, data_directory=None, engine_python=None,
+                worker_mode="docker-gpu" if worker_profile == 'torch-gpu' else "docker-cpu", worker_service=bool(supervisor.worker_socket),
+                accelerator_backend=capability.get('backend','cpu'),gpu_memory_limit_mib=capability.get('memory_mib'),gpu_fallback_reason=capability.get('gpu_fallback_reason'),
                 queue=store.queue_usage(),
                 local_active_jobs=None if accounts else store.active_job_count(),
                 installation_profile=None if accounts else get_installation_profile(),
                 queue_position=supervisor.queue_position(store.owner_id),
                 compute=store.compute_usage(),
+                gpu_compute=store.compute_usage(resource='gpu'),
                 active_job=active,
                 disk_free_gb=round(shutil.disk_usage(store.root).free/1024**3, 2), setup={"state": "IDLE"},
             )

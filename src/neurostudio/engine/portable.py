@@ -24,9 +24,10 @@ except ImportError:
 
 
 if __package__:
-    from . import tabular_inference
+    from . import tabular_inference, accelerators
 else:  # Generated projects place the module beside runtime.py.
     import tabular_inference
+    import accelerators
 
 
 # Keep the original helpers importable by callers of the portable runtime.
@@ -110,7 +111,7 @@ def seed_all(seed, deterministic=True, include_torch=True):
     try:
         import torch
         torch.manual_seed(seed)
-        if torch.cuda.is_available(): torch.cuda.manual_seed_all(seed)
+        accelerators.seed_all(seed, torch)
         torch.use_deterministic_algorithms(deterministic, warn_only=True)
         torch.backends.cudnn.benchmark = not deterministic
     except ImportError:
@@ -354,29 +355,8 @@ def build_model(spec):
     return DAG()
 
 
-def choose_device(requested, model_factory=None):
-    import torch
-    if requested=='cpu': return torch.device('cpu'), None
-    failures=[]
-    try:
-        if not torch.cuda.is_available():raise RuntimeError('CUDA không khả dụng trong PyTorch environment này.')
-        if requested=='auto':
-            candidates=list(range(torch.cuda.device_count()))
-            try:candidates.sort(key=lambda i:torch.cuda.mem_get_info(i)[0],reverse=True)
-            except RuntimeError:pass
-        else:candidates=[int(requested.split(':')[1])]
-        for index in candidates:
-            try:
-                d=torch.device(f'cuda:{index}')
-                a=torch.ones((4,4),device=d,requires_grad=True);(a@a).sum().backward();torch.cuda.synchronize(d)
-                return d,None
-            except (RuntimeError,AssertionError) as e:
-                failures.append(str(e))
-                if requested!='auto':raise
-        raise RuntimeError('; '.join(failures) or 'Không có CUDA device dùng được.')
-    except (RuntimeError,AssertionError) as e:
-        if requested!='auto':raise RuntimeError(f'GPU_UNAVAILABLE: {e}') from e
-        return torch.device('cpu'),str(e)
+def choose_device(requested, model_factory=None, *, fraction=.2):
+    return accelerators.choose_device(requested,fraction=fraction)
 
 
 def image_data(spec, descriptor, train_augmentation=False):
@@ -628,13 +608,11 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
             val_ds=TensorDataset(torch.from_numpy(x_val),torch.from_numpy(y[splits["validation"]]).to(y_dtype))
             dump(out/"sample.json",example_rows(frame.columns,feature_dtypes))
         dump(out/"splits.json",splits)
-        device,reason=choose_device("cpu" if force_cpu_reason else t["device"])
+        device,reason=choose_device("cpu" if force_cpu_reason else t["device"],fraction=t.get('gpu_memory_fraction',.2))
         if force_cpu_reason:reason=force_cpu_reason
-        if device.type=="cuda":
-            torch.cuda.set_device(device)
-            fraction=t.get('gpu_memory_fraction',.2);free,total=torch.cuda.mem_get_info(device)
-            if free<total*fraction+512*1024**2:raise RuntimeError('GPU_MEMORY_BUDGET: VRAM trống không đủ ngân sách đã chọn. Chọn GPU khác, giảm giới hạn hoặc dùng CPU.')
-            torch.cuda.set_per_process_memory_fraction(fraction,device)
+        if device.type != "cpu":
+            accelerators.configure_memory(device,t.get('gpu_memory_fraction',.2))
+            accelerators.reset_peak(device)
         if device.type=='cpu' and spec.get('resource_estimate'):
             try:
                 import psutil
@@ -646,30 +624,30 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
         model=build_model(spec).to(device);loss_fn=lambda prediction,target:loss_value(prediction,target,t,task_name)
         # A probe must not update BatchNorm running statistics or consume training RNG.
         buffers={key:value.detach().cpu().clone() for key,value in model.named_buffers()}
-        cpu_rng=torch.get_rng_state();cuda_rng=torch.cuda.get_rng_state(device) if device.type=='cuda' else None
+        cpu_rng=torch.get_rng_state();device_rng=accelerators.rng_state(device)
         if t.get('drop_last') and len(splits['train'])<t['batch_size']:raise ValueError('BATCH_SIZE: Training split is smaller than batch_size with drop_last enabled.')
         # Forward/backward preflight. Shape/data errors propagate; do not treat them as GPU failures.
         probe_count=min(len(train_ds),min(t['batch_size'],4))
         x0,y0=next(iter(DataLoader(Subset(train_ds,list(range(probe_count))),batch_size=max(1,probe_count))))
         try:
             loss_fn(model(x0.to(device)),y0.to(device)).backward()
-            if device.type=="cuda":torch.cuda.synchronize(device)
+            accelerators.synchronize(device)
         except MemoryError as e:
             raise ValueError("MEMORY_BUDGET: Không đủ RAM cho cấu hình mạng và batch size hiện tại. Hãy giảm batch size, image size hoặc số kênh.") from e
-        except torch.cuda.OutOfMemoryError:raise RuntimeError("CUDA_OOM: Giảm batch size hoặc chọn CPU.")
+        except torch.OutOfMemoryError:raise RuntimeError("GPU_OOM: Giảm batch size hoặc chọn CPU.")
         except RuntimeError as e:
-            device_failures=("no kernel image", "invalid device function", "cuda driver", "cudnn_status_not_supported", "cuda error: initialization error")
-            if device.type=="cuda" and t["device"]=="auto" and any(k in str(e).lower() for k in device_failures):
+            device_failures=("no kernel image", "invalid device function", "cuda driver", "cudnn_status_not_supported", "cuda error: initialization error", "not implemented for 'mps'", "not currently implemented for the mps", "xpu device", "hip error")
+            if device.type!="cpu" and t["device"]=="auto" and not accelerators.isolated_gpu() and any(k in str(e).lower() for k in device_failures):
                 raise GPUPreflightError(str(e)) from e
             raise
         finally:
             with torch.no_grad():
                 for key,value in model.named_buffers():value.copy_(buffers[key])
             torch.set_rng_state(cpu_rng)
-            if cuda_rng is not None:torch.cuda.set_rng_state(cuda_rng,device)
+            accelerators.restore_rng(device,device_rng)
         model.zero_grad(set_to_none=True)
-        amp=t["precision"]=="amp" and device.type=="cuda"
-        manifest.update(effective_device=str(device),fallback_reason=reason,precision="amp-fp16" if amp else "fp32",split_hash=digest(splits),labels=labels,
+        amp=t["precision"]=="amp" and device.type in {"cuda","xpu"}
+        manifest.update(effective_device=str(device),accelerator_backend=accelerators.backend(device),fallback_reason=reason,precision="amp-fp16" if amp else "fp32",split_hash=digest(splits),labels=labels,
                         gpu_memory_fraction=t.get("gpu_memory_fraction",.2),parameters=sum(p.numel() for p in model.parameters()),deterministic=t["deterministic"],resume_from=str(resume) if resume else None,**extra_manifest)
         dump(out/"manifest.json",manifest);emit("device",manifest)
         constructors={"SGD":torch.optim.SGD,"Adam":torch.optim.Adam,"AdamW":torch.optim.AdamW,"RMSprop":torch.optim.RMSprop,"Adagrad":torch.optim.Adagrad}
@@ -687,7 +665,7 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
         if t["scheduler"]=="CosineAnnealingLR":scheduler=torch.optim.lr_scheduler.CosineAnnealingLR(optimizer,T_max=t["epochs"],eta_min=t.get("min_lr",0))
         if t['scheduler']=='ExponentialLR':scheduler=torch.optim.lr_scheduler.ExponentialLR(optimizer,gamma=t['gamma'])
         if t['scheduler']=='ReduceLROnPlateau':scheduler=torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer,mode='min',factor=t['gamma'],patience=t.get('scheduler_patience',3),min_lr=t.get('min_lr',0))
-        scaler=torch.amp.GradScaler("cuda",enabled=amp)
+        scaler=torch.amp.GradScaler(device.type if amp else "cuda",enabled=amp)
         generator=torch.Generator().manual_seed(t["seed"])
         start_epoch=0;best=-float('inf');bad=0;best_epoch=None
         if resume:
@@ -722,9 +700,12 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
             if start_epoch >= t["epochs"]:
                 raise ValueError(f"RESUME_COMPLETED: Checkpoint đã chạy đủ {start_epoch}/{t['epochs']} epoch. Tăng số epochs lớn hơn {start_epoch} hoặc bắt đầu lần chạy mới.")
             generator.set_state(state["loader_rng"].cpu());torch.set_rng_state(state["torch_rng"].cpu());np.random.set_state(state["numpy_rng"]);random.setstate(state["python_rng"])
-            if device.type=="cuda" and state.get("cuda_rng"):torch.cuda.set_rng_state_all(state["cuda_rng"][:torch.cuda.device_count()])
+            if state.get("accelerator_rng"):
+                accelerators.restore_rng(device,state["accelerator_rng"])
+            elif device.type=="cuda" and state.get("cuda_rng"):
+                torch.cuda.set_rng_state_all(state["cuda_rng"][:torch.cuda.device_count()])
         # workers=0 provides epoch-boundary replay; multi-worker seeds follow DataLoader generator.
-        kwargs=dict(batch_size=t["batch_size"],num_workers=t["loader_workers"],pin_memory=device.type=="cuda")
+        kwargs=dict(batch_size=t["batch_size"],num_workers=t["loader_workers"],pin_memory=device.type in {"cuda","xpu"})
         if t["loader_workers"]>0:kwargs["multiprocessing_context"]="spawn"
         train_loader=DataLoader(train_ds,shuffle=True,generator=generator,drop_last=t.get('drop_last',False),**kwargs)
         val_loader=DataLoader(val_ds,shuffle=False,**kwargs)
@@ -743,13 +724,13 @@ def train(spec, descriptor, out, emit=lambda *args:None, control=lambda:None, st
                 if improved:best=score;bad=0;best_epoch=epoch+1
                 else:bad+=1
                 state=dict(backend_version=torch.__version__,model=model.state_dict(),optimizer=optimizer.state_dict(),scheduler=scheduler.state_dict() if scheduler else None,scaler=scaler.state_dict(),epoch=epoch+1,best=best,bad=bad,best_epoch=best_epoch,
-                    torch_rng=torch.get_rng_state(),cuda_rng=torch.cuda.get_rng_state_all() if device.type=="cuda" else None,numpy_rng=np.random.get_state(),python_rng=random.getstate(),loader_rng=generator.get_state(),
+                    torch_rng=torch.get_rng_state(),cuda_rng=torch.cuda.get_rng_state_all() if device.type=="cuda" else None,accelerator_rng=accelerators.rng_state(device),numpy_rng=np.random.get_state(),python_rng=random.getstate(),loader_rng=generator.get_state(),
                     spec_hash=digest(spec),execution_hash=execution_digest(spec),dataset_hash=descriptor.get("hash"),split_hash=digest(splits))
                 atomic_torch_save(out/"last.pt",state)
                 if improved:atomic_torch_save(out/"best.pt",state)
                 metric_event=dict(epoch=epoch+1,train_loss=tr["loss"],val_loss=va["loss"],train_metrics=tr,validation=va,primary_metric=t.get("primary_metric") or ("rmse" if is_regression else "accuracy"),lr=lr,
                     elapsed=time.monotonic()-started,epoch_seconds=time.monotonic()-tick,samples_per_second=tr["samples"]/max(time.monotonic()-tick,0.001),
-                    ram_mb=process_ram(),vram_mb=torch.cuda.max_memory_allocated(device)/1024**2 if device.type=="cuda" else None)
+                    ram_mb=process_ram(),vram_mb=accelerators.memory_used(device,peak=True)/1024**2 if device.type!="cpu" else None)
                 if is_regression:
                     metric_event.update(train_r2=tr["r2"],val_r2=va["r2"],val_rmse=va["rmse"],val_mae=va["mae"])
                 else:

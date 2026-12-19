@@ -134,8 +134,8 @@ export function BatchPredict({api,run,offline}:{api:StudioApi;run:RunDetail;offl
         const errMessage=e instanceof Error?e.message:String(e);
         const msg=code==='JOB_LIMIT_REACHED'
           ?tr('Hàng đợi tài khoản đã đầy (tối đa 3 tác vụ). Bạn vẫn có thể tải phần kết quả đã xử lý hoặc thử lại sau khi tác vụ kết thúc.','Your account queue is full (up to 3 active jobs). You can download partial results or retry once a job finishes.')
-          :code==='CPU_QUOTA_EXCEEDED'
-          ?computeQuotaMessage(getLanguage()==='en',resetAt)
+          :code==='CPU_QUOTA_EXCEEDED'||code==='GPU_QUOTA_EXCEEDED'
+          ?computeQuotaMessage(getLanguage()==='en',resetAt,code.startsWith('GPU')?'GPU':'CPU')
           :code==='WORKER_UNAVAILABLE'
           ?tr('Dịch vụ CPU đang tạm dừng. Bạn vẫn có thể tải phần kết quả đã xử lý hoặc thử lại sau.','CPU service is offline. You can download partial results or retry later.')
           :code==='STORAGE_LIMIT'

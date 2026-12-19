@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import {acceleratorLabel} from './deviceOptions';
 import {
   Activity,
   BookOpen,
@@ -237,22 +238,24 @@ export function WorkspaceHeader({
 export function Environment({
   system,
 }: {
-  system: { worker_mode?: string; engine_ready: boolean; engine_torch: boolean; engine_nlp: boolean; torch_version?: string };
+  system: { worker_mode?: string; engine_ready: boolean; engine_torch: boolean; engine_nlp: boolean; torch_version?: string; accelerator_backend?:string; gpu_memory_limit_mib?:number|null; gpu_fallback_reason?:string|null };
 }) {
   const en = getLanguage() === 'en';
-  const isolated = system.worker_mode === 'docker-cpu';
+  const isolated = system.worker_mode === 'docker-cpu'||system.worker_mode==='docker-gpu';
   return (
     <div className="content environment-page">
       <div className="eyebrow">NEURO STUDIO</div>
       <h1>{en ? 'Training environment' : 'Môi trường huấn luyện'}</h1>
       <p className="subtitle">
         {isolated
-          ? (en ? 'Each tabular job runs in a separate CPU container without network access.' : 'Mỗi tác vụ dữ liệu bảng chạy trong một container CPU riêng và không kết nối mạng.')
+          ? (en ? 'Each tabular job runs in a separate container without network access.' : 'Mỗi tác vụ dữ liệu bảng chạy trong một container riêng và không kết nối mạng.')
           : en
           ? 'The server runs your projects with the tools below.'
           : 'Máy chủ dùng các công cụ dưới đây để chạy dự án của bạn.'}
       </p>
       <section className="card">
+        {isolated&&<p className="worker-accelerator">{acceleratorLabel(system.accelerator_backend)}{system.gpu_memory_limit_mib?` · ${system.gpu_memory_limit_mib} MiB`:''}</p>}
+        {system.gpu_fallback_reason&&<p role="status">{en?'No compatible GPU passed the runtime check. This worker is using CPU.':'Chưa có GPU tương thích vượt qua kiểm tra runtime. Worker đang dùng CPU.'}</p>}
         {[
           ['scikit-learn · Iris, Diabetes, CSV', system.engine_ready],
           ['PyTorch ' + (system.torch_version || ''), system.engine_torch],
@@ -269,8 +272,8 @@ export function Environment({
         ))}
         <p>
           {isolated
-            ? (en ? 'This server supports built-in models for tabular data. Contact the operator if the CPU service stays offline.'
-                  : 'Máy chủ hỗ trợ mô hình có sẵn cho dữ liệu bảng. Nếu dịch vụ CPU dừng lâu, hãy báo cho người quản lý.')
+            ? (en ? 'This server supports built-in models for tabular data. Contact the operator if the worker stays offline.'
+                  : 'Máy chủ hỗ trợ mô hình có sẵn cho dữ liệu bảng. Nếu worker dừng lâu, hãy báo cho người quản lý.')
             : en
             ? 'To install an engine on your own computer, stop the server, start Neuro Studio with --local and open System & setup. On a shared server, contact the operator.'
             : 'Nếu dùng máy cá nhân, hãy dừng máy chủ, chạy Neuro Studio với --local rồi vào Máy & cài đặt để cài thêm công cụ. Nếu dùng máy chủ chung, hãy liên hệ người quản lý.'}

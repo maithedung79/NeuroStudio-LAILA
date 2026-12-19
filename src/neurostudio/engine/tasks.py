@@ -15,6 +15,11 @@ import time
 import unicodedata
 import wave
 
+if __package__:
+    from . import accelerators
+else:
+    import accelerators
+
 
 try:
     from .objectives import classification_metrics,add_custom,primary_score,loss_value,text_scores
@@ -594,22 +599,7 @@ def evaluate(model,rows,data,config,vocab,tokenizer,device,control=lambda:None):
 
 
 def select_device(requested,fraction):
-    import torch
-    reason=None
-    if requested=='cpu':return torch.device('cpu'),'Chọn CPU.'
-    try:
-        if not torch.cuda.is_available():raise RuntimeError('CUDA không khả dụng trong môi trường PyTorch.')
-        index=int(requested.split(':')[1]) if requested.startswith('cuda:') else max(range(torch.cuda.device_count()),key=lambda i:torch.cuda.mem_get_info(i)[0])
-        device=torch.device(f'cuda:{index}');free,total=torch.cuda.mem_get_info(device)
-        # Reserve at least 512 MB beyond this process budget. Never evict other processes.
-        if free<total*fraction+512*1024**2:raise RuntimeError('GPU không còn đủ bộ nhớ cho ngân sách đã chọn.')
-        torch.cuda.set_per_process_memory_fraction(fraction,device)
-        probe=torch.ones((8,8),device=device);(probe@probe).sum().item();del probe
-        return device,None
-    except Exception as e:
-        if requested!='auto':raise RuntimeError(f'GPU_PREFLIGHT: {e}') from e
-        reason=str(e)
-    return torch.device('cpu'),reason
+    return accelerators.choose_device(requested,fraction=fraction)
 
 
 def train(config,dataset_path,out,emit=lambda *args:None,control=lambda:None):
@@ -632,7 +622,7 @@ def train(config,dataset_path,out,emit=lambda *args:None,control=lambda:None):
         config={**config,'series_scaler':dict(mean=float(values.mean()),std=max(float(values.std()),1e-8),window=values.shape[1],horizon=horizon)}
     if config['task']=='time_series' and len(validation)<2 and (config.get('primary_metric')=='r2' or 'r2' in config.get('metrics',[])):raise ValueError('SERIES_R2_SAMPLES: R² cần ít nhất hai mẫu validation.')
     device,reason=select_device(config['device'],config['memory_fraction'])
-    if device.type=='cuda':torch.cuda.reset_peak_memory_stats(device)
+    accelerators.reset_peak(device)
     vocab=vocabulary(rows,config['max_vocab']) if config['model'] in ['bigru','transformer','causal_gru','seq2seq_gru'] else None
     if vocab:save_json(out/'vocabulary.json',vocab)
     save_json(out/'config.json',config);save_json(out/'labels.json',data['labels'])
@@ -647,7 +637,7 @@ def train(config,dataset_path,out,emit=lambda *args:None,control=lambda:None):
     options=dict(lr=config['learning_rate'],weight_decay=config['weight_decay'])
     if config['optimizer']=='SGD':options['momentum']=config['momentum']
     optimizer=getattr(torch.optim,config['optimizer'])(parameters,**options)
-    manifest=dict(completed=False,task=config['task'],labels=data['labels'],model=config['model'],effective_device=str(device),fallback_reason=reason,memory_fraction=config['memory_fraction'],trainable_parameters=sum(p.numel() for p in parameters),total_parameters=sum(p.numel() for p in model.parameters()),dataset_hash=data['manifest_hash'],versions={name:importlib.metadata.version(name) for name in ['torch','torchvision','safetensors','scikit-learn']},subset=bool(config.get('train_limit') or config.get('validation_limit')))
+    manifest=dict(completed=False,task=config['task'],labels=data['labels'],model=config['model'],effective_device=str(device),accelerator_backend=accelerators.backend(device),fallback_reason=reason,memory_fraction=config['memory_fraction'],trainable_parameters=sum(p.numel() for p in parameters),total_parameters=sum(p.numel() for p in model.parameters()),dataset_hash=data['manifest_hash'],versions={name:importlib.metadata.version(name) for name in ['torch','torchvision','safetensors','scikit-learn']},subset=bool(config.get('train_limit') or config.get('validation_limit')))
     if data.get('audio_audit'):manifest['audio_audit']=data['audio_audit']
     version_names=['numpy','pillow']+(['transformers','tokenizers','huggingface-hub','accelerate'] if config['model'] in ['bert_tiny','bert_tiny_lora','bert_base','distilbert','deberta','hf_classifier','gpt2','distilgpt2','hf_causal'] else [])+(['peft'] if config['model']=='bert_tiny_lora' else [])
     manifest['versions'].update({name:importlib.metadata.version(name) for name in version_names})
@@ -671,7 +661,7 @@ def train(config,dataset_path,out,emit=lambda *args:None,control=lambda:None):
                 n=len(y);training_loss+=loss.item()*n;samples+=n
             metrics,preview=evaluate(model,validation,data,config,vocab,tokenizer,device,control)
             score=primary_score(metrics,config,config['task'])
-            event=dict(epoch=epoch,train_loss=training_loss/max(1,samples),validation=metrics,elapsed_seconds=time.monotonic()-start,peak_vram_mb=torch.cuda.max_memory_allocated(device)/1024**2 if device.type=='cuda' else 0)
+            event=dict(epoch=epoch,train_loss=training_loss/max(1,samples),validation=metrics,elapsed_seconds=time.monotonic()-start,peak_vram_mb=accelerators.memory_used(device,peak=True)/1024**2 if device.type!='cpu' else 0)
             history.append(event);save_json(out/'history.json',history);emit('metrics',event)
             if score>best:
                 best=score;waiting=0
@@ -680,7 +670,7 @@ def train(config,dataset_path,out,emit=lambda *args:None,control=lambda:None):
                 save_json(out/'evaluation.json',metrics);save_json(out/'predictions.json',preview);manifest['best_epoch']=epoch
             else:waiting+=1
             if waiting>=config['patience']:break
-    except (MemoryError,torch.cuda.OutOfMemoryError) as e:
+    except (MemoryError,torch.OutOfMemoryError) as e:
         raise RuntimeError('MEMORY_BUDGET: Không đủ bộ nhớ RAM/VRAM để huấn luyện cấu hình này. Hãy giảm batch_size, image_size, hidden_size hoặc bật train_limit.') from e
     manifest.update(completed=True,epochs_completed=len(history),elapsed_seconds=time.monotonic()-start,peak_vram_mb=history[-1]['peak_vram_mb'],weights_sha256=digest(out/'model.safetensors'))
     save_json(out/'manifest.json',manifest)
@@ -782,7 +772,7 @@ def study(candidates,dataset_path,out,emit=lambda *args:None,control=lambda:None
         report=dict(trial=index+1,config=config,validation=metric,objective=objective,score=score,maximize=maximize,epochs_completed=manifest['epochs_completed'])
         reports.append(report);save_json(out/'result.json',dict(trials=reports,test_used=False,selection_split='validation',completed=False));emit('metrics',dict(trial=index+1,score=score,objective=objective))
         gc.collect()
-        if torch.cuda.is_available():torch.cuda.empty_cache()
+        accelerators.empty_cache(torch)
     best=max(reports,key=lambda r:r['score'] if r['maximize'] else -r['score'])
     result=dict(completed=True,trials=reports,best_config=best['config'],best_trial=best['trial'],test_used=False,selection_split='validation',note='Validation used to select hyperparameters; use the untouched test split only after final selection.')
     save_json(out/'result.json',result);return result

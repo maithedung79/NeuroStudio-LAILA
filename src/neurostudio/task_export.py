@@ -16,6 +16,8 @@ def export_task(run,destination):
     for folder in ['tokenizer','bert-config']:
         if (run/folder).is_dir():shutil.copytree(run/folder,artifacts/folder,dirs_exist_ok=True)
     shutil.copy2(tasks.__file__,dest/'runtime.py')
+    from .engine import accelerators
+    shutil.copy2(accelerators.__file__,dest/'accelerators.py')
     from .engine import objectives
     shutil.copy2(objectives.__file__,dest/'objectives.py')
     (dest/'inference.py').write_text('''import argparse,json,sys

@@ -12,14 +12,14 @@ from .docker_worker import validate_task
 from .util import atomic_json, read_json
 
 
-def compile_tabular(spec, dest, *, profile="tabular"):
+def compile_tabular(spec, dest, *, profile="tabular", kind="train"):
     from .compiler import compile_project
     from .core.schema import Project
 
     project = Project.model_validate(
         {k: v for k, v in spec.items() if k in Project.model_fields}
     )
-    validate_task("train", {"project": project.model_dump()}, profile=profile)
+    validate_task(kind, {"project": project.model_dump()}, profile=profile)
     compile_project(project, dest)
 
 
@@ -49,7 +49,7 @@ def execute(root: Path, reader, writer, kind: str, run_id: str, *, profile: str 
         parent_files = (
             wire.EXPLORATION_FILES
             if kind == "exploration_export"
-            else wire.TRAIN_FILES | {"study.json", "test-evaluation.json"}
+            else wire.PARENT_FILES
         )
         for name in files & parent_files:
             (inputs / name).replace(previous / name)
@@ -59,6 +59,7 @@ def execute(root: Path, reader, writer, kind: str, run_id: str, *, profile: str 
                 read_json(previous / "config.json"),
                 previous / "compiled-project",
                 profile=active_profile,
+                kind="export",
             )
     elif kind in {
         "export",
@@ -113,7 +114,21 @@ def main():
     kind, identifier = sys.argv[1:]
     with os.fdopen(os.dup(1), "wb") as writer:
         os.dup2(2, 1)
-        execute(Path("/work"), sys.stdin.buffer, writer, kind, identifier)
+        watchdog = None
+        if os.environ.get("NEUROSTUDIO_WORKER_PROFILE") == "torch-gpu":
+            from .gpu_worker import probe
+            from .engine.accelerators import start_watchdog
+            try:
+                probe()
+                watchdog = start_watchdog()
+            except (RuntimeError, ValueError, OSError, ImportError, AssertionError):
+                raise SystemExit(78)
+        try:
+            execute(Path("/work"), sys.stdin.buffer, writer, kind, identifier)
+        finally:
+            if watchdog:
+                watchdog[0].set()
+                watchdog[1].join(timeout=1)
 
 
 if __name__ == "__main__":

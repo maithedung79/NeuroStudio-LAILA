@@ -15,6 +15,7 @@ type Job = {
   state: string;
   created: number;
   compute_seconds?: number;
+  compute_resource?: 'cpu'|'gpu';
   error?: string | null;
   project_id?: string | null;
   project_revision?: number | null;
@@ -34,12 +35,13 @@ type Props = {
   queue?: { active: number; limit: number } | null;
   queuePosition?: number | null;
   compute?: ComputeUsage | null;
+  gpuCompute?:ComputeUsage|null;
   onError: (error: unknown) => void;
   onOpenRun?: (job: Job) => void;
   onRetryRun?: (job: Job) => void;
 };
 
-export function TaskManager({ api, jobs, onError, queue, queuePosition, compute, onOpenRun, onRetryRun }: Props) {
+export function TaskManager({ api, jobs, onError, queue, queuePosition, compute, gpuCompute, onOpenRun, onRetryRun }: Props) {
   const en = getLanguage() === 'en';
   const [usage, setUsage] = useState<Resources | null>(null);
   const [filter, setFilter] = useState('active');
@@ -134,6 +136,11 @@ export function TaskManager({ api, jobs, onError, queue, queuePosition, compute,
         </div>
       )}
     </div>
+    {gpuCompute&&<section className="card gpu-compute-summary">
+      <h3>{en?'GPU slot quota':'Hạn mức thời gian GPU'}</h3>
+      <p>{formatComputeDuration(gpuCompute.used_seconds,en)} / {formatComputeDuration(gpuCompute.limit_seconds,en)} · {en?'Remaining: ':'Còn lại: '}{formatComputeDuration(gpuCompute.remaining_seconds,en)}</p>
+      {gpuCompute.reset_at&&<p>{en?'Resets: ':'Hồi hạn mức: '}{formatResetTime(gpuCompute.reset_at,en)}</p>}
+    </section>}
     <section className="card">
       <div className="section-head">
         <h2>
@@ -171,7 +178,7 @@ export function TaskManager({ api, jobs, onError, queue, queuePosition, compute,
             {job.error && <p className="error-text">{t(job.error)}</p>}</td>
           <td>{t(statusNames[job.state] || job.state)}
             {typeof job.compute_seconds === 'number' && job.compute_seconds > 0 && (
-              <div className="fine">CPU: {formatComputeDuration(job.compute_seconds, en)}</div>
+              <div className="fine">{job.compute_resource==='gpu'?'GPU slot':'CPU'}: {formatComputeDuration(job.compute_seconds, en)}</div>
             )}
           </td>
           <td>{new Date(job.created * 1000).toLocaleString(en ? 'en-US' : 'vi-VN')}</td>

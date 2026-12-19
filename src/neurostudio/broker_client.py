@@ -28,15 +28,40 @@ def connect(path, timeout=5):
 
 
 def available(path) -> bool:
+    return capabilities(path) is not None
+
+
+def capabilities(path):
     if not hasattr(socket, "AF_UNIX"):
-        return False
+        return None
     try:
         with connect(path, timeout=1) as (_, reader, writer):
             wire.send(writer, {"v": 1, "op": "ping"})
             reply = wire.receive(reader, 1024)
-            return isinstance(reply, dict) and reply.get("v") == 1 and reply.get("ready") is True
+            if reply.get("v") != 1 or reply.get("ready") is not True:
+                return None
+            profile = reply.get("profile", "tabular")
+            if profile not in wire.WORKER_PROFILES:
+                return None
+            value = {"profile": profile}
+            if profile != "tabular":
+                version = reply.get("torch_version")
+                if not isinstance(version, str) or len(version) > 80:
+                    return None
+                value["torch_version"] = version
+                value["backend"] = reply.get("backend")
+                if profile == "torch-gpu":
+                    memory = reply.get("memory_mib")
+                    if value["backend"] not in {"cuda", "rocm", "xpu"} or type(memory) is not int or not 64 <= memory <= 1024**2:
+                        return None
+                    value["memory_mib"] = memory
+                elif value["backend"] != "cpu":
+                    return None
+                if reply.get("gpu_fallback_reason") == "GPU_NOT_AVAILABLE":
+                    value["gpu_fallback_reason"] = "GPU_NOT_AVAILABLE"
+            return value
     except (OSError, EOFError, ValueError):
-        return False
+        return None
 
 
 def prepare(workspace, job, *, profile="tabular"):
@@ -66,7 +91,7 @@ def prepare(workspace, job, *, profile="tabular"):
         else:
             if (
                 source["kind"] != "train"
-                or source["spec"]["project"]["backend"] != "sklearn"
+                or source["spec"]["project"]["backend"] not in ({"sklearn", "torch"} if profile in {"torch-cpu", "torch-gpu"} else {"sklearn"})
             ):
                 raise ValueError("WORKER_PARENT")
             if kind != "study":
@@ -74,7 +99,7 @@ def prepare(workspace, job, *, profile="tabular"):
                     {
                         n: folder / n
                         for n in (
-                            wire.TRAIN_FILES | {"study.json", "test-evaluation.json"}
+                            wire.PARENT_FILES
                         )
                         if (folder / n).is_file()
                     }
@@ -101,7 +126,7 @@ def prepare(workspace, job, *, profile="tabular"):
     return task, files
 
 
-def validate_result(workspace, job, stage, files):
+def validate_result(workspace, job, stage, files, *, profile="tabular", expected_backend=None):
     kind, spec = job["kind"], job["spec"]
     expected = {"result.json"}
     if kind == "train":
@@ -140,6 +165,11 @@ def validate_result(workspace, job, stage, files):
             or read_json(stage / "config.json") != spec["project"]
         ):
             raise ValueError("WORKER_MANIFEST")
+        if profile == "torch-gpu" and spec["project"]["backend"] == "torch":
+            backend = manifest.get("accelerator_backend")
+            expected_device = "xpu:0" if backend == "xpu" else "cuda:0"
+            if backend not in {"cuda", "rocm", "xpu"} or manifest.get("effective_device") != expected_device or expected_backend and backend != expected_backend:
+                raise ValueError("WORKER_GPU_MANIFEST")
     elif kind == "exploration":
         cfg = read_json(stage / "config.json")
         if (
@@ -270,7 +300,7 @@ def event_stream(reader, out, workspace, job):
             log.flush()
 
 
-def execute(path, workspace, job, halt, *, profile="tabular"):
+def execute(path, workspace, job, halt, *, profile="tabular", expected_backend=None):
     out = docker_worker.child(workspace.root.resolve(), "runs", job["id"])
     task, files = prepare(workspace, job, profile=profile)
     duration = task.get(
@@ -297,6 +327,7 @@ def execute(path, workspace, job, halt, *, profile="tabular"):
         peer.settimeout(timeout + 60)
         finished = threading.Event()
         cancelled = threading.Event()
+        quota_exhausted = threading.Event()
 
         def watch():
             last_beat = 0.0
@@ -316,6 +347,12 @@ def execute(path, workspace, job, halt, *, profile="tabular"):
                     last_beat = 0.0
                     try:
                         workspace.heartbeat(job["id"])
+                        if job.get("compute_resource") == "gpu":
+                            usage = workspace.compute_usage(resource="gpu")
+                            if usage and usage["remaining_seconds"] <= 0:
+                                quota_exhausted.set()
+                                peer.shutdown(socket.SHUT_WR)
+                                return
                     except Exception:
                         pass
 
@@ -342,6 +379,8 @@ def execute(path, workspace, job, halt, *, profile="tabular"):
                 raise ValueError("WORKER_EXIT")
             if halt.is_set() or outcome.get("reason") == "shutdown":
                 return "INTERRUPTED", "WORKER_STOPPED"
+            if quota_exhausted.is_set() and workspace.job(job["id"])["state"] != "CANCEL_REQUESTED":
+                return "FAILED", "GPU_QUOTA_EXCEEDED: Đã hết thời gian GPU trong chu kỳ."
             if (
                 cancelled.is_set()
                 or workspace.job(job["id"])["state"] == "CANCEL_REQUESTED"
@@ -351,11 +390,15 @@ def execute(path, workspace, job, halt, *, profile="tabular"):
                 return "FAILED", "WORKER_TIMEOUT"
             if outcome.get("oom") is True:
                 return "FAILED", "WORKER_MEMORY"
+            if outcome.get("reason") == "gpu_unavailable":
+                return "FAILED", "GPU_UNAVAILABLE: Không thể khởi tạo GPU đã cấp; tác vụ không chuyển sang CPU."
+            if outcome.get("reason") == "gpu_memory":
+                return "FAILED", "GPU_MEMORY_BUDGET: Tác vụ đã vượt ngân sách bộ nhớ GPU."
             if outcome.get("code") != 0:
                 return "FAILED", "WORKER_EXIT"
             if state != "COMPLETED":
                 return "FAILED", message or "WORKER_FAILED"
-            data = validate_result(workspace, job, stage, received)
+            data = validate_result(workspace, job, stage, received,profile=profile,expected_backend=expected_backend)
             with workspace.connect(write=True) as db:
                 current = db.execute(
                     "SELECT state FROM jobs WHERE id=?", (job["id"],)

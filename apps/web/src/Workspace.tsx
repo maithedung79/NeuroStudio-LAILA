@@ -21,6 +21,7 @@ import { terminal } from './jobLabels';
 import { ContextHelp } from './ContextHelpPanel';
 import { classMinorityRatio, type HelpFacts } from './contextHelp';
 import { AutomlPanel } from './AutomlPanel';
+import {acceleratorLabel} from './deviceOptions';
 import { CsvPreflightDialog } from './CsvPreflightDialog';
 import { csvCheckKey, type CsvPreflight } from './csvPreflight';
 import { pollScheduler } from './pollScheduler';
@@ -1133,12 +1134,12 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
   );
 
   const nav = { user, labs, page, lab, navigate, setLab, count: projects.length, disabled: !draft || busy };
-  const tabularOnly = system?.worker_mode === 'docker-cpu';
+  const tabularOnly = system?.worker_mode === 'docker-cpu' || system?.worker_mode === 'docker-gpu';
   const workerOffline = tabularOnly && !system?.engine_ready;
   const device = workerOffline
-    ? txt('CPU tạm dừng', 'CPU offline')
+    ? txt('Worker tạm dừng', 'Worker offline')
     : tabularOnly
-      ? 'Docker · CPU'
+      ? 'Docker · '+acceleratorLabel(system?.accelerator_backend)
       : doctor && doctor.engine_python === system?.engine_python && doctor.device
         ? doctor.device
         : system?.engine_ready
@@ -1454,6 +1455,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
               conflict={conflict}
               importing={importing}
               tabularOnly={tabularOnly}
+              torchEnabled={!!system?.engine_torch}
               workerOffline={workerOffline}
               templatesReady={Object.keys(templates).length > 0}
               draftRef={draftRef}
@@ -1484,6 +1486,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
               queue={system?.queue}
               queuePosition={system?.queue_position}
               compute={system?.compute}
+              gpuCompute={system?.worker_mode==='docker-gpu'||(system?.gpu_compute?.used_seconds??0)>0?system?.gpu_compute:null}
               api={studioApi}
               jobs={jobs}
               onError={alertError}
@@ -1495,7 +1498,7 @@ export default function Workspace(props: WorkspaceSession & Preferences) {
             <section className="content">
               <h1>{txt('Máy chủ chỉ hỗ trợ dữ liệu bảng', 'This server runs tabular projects only')}</h1>
               <p className="subtitle">
-                {txt('Chọn mẫu Iris, Diabetes hoặc nhập CSV để huấn luyện bằng CPU.', 'Choose Iris, Diabetes or a CSV file to train on CPU.')}
+                {txt('Chọn mẫu Iris, Diabetes hoặc nhập CSV để huấn luyện với worker đã cấu hình.', 'Choose Iris, Diabetes or CSV to train with the configured worker.')}
               </p>
               <button className="primary" onClick={() => navigate('home')}>
                 {txt('Về dự án của tôi', 'My projects')}
