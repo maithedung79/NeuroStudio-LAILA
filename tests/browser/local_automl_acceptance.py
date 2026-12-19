@@ -30,8 +30,11 @@ print(json.dumps(ids))
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--python', type=Path, required=True)
+    parser.add_argument('--screenshots', type=Path)
     browser_options(parser)
     args = parser.parse_args()
+    if args.screenshots:
+        args.screenshots.mkdir(parents=True, exist_ok=True)
     python = str(args.python.absolute())
     with TemporaryDirectory(prefix='laila-automl-acceptance-') as tmp, sync_playwright() as pw:
         browser = launch_browser(pw, args)
@@ -127,6 +130,8 @@ def main():
                 select.select_option(newer[-2])
                 select.select_option(newer[-1])
                 expect(panel.get_by_text('Báo cáo chưa đầy đủ', exact=False)).to_be_visible(timeout=15000)
+                if args.screenshots:
+                    panel.screenshot(path=args.screenshots/'automl-partial.png')
                 expect(panel.get_by_role('button', name='Thử trong dự án mới')).to_have_count(1)
                 panel.get_by_role('button', name='Thử trong dự án mới').click()
                 dialog = page.get_by_role('dialog', name='Thử cấu hình trong bản sao')

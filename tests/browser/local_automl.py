@@ -10,7 +10,7 @@ from local_tabular_e2e import _start_and_wait_run
 from web_journey import DESKTOP, SMALL, browser_options, fits, free_port, launch_browser, nav, studio
 
 
-def check(page, python, root, regression, csv=False):
+def check(page, python, root, regression, csv=False, screenshots=None):
     with studio(python, root, free_port(), local=True) as url:
         page.goto(url)
         if csv:
@@ -34,6 +34,8 @@ def check(page, python, root, regression, csv=False):
         panel.get_by_label('Ứng viên tối đa').fill('2')
         panel.get_by_role('button',name='Xem trước AutoML').click()
         expect(panel).to_contain_text('Tối đa 6 fit',timeout=15000)
+        if screenshots and not regression and not csv:
+            panel.screenshot(path=screenshots/'automl-preview.png')
         assert len(api.get('runs').json())==len(before)
         submitted=[]
         def lost_job_ack(route):
@@ -48,6 +50,8 @@ def check(page, python, root, regression, csv=False):
         detail = api.wait_for_job({"id": submitted[0], "kind": "automl"}, timeout=30)
         print("AutoML terminal", detail["state"], (detail.get("result") or {}).get("reason"))
         expect(panel.get_by_role('button',name='Thử trong dự án mới')).to_have_count(2,timeout=30000)
+        if screenshots and not regression and not csv:
+            panel.screenshot(path=screenshots/'automl-ranking.png')
         jobs=api.get('runs').json()
         assert [job['id'] for job in jobs if job['kind']=='automl']==submitted
         page.set_viewport_size(SMALL)
@@ -61,6 +65,8 @@ def check(page, python, root, regression, csv=False):
         assert [fold['validation_hash'] for fold in folds[0]]==[fold['validation_hash'] for fold in folds[1]]
         panel.get_by_role('button',name='Thử trong dự án mới').first.click()
         dialog=page.get_by_role('dialog',name='Thử cấu hình trong bản sao')
+        if screenshots and not regression and not csv:
+            dialog.screenshot(path=screenshots/'automl-copy.png')
         def lost_copy_ack(route):
             response=route.fetch()
             assert response.ok
@@ -93,13 +99,16 @@ def check(page, python, root, regression, csv=False):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--python',type=Path,required=True)
+    parser.add_argument('--screenshots',type=Path)
     browser_options(parser)
     args=parser.parse_args()
+    if args.screenshots:
+        args.screenshots.mkdir(parents=True,exist_ok=True)
     with TemporaryDirectory(prefix='laila-automl-') as temp,sync_playwright() as pw:
         browser=launch_browser(pw,args)
         page=browser.new_page(viewport=DESKTOP,accept_downloads=True)
         for label,regression,csv in [('Iris',False,False),('Diabetes',True,False),('CSV',False,True)]:
-            check(page,str(args.python.absolute()),Path(temp)/label,regression,csv)
+            check(page,str(args.python.absolute()),Path(temp)/label,regression,csv,args.screenshots)
             print('PASS AutoML', label, 'folds, lost job/copy reply, source preserved, no automatic train')
         browser.close()
 
