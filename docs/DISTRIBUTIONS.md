@@ -6,6 +6,7 @@ Trình duyệt truy cập Server không cần cài gói Client.
 | Gói | Dành cho | Tài khoản | Khởi động |
 |---|---|---|---|
 | `LAILA-Client-windows-x64-<build>.zip` | Người dùng Windows x64, huấn luyện trên máy cá nhân | Không cần | Giải nén toàn bộ, mở `Start LAILA Client.cmd` |
+| `LAILA-Client-linux-x64-<build>.zip` | Người dùng Linux x64, huấn luyện trên máy cá nhân | Không cần | Giải nén toàn bộ, chạy `bash "Start LAILA Client.sh"` |
 | `LAILA-Server-linux-x64-<build>.zip` | Quản trị viên Linux x64, huấn luyện trên server | Có | Python 3.12 với venv/pip; `bash install.sh`, `bash start-server.sh` |
 
 Client mang sẵn Python, uv, giao diện web và wheel CPU cho CSV/Iris; có thể cài
@@ -13,6 +14,11 @@ lần đầu khi ngoại tuyến. Server mang wheel ứng dụng và khóa phụ
 Internet khi cài lần đầu trừ khi có `wheelhouse/` và dùng `install.sh --offline`.
 Không cần Node.js/Git trên máy cài. Cả hai chưa đóng gói GPU/PyTorch, UMAP,
 trọng số bên ngoài hoặc dữ liệu người dùng.
+
+Client Linux và Server Linux dành cho hệ thống glibc x64 (ví dụ Ubuntu 22.04+
+hoặc Debian 12+); không phải gói Alpine/musl. Client mở giao diện bằng trình
+duyệt trên desktop Linux. Server chỉ phát hành gói Linux; không có bộ cài
+Server Windows.
 
 Client vẫn hỗ trợ cài thêm môi trường PyTorch trong trang **Môi trường**.
 Chọn tự động để bộ cài đề xuất CUDA phù hợp khi phát hiện NVIDIA/driver, hoặc
@@ -66,7 +72,8 @@ ghi Build ID, loại gói, danh sách tệp. Server từ chối wheel không kh�
 Bộ dựng không ghi đè ZIP: chọn `--output-dir` mới để dựng lại cùng Build ID.
 Không đóng gói workspace, database, phiên đăng nhập hoặc khóa bí mật.
 
-Workflow **Client and Server packages** kiểm thử và lưu ZIP/checksum thành
+Workflow **Client and Server packages** dựng Client riêng trên Windows/Linux
+và Server trên Linux, kiểm thử và lưu ba ZIP/checksum thành
 artifact để tải và đánh giá. Workflow không tạo GitHub Release, merge PR hoặc
 triển khai lên máy chủ.
 

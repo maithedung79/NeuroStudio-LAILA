@@ -15,7 +15,7 @@ Neuro Studio is a **visual machine learning workspace with individual accounts**
 ## Bản cá nhân trên máy của bạn
 
 **Hai gói Client / Server:** xem [cách tải, cài và dựng hai bản riêng](docs/DISTRIBUTIONS.md).
-Client Windows chạy cá nhân ngoại tuyến; Server Linux phục vụ tài khoản qua trình duyệt.
+Client Windows/Linux chạy cá nhân ngoại tuyến; Server Linux phục vụ tài khoản qua trình duyệt.
 
 Giải nén mã nguồn, mở **Start LAILA Local.cmd** trên Windows hoặc chạy **`bash start-local.sh`** trên Linux. Lần đầu cần mạng để cài Python và môi trường CPU. Nếu đã giải nén ZIP cài ngoại tuyến, dùng **Start Local.cmd** trên Windows hoặc **`bash "Start Local.sh"`** trên Linux. Mở Iris và huấn luyện ngay, không cần tài khoản. Đọc [hướng dẫn cá nhân](docs/LOCAL.md) trước khi dùng kho dữ liệu đang có.
 

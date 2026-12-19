@@ -21,8 +21,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  client-windows:
-    runs-on: windows-latest
+  client:
+    name: client-${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+          - os: ubuntu-latest
+            platform: linux
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
       PYTHONUTF8: '1'
@@ -37,17 +46,20 @@ jobs:
       - name: Build Client with Python and offline CPU dependencies
         run: uv run --no-sync python scripts/build_distributions.py client
       - name: Install the actual ZIP, train Iris and CSV, then restart offline
-        shell: pwsh
+        shell: bash
         run: |
-          $bundles = @(Get-ChildItem dist/distributions/LAILA-Client-*.zip)
-          if ($bundles.Count -ne 1) { throw 'Expected exactly one Client ZIP' }
-          $bundle = $bundles[0]
-          $digest = (Get-Content -LiteralPath ($bundle.FullName + '.sha256') -Raw).Trim()
-          uv run --no-sync python tests/ops/local_launch.py --bundle $bundle.FullName --sha256 $digest
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv run --no-sync python - <<'PY'
+          from pathlib import Path
+          import subprocess, sys
+          bundles = list(Path('dist/distributions').glob('LAILA-Client-*.zip'))
+          assert len(bundles) == 1, bundles
+          bundle = bundles[0]
+          digest = bundle.with_suffix('.zip.sha256').read_text().strip()
+          subprocess.run([sys.executable, 'tests/ops/local_launch.py', '--bundle', str(bundle), '--sha256', digest], check=True)
+          PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: LAILA-Client-windows-x64
+          name: LAILA-Client-${{ matrix.platform }}-x64
           path: dist/distributions/*
           if-no-files-found: error
           retention-days: 14
