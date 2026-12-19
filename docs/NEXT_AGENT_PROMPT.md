@@ -1,5 +1,7 @@
 # Prompt cho phiên tiếp theo
 
+Với #199, đọc [báo cáo](RESTORE_SHELL_ARGUMENTS_199.md), kiểm tra nhánh `fix/199-codex-restore-shell-path` và CI đúng head trước khi tích hợp; không làm lại formatter đã sửa. Giữ riêng các PR #197/#198 và điều kiện nghiệm thu thực địa.
+
 ```text
 Tiếp tục Neuro Studio tại maithedung79/NeuroStudio-LAILA. Trả lời bằng tiếng Việt.
 Kiểm tra git status -sb, git worktree list, origin/main, các PR và issue đang mở.

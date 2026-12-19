@@ -1,4 +1,4 @@
-import {restoreArgument, type RestoreShell} from './restoreArgument.js';
+import {restoreArgument} from './restoreArgument.js';
 const testModule = 'node:test' as string;
 const assertModule = 'node:assert/strict' as string;
 const childModule = 'node:child_process' as string;
@@ -10,7 +10,7 @@ const {platform} = await import(processModule);
 
 for (const shell of ['bash', 'powershell'] as const) {
   const executable = shell === 'bash' ? 'bash' : 'pwsh';
-  const available = !spawnSync(executable, ['--version']).error;
+  const available = spawnSync(executable, ['--version']).status === 0;
   const required = shell === (platform === 'win32' ? 'powershell' : 'bash');
   test(`${shell} receives the exact restored and original workspace paths`, {skip: !required && !available}, () => {
     assert.ok(available, `${executable} must be installed on this platform`);
@@ -21,7 +21,7 @@ for (const shell of ['bash', 'powershell'] as const) {
       '/workspace/Kho\nxuống dòng', "C:\\Users\\LAILA\\Kho 'cũ' $$ $&",
     ];
     for (const path of paths) {
-      const argument = restoreArgument(path, shell as RestoreShell);
+      const argument = restoreArgument(path, shell);
       const script = shell === 'bash'
         ? `set -- ${argument}; printf '%s\\0' "$@"`
         : `function Receive-Arguments { ConvertTo-Json -Compress -InputObject @($args) }; Receive-Arguments ${argument}`;
