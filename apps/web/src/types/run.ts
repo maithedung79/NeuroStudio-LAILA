@@ -59,6 +59,7 @@ export interface RunManifest {
   precision?: string;
   fallback_reason?: string | null;
   dataset_hash?: string;
+  dataset_sha256?: string;
   split_hash?: string;
   project_revision?: number;
   completed?: boolean;

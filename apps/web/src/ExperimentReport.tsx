@@ -1,5 +1,6 @@
 import {useMemo,useState} from 'react';
 import {classScores} from './classScores';
+import {datasetContentHash} from './datasetHash';
 import {getLanguage} from './i18n';
 import type {EvaluationResult,Graph,GraphNode,RunDetail} from './types';
 
@@ -55,12 +56,13 @@ export function reportHtml(runs:RunDetail[],note:string,warning:boolean,en:boole
     const spec=run.spec,p=spec?.project,d=p?.data,m=run.manifest;
     const model=p?.graphs?.find((g:Graph)=>g.kind==='model')?.nodes.map((n:GraphNode)=>n.type).join(' → ');
     const split=spec?.dataset?.split_counts;
+    const dataHash=datasetContentHash(m);
     const splitText=split?[split.train,split.validation,split.test].join(' / '):d?[d.train,d.validation,d.test].map(v=>Math.round(100*v)+'%').join(' / '):'—';
     const rows=[
       [t('Phiên bản','Revision'),spec?.project_revision],['Run ID',run.id],
       [t('Bài toán','Task'),p?.task],[t('Mô hình','Model'),model],['Seed',m?.seed??p?.training?.seed],
       [t('Cột đích','Target'),d?.target],['Train / validation / test',splitText],
-      [t('Mã băm dữ liệu / chia tập','Data / split hashes'),short(m?.dataset_hash)+' / '+short(m?.split_hash)],
+      [t('Mã băm dữ liệu / chia tập','Data / split hashes'),(dataHash?short(dataHash):t('Chưa có mã băm','Hash unavailable'))+' / '+short(m?.split_hash)],
     ];
     return '<article><h2>'+escape(p?.name)+'</h2>'+table([t('Cấu hình','Configuration'),t('Khi chạy','At training')],rows)+
       (!index&&note?'<aside>'+escape(note)+'</aside>':'')+
