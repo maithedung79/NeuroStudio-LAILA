@@ -15,6 +15,21 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def local_docker():
+    # DOCKER_CONTEXT takes precedence over DOCKER_HOST in Docker's CLI.
+    context=os.environ.get('DOCKER_CONTEXT')
+    endpoint=os.environ.get('DOCKER_HOST') if not context else None
+    if not endpoint:
+        context=context or subprocess.check_output(['docker','context','show'],text=True).strip()
+        info=json.loads(subprocess.check_output(['docker','context','inspect',context],text=True))[0]
+        endpoint=info['Endpoints']['docker']['Host']
+    if not endpoint.startswith('unix://'):
+        raise ValueError('Acceptance requires a local Unix Docker endpoint, not a remote daemon')
+    options=json.loads(subprocess.check_output(['docker','info','--format={{json .SecurityOptions}}'],text=True))
+    if not isinstance(options,list) or any('rootless' in item for item in options):
+        raise ValueError('Host PID/context observation requires a rootful Docker daemon; the operator and worker must remain non-root')
+
+
 def cleanup(directory):
     import psutil
     sys.path.insert(0,str(ROOT/'src'))
@@ -79,13 +94,7 @@ def main():
         if actual!=args.commit or dirty:
             raise ValueError('Acceptance requires the exact clean audited checkout; commit changes first')
         # Exclude a remote Docker daemon: teardown checks observe local host PIDs.
-        endpoint=os.environ.get('DOCKER_HOST')
-        if not endpoint:
-            context=subprocess.check_output(['docker','context','show'],text=True).strip()
-            context_info=json.loads(subprocess.check_output(['docker','context','inspect',context],text=True))[0]
-            endpoint=context_info['Endpoints']['docker']['Host']
-        if not endpoint.startswith('unix://'):
-            raise ValueError('Acceptance requires a local Unix Docker endpoint, not a remote daemon')
+        local_docker()
         image=subprocess.check_output(['docker','image','inspect','--format={{.Id}}','--',args.image],text=True).strip()
         if not re.fullmatch('sha256:[0-9a-f]{64}',image):
             raise ValueError('Invalid worker image identity')

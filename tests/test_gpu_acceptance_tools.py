@@ -73,3 +73,24 @@ def test_manual_gpu_workflow_never_runs_pull_request_code():
     verify=next(i for i,c in enumerate(commands) if 'merge-base --is-ancestor' in c)
     build=next(i for i,c in enumerate(commands) if 'packaging/worker/build.py' in c)
     assert verify<build
+
+
+@pytest.mark.parametrize('endpoint,options,expected', [
+    ('unix:///var/run/docker.sock','["name=seccomp"]',True),
+    ('unix:///run/user/1000/docker.sock','["name=rootless"]',False),
+    ('ssh://gpu-host','[]',False),
+])
+def test_acceptance_pid_observation_refuses_remote_or_rootless(monkeypatch,endpoint,options,expected):
+    import json
+    monkeypatch.setenv('DOCKER_CONTEXT','operator-context')
+    monkeypatch.setenv('DOCKER_HOST','unix:///ignored.sock')
+    def query(command,**kwargs):
+        if 'inspect' in command:
+            return json.dumps([{'Endpoints':{'docker':{'Host':endpoint}}}])
+        return options
+    monkeypatch.setattr(runner.subprocess,'check_output',query)
+    if expected:
+        runner.local_docker()
+    else:
+        with pytest.raises(ValueError):
+            runner.local_docker()

@@ -23,6 +23,8 @@ uv sync --locked --extra engine --extra dev --extra gpu-broker
 
 Chạy bằng user non-root có quyền Docker local. Toàn bộ môi trường host ở bước này không cần Torch; Torch được cài trong image. Dành riêng một thư mục socket do user broker sở hữu, mode 0700; các broker dùng chung GPU phải dùng chung thư mục khóa. CDI JSON/YAML phải do root/operator sở hữu và không writable bởi group/others. Docker daemon phải được cấu hình đọc đúng các thư mục CDI đó.
 
+Riêng bộ nghiệm thu đối soát PID/context yêu cầu daemon Docker local rootful để `.State.Pid` thuộc cùng namespace với `/proc` của runner. Script từ chối daemon remote/rootless thay vì suy đoán PID. User operator, broker và worker vẫn non-root; không cấp privileged cho container. Đây là phạm vi bằng chứng của harness, không thay đổi khả năng vận hành rootless của sản phẩm khi host có cgroup delegation phù hợp.
+
 Gói Server Linux mới mang thêm PyYAML theo `gpu-broker.lock` trong wheelhouse để broker đọc CDI YAML khi cài offline. Web production vẫn phải chạy bằng user không có quyền Docker; chỉ tiến trình broker riêng được giữ quyền này. Gói Server không mang wheel GPU hay cấp thêm quyền cho web.
 
 ## 3. Build một runtime cho một node
