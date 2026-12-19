@@ -7,7 +7,7 @@ Tiếp tục Neuro Studio, repo maithedung79/NeuroStudio-LAILA, trả lời bằ
 
 Người dùng muốn bổ sung GPU cho web, tự nhận/chọn GPU tương thích và hỗ trợ các họ phổ biến: NVIDIA/CUDA, AMD/ROCm, Intel/XPU, Apple Silicon/MPS. Agent trước được yêu cầu dừng viết code và bàn giao vì gần hết context. Hãy tiếp tục bản WIP hiện có, không viết lại từ main.
 
-Đầu tiên đọc docs/GPU_MULTI_VENDOR_HANDOFF.md. Kiểm tra git status -sb, log, worktree và branch. Workspace /workspace/NeuroStudio-LAILA; nhánh feat/web-cuda-worker, base main 1dbe7ee3aa5ba786742f1d018d3e3bd4e9efcf0b (#201 đã merge). Giữ mọi sửa WIP/untracked; không reset/clean/checkout đè. Nếu sang workspace khác, fetch nhánh WIP này và kiểm tra commit mới nhất trước khi sửa.
+Đầu tiên đọc docs/GPU_MULTI_VENDOR_HANDOFF.md và bản cập nhật docs/GPU_STABILIZATION.md. Kiểm tra git status -sb, log, worktree và branch. Workspace /workspace/NeuroStudio-LAILA; nhánh feat/web-cuda-worker, base main 1dbe7ee3aa5ba786742f1d018d3e3bd4e9efcf0b (#201 đã merge). Giữ mọi sửa WIP/untracked; không reset/clean/checkout đè. Nếu sang workspace khác, fetch nhánh WIP này và kiểm tra commit mới nhất trước khi sửa.
 
 GPU CHƯA HOÀN TẤT. Đã có adapter native CUDA/ROCm/XPU/MPS, broker CDI torch-gpu/auto, quota/resource ledger, capability API, UI và locks mới. Chưa có recipe image GPU/build.sh auto, chưa có GPU hardware E2E. Không dùng CI #201 hoặc test CPU trung gian để tuyên bố nhánh GPU đã đạt.
 

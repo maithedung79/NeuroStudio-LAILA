@@ -2,6 +2,8 @@
 
 > **Chưa hoàn tất, chưa nghiệm thu GPU thật.** Người dùng yêu cầu dừng viết mã và bàn giao cho agent khác. Kết quả trung gian dưới đây không chứng minh toàn bộ nhánh đã đạt.
 
+Tiếp tục sau `02c96b4`: xem [GPU_STABILIZATION.md](GPU_STABILIZATION.md) cho sửa CDI alias/YAML, lỗi đổi profile, tests mới và bằng chứng kiểm tra lại. Snapshot môi trường và tests bên dưới thuộc phiên trước; phần đóng gói GPU và nghiệm thu phần cứng vẫn còn dở.
+
 ## Mục tiêu và phạm vi
 
 Người dùng ban đầu muốn CUDA cho web production, sau đó yêu cầu tự thích ứng với các GPU phổ biến. Hướng đã thông báo:
