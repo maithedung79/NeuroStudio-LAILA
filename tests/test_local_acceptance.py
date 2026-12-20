@@ -67,8 +67,12 @@ def test_junit_skips_and_errors_are_preserved(tmp_path, kit):
 def test_shared_junit_removes_hostname_and_redacts_paths_without_breaking_xml(tmp_path, kit):
     import xml.etree.ElementTree as ET
     path = tmp_path / "results.xml"
-    path.write_text(f'<testsuites><testsuite hostname="private-pc" tests="1"><testcase file="{tmp_path}/case.py"/></testsuite></testsuites>')
-    value = kit.closure.sanitized_junit(path, lambda text: text.replace(str(tmp_path), "<test-work>"))
+    private = tmp_path / "Bộ thử ! & (riêng)"
+    document = ET.Element("testsuites")
+    suite = ET.SubElement(document, "testsuite", hostname="private-pc", tests="1")
+    ET.SubElement(suite, "testcase", file=str(private / "case.py"))
+    ET.ElementTree(document).write(path, encoding="utf-8")
+    value = kit.closure.sanitized_junit(path, lambda text: text.replace(str(private), "<test-work>"))
     assert "private-pc" not in value and str(tmp_path) not in value
     assert ET.fromstring(value).find("testsuite/testcase").get("file") == "[test-work]/case.py"
 

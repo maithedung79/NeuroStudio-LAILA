@@ -68,7 +68,10 @@ def validate_manual(value):
 def redact(text, work=None):
     for path, replacement in [(work, "<test-work>"), (ROOT, "<kit>"), (Path.home(), "<home>")]:
         if path:
-            text = text.replace(str(path), replacement)
+            variants = {str(path), str(path).replace("\\", "/"),
+                        json.dumps(str(path), ensure_ascii=False)[1:-1], json.dumps(str(path))[1:-1]}
+            for variant in sorted(variants, key=len, reverse=True):
+                text = text.replace(variant, replacement)
     return text
 
 

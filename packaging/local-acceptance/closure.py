@@ -139,12 +139,20 @@ def browser_checks(root, work, runner, emit):
 
 def sanitized_junit(path, redact):
     document = ET.parse(path).getroot()
+    def clean(value):
+        value = redact(value)
+        for token in ("<kit>", "<test-work>", "<home>"):
+            value = value.replace(token, token.replace("<", "[").replace(">", "]"))
+        return value
     for node in document.iter():
         node.attrib.pop("hostname", None)
-    value = redact(ET.tostring(document, encoding="unicode"))
-    for token in ("<kit>", "<test-work>", "<home>"):
-        value = value.replace(token, token.replace("<", "[").replace(">", "]"))
-    return value
+        for key, value in node.attrib.items():
+            node.set(key, clean(value))
+        if node.text:
+            node.text = clean(node.text)
+        if node.tail:
+            node.tail = clean(node.tail)
+    return ET.tostring(document, encoding="unicode")
 
 
 def junit_summary(path):
