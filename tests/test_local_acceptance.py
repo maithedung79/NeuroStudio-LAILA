@@ -93,15 +93,19 @@ def test_cold_novice_protocol_requires_extraction_and_cleans_retest_session(tmp_
         bundle.writestr("OFFLINE_MANIFEST.json", "{}")
     report = {"bundles": {"tabular": {"path": archive.name, "sha256": kit.cases.digest(archive),
                                       "build": {"build_id": "fixture"}}}}
-    opened, closed, errors, clients = [], [], [], []
+    opened, closed, errors, clients, polls = [], [], [], [], {}
 
     @contextmanager
     def fake_client(app, data, log, **kwargs):
         assert not data.exists()
         data.mkdir()
         opened.append(data)
+        def read_runs(path):
+            polls[data] = polls.get(data, 0) + 1
+            # A restored historical run alone must not certify a new training.
+            return [{"kind": "train", "state": "COMPLETED", "created": 0 if polls[data] == 1 else time.time()}]
         try:
-            yield SimpleNamespace(origin="http://127.0.0.1:12345", json=lambda path: [{"kind": "train", "state": "COMPLETED", "created": time.time()}])
+            yield SimpleNamespace(origin="http://127.0.0.1:12345", json=read_runs)
         finally:
             closed.append(data)
 
@@ -123,6 +127,7 @@ def test_cold_novice_protocol_requires_extraction_and_cleans_retest_session(tmp_
                         with urlopen(origin + "/state?token=" + token, timeout=5) as response:
                             state = json.load(response)
                         if state["phase"] == "ready" and state["clean_workspace_retests"] == generation and state["first_completed_training_seconds"] is not None:
+                            assert polls[opened[generation]] >= 2
                             return
                         time.sleep(0.02)
                     raise AssertionError("Human form protocol failed to become ready")
