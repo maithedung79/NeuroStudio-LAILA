@@ -30,6 +30,12 @@ def main():
     assert len(reports) == 1, reports
     report = json.loads(reports[0].read_text(encoding="utf-8"))
     print(json.dumps(report, ensure_ascii=False, indent=2), flush=True)
+    residue = [p.relative_to(root).as_posix() for p in root.rglob("*")
+               if p.is_file() and not p.is_relative_to(root / "Reports") and p != sentinel]
+    if residue:
+        value = {"count": len(residue), "paths": residue[:100]}
+        (reports[0].parent / "kit-residue.json").write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+        print("Unexpected kit residue: " + json.dumps(value, ensure_ascii=False), flush=True)
     assert result.returncode == 0, result.returncode
     assert report["automated_status"] == "PASSED"
     expected = {"tabular", "analysis", "cpu", "side-by-side-upgrade-rollback", "test-runtime", "source-install",

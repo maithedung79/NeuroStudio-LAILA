@@ -21,10 +21,14 @@ def env_for(root, work):
                XDG_CACHE_HOME=str(work / "cache"), TORCH_HOME=str(work / "torch-cache"),
                HF_HOME=str(work / "hf-cache"), MPLCONFIGDIR=str(work / "mpl-cache"),
                PLAYWRIGHT_BROWSERS_PATH=str(work / "browser"),
-               UV_PYTHON=str(sys.executable),
+               UV_PYTHON=str(test_python(work) if test_python(work).is_file() else sys.executable),
                UV_FIND_LINKS=str(root / "tool-wheels"),
                PATH=str(root / "tools") + os.pathsep + env.get("PATH", ""))
     return env
+
+
+def test_python(work):
+    return work / "runtime" / ("python.exe" if os.name == "nt" else "bin/python3.12")
 
 
 def run(command, *, root, work, log, cwd=None, timeout=1800, env=None):
@@ -51,10 +55,13 @@ def uv(root):
 
 def prepare(root, manifest, work, emit):
     work.mkdir(exist_ok=True)
+    # Isolated/-E subprocesses can ignore PYTHONDONTWRITEBYTECODE. Keep their
+    # base stdlib in disposable work too, so generated caches never touch the kit.
+    shutil.copytree(root / "python", work / "runtime")
     runner = work / "runner"
     runner.mkdir()
     command = uv(root)
-    run([command, "venv", runner / ".venv", "--python", sys.executable],
+    run([command, "venv", runner / ".venv", "--python", test_python(work)],
         root=root, work=work, log=work / "tools-venv.log")
     python = cases.interpreter(runner)
     run([command, "pip", "install", "--python", python, "--no-index", "--require-hashes", "--find-links",
@@ -69,6 +76,7 @@ def prepare(root, manifest, work, emit):
             if path.is_file() and path.name in {"headless_shell", "chrome-headless-shell", "chrome", "chrome_sandbox", "chrome_crashpad_handler", "ffmpeg-linux"}:
                 path.chmod(path.stat().st_mode | 0o100)
     emit({"test_runtime": "isolated-wheel-venv", "dependencies": "hash-locked-local-wheelhouse",
+          "base_python": "verified portable runtime copied into disposable work",
           "browser": "bundled-Chromium-headless", "global_python_modified": False})
     return runner
 
