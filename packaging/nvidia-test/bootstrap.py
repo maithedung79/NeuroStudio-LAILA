@@ -24,10 +24,13 @@ _spec.loader.exec_module(_reporting)
 save_report = _reporting.save_report
 
 
-def clean_environment(work):
+def clean_environment(work, *, system=None):
+    system = system or sys.platform
     env = dict(os.environ)
     for key in list(env):
         upper = key.upper()
+        if system == 'linux' and upper == 'CUDA_VISIBLE_DEVICES':
+            continue  # Respect GPUs allocated by a scheduler/container/operator.
         if (upper.startswith(('UV_', 'PIP_', 'PYTHON', 'NEUROSTUDIO_', 'CONDA_'))
                 or upper in {'VIRTUAL_ENV', 'CUDA_VISIBLE_DEVICES', 'CUDA_DEVICE_ORDER', 'PYTORCH_CUDA_ALLOC_CONF',
                              'PYTORCH_ALLOC_CONF', 'CUDA_LAUNCH_BLOCKING'}):
@@ -36,10 +39,12 @@ def clean_environment(work):
                UV_PYTHON_DOWNLOADS='never', UV_CACHE_DIR=str(work / 'cache'), UV_NO_CONFIG='1',
                UV_DEFAULT_INDEX='https://pypi.org/simple', UV_HTTP_RETRIES='3', UV_HTTP_TIMEOUT='120',
                UV_CONCURRENT_DOWNLOADS='2', UV_LINK_MODE='copy', UV_NO_PROGRESS='1',
-               CUDA_DEVICE_ORDER='PCI_BUS_ID', CUBLAS_WORKSPACE_CONFIG=':4096:8',
+               CUDA_DEVICE_ORDER=(os.environ.get('CUDA_DEVICE_ORDER', 'FASTEST_FIRST')
+                                  if system == 'linux' and 'CUDA_VISIBLE_DEVICES' in os.environ else 'PCI_BUS_ID'),
+               CUBLAS_WORKSPACE_CONFIG=':4096:8',
                OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', MPLBACKEND='Agg',
                TEMP=str(work / 'tmp'), TMP=str(work / 'tmp'), TMPDIR=str(work / 'tmp'))
-    if sys.platform == 'linux':
+    if system == 'linux':
         env.pop('LD_PRELOAD', None)
         env.pop('LD_LIBRARY_PATH', None)
     return env
@@ -186,9 +191,22 @@ def main(argv=None):
         else:
             gpus = query_gpus()
             report['nvidia_inventory'] = gpus
-            if not 0 <= args.device_index < len(gpus):
+            visibility = env.get('CUDA_VISIBLE_DEVICES') if sys.platform == 'linux' else None
+            visible_count = len(gpus)
+            if visibility is not None:
+                tokens = [token.strip() for token in visibility.split(',') if token.strip()]
+                if not tokens or '-1' in tokens:
+                    raise RuntimeError('CUDA_HIDDEN: CUDA_VISIBLE_DEVICES hides GPUs. Run within a valid GPU allocation; the tool will preserve the operator mask.')
+                visible_count = len(tokens)
+                report['cuda_visibility_restricted'] = True
+                report['cuda_device_order'] = env['CUDA_DEVICE_ORDER']
+            if not 0 <= args.device_index < visible_count:
                 raise RuntimeError('INVALID_DEVICE_INDEX: Select an index listed in the NVIDIA inventory.')
-            profile = select_profile(gpus[args.device_index], args.profile)
+            # nvidia-smi lists physical devices; a mask/UUID/MIG allocation can
+            # reorder them. Do not infer masked capabilities from another card.
+            # Torch's real kernel probe is authoritative; legacy can be forced.
+            gpu = gpus[args.device_index] if visibility is None else {**gpus[0], 'compute_cap': 'N/A'}
+            profile = select_profile(gpu, args.profile)
         report['profile'] = profile
         report['stages'].append({'name': 'preflight', 'status': 'PASSED'})
         save_report(directory, report, archive=False)

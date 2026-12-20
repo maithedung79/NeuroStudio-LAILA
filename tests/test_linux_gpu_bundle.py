@@ -62,6 +62,14 @@ def test_linux_environment_clears_old_cuda_libraries(bootstrap, tmp_path, monkey
     assert env['TMPDIR'] == str(tmp_path / 'tmp')
 
 
+@pytest.mark.parametrize('mask', ['2,3', 'GPU-test-allocation', 'MIG-test-allocation', '', '-1'])
+def test_linux_preserves_operator_gpu_visibility_mask(bootstrap, tmp_path, monkeypatch, mask):
+    monkeypatch.setenv('CUDA_VISIBLE_DEVICES', mask)
+    monkeypatch.setenv('CUDA_DEVICE_ORDER', 'PCI_BUS_ID')
+    env = bootstrap.clean_environment(tmp_path, system='linux')
+    assert env['CUDA_VISIBLE_DEVICES'] == mask and env['CUDA_DEVICE_ORDER'] == 'PCI_BUS_ID'
+
+
 def test_linux_archive_allows_internal_file_aliases_and_rejects_escape(tmp_path):
     builder = load_script('_linux_archive', ROOT / 'scripts/build_windows_gpu_test.py')
     archive = tmp_path / 'python.tar.gz'

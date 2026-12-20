@@ -58,7 +58,7 @@ def test_parent_python_and_cpu_profile_cannot_override_runner(bootstrap, monkeyp
     for key in ('PYTHONHOME', 'PYTHONPATH', 'PIP_INDEX_URL', 'UV_OFFLINE', 'UV_FIND_LINKS',
                 'VIRTUAL_ENV', 'NEUROSTUDIO_WORKER_PROFILE', 'CUDA_VISIBLE_DEVICES', 'PYTORCH_ALLOC_CONF'):
         monkeypatch.setenv(key, 'unwanted-value')
-    env = bootstrap.clean_environment(tmp_path)
+    env = bootstrap.clean_environment(tmp_path, system='win32')
     assert 'PYTHONHOME' not in env and 'UV_OFFLINE' not in env and 'CUDA_VISIBLE_DEVICES' not in env
     assert 'NEUROSTUDIO_WORKER_PROFILE' not in env and 'PYTORCH_ALLOC_CONF' not in env
     assert env['UV_DEFAULT_INDEX'] == 'https://pypi.org/simple'

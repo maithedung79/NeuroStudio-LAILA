@@ -181,6 +181,10 @@ có `Reports/launcher-error.txt`/JSON/HTML; ZIP fallback chỉ có khi máy đã
 Runner Linux dùng process groups và parent-death signal cho supervisor → case → worker,
 để mất supervisor không giữ tiến trình GPU con. Timeout/cancel vẫn phải được nghiệm thu
 trên card thật. Mỗi GPU theo `--device-index N`/PCI bus cần lượt báo cáo riêng.
+Linux giữ nguyên `CUDA_VISIBLE_DEVICES`/thứ tự của GPU đã được scheduler/operator cấp;
+ordinal chỉ tính trong mask. Không suy khả năng card được mask từ một card khác trong
+nvidia-smi; Torch kernel/manifest xác nhận thiết bị thực. Có thể dùng `--profile cuda-legacy`
+cho card cũ trong mask nếu auto chưa khớp kiến trúc. Không đổi mask để tiếp cận GPU khác.
 `--setup-check-only` luôn NOT_TESTED, không được tính là GPU pass.
 
 CI tải lại chính artifact và chạy SH thật trên Ubuntu 22.04/24.04: cài mới, dùng cache,

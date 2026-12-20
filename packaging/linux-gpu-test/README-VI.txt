@@ -35,6 +35,10 @@ TÙY CHỌN
 Driver tối thiểu 520.61.05 cho CUDA 11.8; CUDA 12.8 cần >=570.26 và SM>=7.5.
 Tự chọn runtime; card Blackwell cần CUDA 12.8. Không tự tải GPU libraries nếu thiếu driver.
 Mỗi lần chỉ kiểm một GPU theo CUDA ordinal/thứ tự PCI bus (mặc định 0).
+Nếu môi trường có CUDA_VISIBLE_DEVICES, giữ nguyên mask/thứ tự được cấp; --device-index
+chỉ tính trong các GPU được thấy. Không đổi lựa chọn của scheduler/operator. Vì nvidia-smi
+có thể liệt kê cả card ngoài mask, metadata CUDA trong bài kernel mới xác nhận card đã test;
+với GPU cũ trong mask có thể cần --profile cuda-legacy nếu auto chưa khớp kiến trúc.
 Chạy lại --device-index N để kiểm card khác; không chứng nhận các card chưa chạy.
 Launcher loại LD_PRELOAD/LD_LIBRARY_PATH thừa kế để tránh xung đột Conda/CUDA cũ;
 driver cần được cài theo cách chuẩn của distro và tìm thấy qua hệ thống loader.
