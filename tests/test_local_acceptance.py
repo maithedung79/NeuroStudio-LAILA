@@ -101,7 +101,7 @@ def test_cold_novice_protocol_requires_extraction_and_cleans_retest_session(tmp_
         data.mkdir()
         opened.append(data)
         try:
-            yield SimpleNamespace(origin="http://127.0.0.1:12345", json=lambda path: [{"kind": "train", "state": "COMPLETED"}])
+            yield SimpleNamespace(origin="http://127.0.0.1:12345", json=lambda path: [{"kind": "train", "state": "COMPLETED", "created": time.time()}])
         finally:
             closed.append(data)
 
