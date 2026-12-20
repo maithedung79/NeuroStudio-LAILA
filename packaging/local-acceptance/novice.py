@@ -112,6 +112,10 @@ def session(root, work, report, report_dir, validate, redact):
                     if not entered or state["phase"] != "ready":
                         raise ValueError("Start the Client before requesting a clean-workspace retest")
                     attempts.append(result)
+                    # Keep submitted observations if Ctrl+C interrupts the clean retest.
+                    report["manual"] = {**result, "attempts_before_clean_retest": list(attempts[:-1]),
+                                        "recorded_at": datetime.now(timezone.utc).isoformat()}
+                    (report_dir / "manual.json").write_text(json.dumps(report["manual"], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
                     state["phase"] = "resetting"
                     reset_requested.set()
                     self.reply(202, {"resetting": True})
