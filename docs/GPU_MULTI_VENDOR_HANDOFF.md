@@ -6,7 +6,7 @@ Cập nhật GPU: xem [GPU_ACCEPTANCE.md](GPU_ACCEPTANCE.md) cho build targets, 
 
 > **Bổ sung Local:** [hai bộ nghiệm thu Windows/Ubuntu](LOCAL_ACCEPTANCE_VALIDATION_20261220.md), mã `cc6c221`, CI 5/5 job đạt; BAT/SH thật, ba profile offline, CSV/export/backup/restore và upgrade/rollback hai Build ID. Kết thúc tự xóa thư viện/cache/kho thử/bộ giải nén, giữ Reports (Windows có helper CMD nhỏ). Có phiếu T1–T7 nhưng chưa có người mới hay máy ngắt mạng thật; không tự đóng issue Local hoặc mở rộng thành GPU production. Mã ứng dụng không đổi so với `4ceb0d5`.
 
-> **Đã nhận report Local Windows:** [4/4 nhóm tự động đạt, cleanup không lỗi](LOCAL_WINDOWS_ACCEPTANCE_20261220.md), Windows 11, đúng `cc6c221` và cả bốn payload. Phiếu T1–T7/UI chưa thử, ngắt mạng chưa quan sát; chưa có report Ubuntu của người thử. Giữ các issue nghiệm thu mở.
+> **Đã nhận report Local hai OS:** [Windows 11](LOCAL_WINDOWS_ACCEPTANCE_20261220.md) và [Ubuntu 22.04/VPS](LOCAL_UBUNTU_ACCEPTANCE_20261220.md) đều đạt 4/4 nhóm tự động, cleanup không lỗi, đúng `cc6c221` và payload. Ubuntu do người dùng xác nhận, report chỉ thu kernel/glibc. T1–T7/UI và ngắt mạng vẫn chưa có bằng chứng; VPS Local không thay staging #110 hoặc GPU Linux/container. Giữ các issue nghiệm thu mở.
 
 Tiếp tục sau `02c96b4`: xem [GPU_STABILIZATION.md](GPU_STABILIZATION.md) cho sửa CDI alias/YAML, lỗi đổi profile, tests mới và bằng chứng kiểm tra lại. Snapshot môi trường và tests bên dưới thuộc phiên trước; phần đóng gói GPU và nghiệm thu phần cứng vẫn còn dở.
 

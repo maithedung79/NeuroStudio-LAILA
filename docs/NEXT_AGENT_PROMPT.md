@@ -4,7 +4,7 @@ Copy khối đầu tiên dưới đây sang agent mới. Bàn giao chính: [GPU_
 
 Cập nhật Local sau đợt GPU: [bộ nghiệm thu Windows/Ubuntu đã kiểm tra](LOCAL_ACCEPTANCE_VALIDATION_20261220.md), mã `cc6c221`, CI 5/5 job đạt; tự dọn dữ liệu và kèm phiếu T1–T7. Chưa nhận report người mới/offline vật lý. Không dựng lại hoặc coi các issue đã đóng chỉ vì có bộ chạy; đọc giới hạn và chờ báo cáo đúng SHA/Build ID. Không đổi source ứng dụng so với `4ceb0d5`.
 
-Đã nhận [report Local Windows 11 đạt 4/4 nhóm và cleanup](LOCAL_WINDOWS_ACCEPTANCE_20261220.md), hash/payload trùng artifact `cc6c221`. Báo cáo không có thao tác T1–T7/UI được ghi nhận, mạng chưa quan sát; chưa nhận report Ubuntu của người thử. Không chạy lại hay sửa code chỉ vì trạng thái tổng `NEEDS_MANUAL_REVIEW`: đó là giới hạn bằng chứng, không phải lỗi bốn case tự động.
+Đã nhận [report Windows 11](LOCAL_WINDOWS_ACCEPTANCE_20261220.md) và [Ubuntu 22.04/VPS](LOCAL_UBUNTU_ACCEPTANCE_20261220.md), cả hai đạt 4/4 nhóm và cleanup, hash/payload trùng artifact `cc6c221`. Ubuntu do người dùng xác nhận; report chỉ thu kernel/glibc. Chưa có T1–T7/UI/ngắt mạng được ghi nhận. VPS chạy Local không phải staging #110 hoặc GPU Linux/container. Không chạy lại hay sửa code chỉ vì trạng thái tổng `NEEDS_MANUAL_REVIEW`: đó là giới hạn bằng chứng, không phải lỗi bốn case tự động.
 
 ```text
 Tiếp tục Neuro Studio, repo maithedung79/NeuroStudio-LAILA, trả lời bằng tiếng Việt.

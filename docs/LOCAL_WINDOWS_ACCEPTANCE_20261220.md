@@ -5,6 +5,9 @@ bộ giải nén không có lỗi.** Chưa có kết quả người mới, ma tr
 ngắt mạng trước lúc chạy. Không đổi `NEEDS_MANUAL_REVIEW` thành nghiệm thu toàn
 bộ Local và không tự đóng issue.
 
+**Cập nhật tiếp theo:** đã nhận [Ubuntu 22.04/VPS đạt 4/4 nhóm tự động và cleanup](LOCAL_UBUNTU_ACCEPTANCE_20261220.md).
+Hai OS đã có báo cáo người dùng; phần manual và ngắt mạng vẫn chưa được xác nhận.
+
 ## Nguồn và đối chiếu
 
 - Người dùng gửi [thư mục Drive](https://drive.google.com/drive/folders/1fkU3_MInbw-T3UsHOTTPH7t5Iubkiybh?usp=sharing).
@@ -76,7 +79,7 @@ không suy nguyên nhân từ thời gian đơn lẻ.
 | Ngắt mạng trước khi chạy | `network_before_start=not_observed`; chưa xác nhận |
 | Người mới T1–T7 (#67) | `novice=false`, 0/7 task được ghi nhận; tất cả `not_tested` |
 | UI (#66) | 17 mục đều `not_tested`; user agent Edge 159 chỉ thuộc phiếu, không chứng minh ma trận UI đạt |
-| Ubuntu của người thử | Chưa có báo cáo trong thư mục; CI Ubuntu đã ghi riêng ở báo cáo đóng gói |
+| Ubuntu của người thử | Không nằm trong lượt Windows; đã nhận báo cáo riêng [Ubuntu/VPS đạt 4/4](LOCAL_UBUNTU_ACCEPTANCE_20261220.md) sau đó |
 | Upgrade #140/#141 | Đạt luồng tabular backup/restore bản sao/quay lui; chưa phủ signed plan/apply, fault injection hoặc ba profile nâng cấp |
 | Toàn bộ Local / issue cha | Còn phụ thuộc các tiêu chí chưa có bằng chứng và phạm vi khác trong issue |
 
