@@ -1,0 +1,260 @@
+"""Portable Windows NVIDIA bootstrap. Python standard library only until setup completes."""
+from __future__ import annotations
+
+import argparse
+import csv
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+import traceback
+import uuid
+
+# -I intentionally excludes the script directory from sys.path.
+ROOT = Path(__file__).resolve().parent
+_spec = importlib.util.spec_from_file_location('gpu_test_report', ROOT / 'reporting.py')
+_reporting = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_reporting)
+save_report = _reporting.save_report
+
+
+def clean_environment(work):
+    env = dict(os.environ)
+    for key in list(env):
+        upper = key.upper()
+        if (upper.startswith(('UV_', 'PIP_', 'PYTHON', 'NEUROSTUDIO_', 'CONDA_'))
+                or upper in {'VIRTUAL_ENV', 'CUDA_VISIBLE_DEVICES', 'CUDA_DEVICE_ORDER', 'PYTORCH_CUDA_ALLOC_CONF',
+                             'PYTORCH_ALLOC_CONF', 'CUDA_LAUNCH_BLOCKING'}):
+            del env[key]
+    env.update(PYTHONUTF8='1', PYTHONIOENCODING='utf-8', PYTHONNOUSERSITE='1',
+               UV_PYTHON_DOWNLOADS='never', UV_CACHE_DIR=str(work / 'cache'), UV_NO_CONFIG='1',
+               UV_DEFAULT_INDEX='https://pypi.org/simple', UV_HTTP_RETRIES='3', UV_HTTP_TIMEOUT='120',
+               UV_CONCURRENT_DOWNLOADS='2', UV_LINK_MODE='copy', UV_NO_PROGRESS='1',
+               CUDA_DEVICE_ORDER='PCI_BUS_ID', CUBLAS_WORKSPACE_CONFIG=':4096:8',
+               OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', MPLBACKEND='Agg',
+               TEMP=str(work / 'tmp'), TMP=str(work / 'tmp'))
+    return env
+
+
+def query_gpus():
+    candidates = [shutil.which('nvidia-smi.exe'),
+                  str(Path(os.environ.get('SystemRoot', 'C:/Windows')) / 'System32/nvidia-smi.exe'),
+                  str(Path(os.environ.get('ProgramFiles', 'C:/Program Files')) / 'NVIDIA Corporation/NVSMI/nvidia-smi.exe')]
+    executable = next((path for path in candidates if path and Path(path).is_file()), None)
+    if not executable:
+        raise RuntimeError('NVIDIA_DRIVER_MISSING: Install/update the NVIDIA driver, restart Windows if requested, then run again.')
+    base = 'index,name,memory.total,driver_version,pci.bus_id'
+    for fields in (base + ',compute_cap', base):
+        result = subprocess.run([executable, '--query-gpu=' + fields, '--format=csv,noheader,nounits'],
+                                capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30)
+        if result.returncode == 0:
+            rows = [dict(zip(fields.split(','), (cell.strip() for cell in row), strict=True))
+                    for row in csv.reader(result.stdout.splitlines(), skipinitialspace=True) if row]
+            if rows:
+                return sorted(rows, key=lambda row: row['pci.bus_id'])
+    raise RuntimeError('NVIDIA_DRIVER_UNAVAILABLE: nvidia-smi could not communicate with the driver. Update driver and restart Windows.')
+
+
+def select_profile(gpu, requested='auto'):
+    driver = tuple(int(part) for part in gpu['driver_version'].split('.')[:2])
+    try:
+        capability = float(gpu.get('compute_cap', 'nan'))
+    except ValueError:
+        capability = float('nan')
+    if driver < (522, 6):
+        raise RuntimeError('NVIDIA_DRIVER_TOO_OLD: Need Windows NVIDIA driver >= 522.06; update from nvidia.com.')
+    if capability < 5:
+        raise RuntimeError('GPU_TOO_OLD: This CUDA runtime requires compute capability >= 5.0.')
+    modern = driver >= (570, 65) and (capability >= 7.5 or capability != capability)
+    profile = ('cuda' if modern else 'cuda-legacy') if requested == 'auto' else requested
+    if capability >= 10 and (profile != 'cuda' or driver < (570, 65)):
+        raise RuntimeError('NVIDIA_DRIVER_TOO_OLD: Blackwell requires CUDA 12.8 profile and driver >= 570.65.')
+    if profile == 'cuda' and not modern:
+        raise RuntimeError('CUDA_PROFILE_UNSUPPORTED: CUDA 12.8 needs driver >= 570.65 and compute capability >= 7.5. Try --profile cuda-legacy.')
+    return profile
+
+
+def run_logged(command, log_path, env, *, timeout=3600):
+    print('  ' + Path(command[0]).name + ' ' + ' '.join(str(a) for a in command[1:3]), flush=True)
+    # Write straight to a file to avoid pipe deadlocks and console encoding failures.
+    with log_path.open('a', encoding='utf-8') as log:
+        log.write('\nCOMMAND: ' + json.dumps([str(item) for item in command], ensure_ascii=False) + '\n')
+        log.flush()
+        process = subprocess.Popen([str(item) for item in command], stdout=log, stderr=log,
+                                   env=env, cwd=ROOT, stdin=subprocess.DEVNULL)
+        deadline = time.monotonic() + timeout
+        heartbeat = time.monotonic() + 20
+        try:
+            while process.poll() is None:
+                if time.monotonic() > deadline:
+                    raise TimeoutError(f'Command exceeded {timeout} seconds; see {log_path.name}')
+                if time.monotonic() > heartbeat:
+                    print(f'  Still running... {log_path.name}: {log_path.stat().st_size // 1024} KiB logged', flush=True)
+                    heartbeat = time.monotonic() + 20
+                time.sleep(.25)
+            return process.returncode
+        finally:
+            if process.poll() is None:
+                subprocess.run([str(Path(os.environ['SystemRoot']) / 'System32/taskkill.exe'),
+                                '/PID', str(process.pid), '/T', '/F'], capture_output=True, timeout=30)
+                process.wait(timeout=30)
+
+
+def new_report_directory(work):
+    name = time.strftime('%Y%m%d-%H%M%S') + '-' + uuid.uuid4().hex[:6]
+    for base in (ROOT / 'Reports', work / 'Reports', Path(os.environ.get('TEMP', '.')) / 'LAILA-Reports'):
+        try:
+            directory = base / name
+            directory.mkdir(parents=True)
+            (directory / 'write-test').touch()
+            (directory / 'write-test').unlink()
+            return directory
+        except OSError:
+            continue
+    raise RuntimeError('Cannot create a report folder. Extract the ZIP to a writable local disk.')
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--work-dir', type=Path)
+    parser.add_argument('--profile', choices=['auto', 'cuda', 'cuda-legacy'], default='auto')
+    parser.add_argument('--device-index', type=int, default=0, help='CUDA ordinal in PCI bus order')
+    parser.add_argument('--setup-check-only', action='store_true', help='CI bootstrap check; NEVER a GPU pass')
+    parser.add_argument('--no-open', action='store_true')
+    args = parser.parse_args(argv)
+    work = (args.work_dir or Path(os.environ.get('LOCALAPPDATA', str(ROOT))) / 'LAILA/NvidiaTest').resolve()
+    directory = new_report_directory(work)
+    report = {'status': 'NOT_TESTED', 'message': 'Preparing isolated environment', 'stages': [],
+              'selected_cuda_index': args.device_index, 'setup_check_only': args.setup_check_only}
+    exit_code = 1
+    try:
+        save_report(directory, report)
+        if sys.platform != 'win32' or sys.maxsize < 2**32:
+            raise RuntimeError('This portable bundle requires Windows 10/11 x64.')
+        if len(str(work)) > 100:
+            raise RuntimeError('WORK_PATH_TOO_LONG: Run with --work-dir C:\\LailaGpu (or another short writable folder).')
+        if work.is_relative_to(ROOT / 'python'):
+            raise RuntimeError('Choose a work folder outside the bundled Python runtime.')
+        work.mkdir(parents=True, exist_ok=True)
+        for folder in ('cache', 'tmp'):
+            (work / folder).mkdir(exist_ok=True)
+        env = clean_environment(work)
+        # Own job object ensures interrupted setup reclaims its own children.
+        spec = importlib.util.spec_from_file_location('winjob', ROOT / 'winjob.py')
+        winjob = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(winjob)
+        winjob.bind_worker()
+        manifest = json.loads((ROOT / 'bundle.json').read_text(encoding='utf-8'))
+        report['bundle'] = {key: manifest[key] for key in ('commit', 'build', 'wheel')}
+        if args.setup_check_only:
+            profile = 'setup-only'
+        else:
+            gpus = query_gpus()
+            report['nvidia_inventory'] = gpus
+            if not 0 <= args.device_index < len(gpus):
+                raise RuntimeError('INVALID_DEVICE_INDEX: Select an index listed in the NVIDIA inventory.')
+            profile = select_profile(gpus[args.device_index], args.profile)
+        report['profile'] = profile
+        report['stages'].append({'name': 'preflight', 'status': 'PASSED'})
+        save_report(directory, report, archive=False)
+        minimum = 3 if args.setup_check_only else 18
+        free = shutil.disk_usage(work).free / 1024**3
+        report['free_disk_gib'] = round(free, 2)
+        if free < minimum:
+            raise RuntimeError(f'DISK_SPACE: Need {minimum} GiB free on the work drive; found {free:.1f}. '
+                               'Run Run-NVIDIA-Test.bat --work-dir D:\\LailaGpu to use another drive.')
+        python_home = work / 'python-3.12.10'
+        # Copy to a stable path: the venv must survive moving/deleting the original ZIP folder.
+        if not (python_home / '.ready').is_file():
+            shutil.copytree(ROOT / 'python', python_home, dirs_exist_ok=True)
+            (python_home / '.ready').touch()
+        uv = ROOT / 'tools/uv.exe'
+        venv = work / ('env-' + profile + '-' + manifest['build']['content_sha256'][:12])
+        python = venv / 'Scripts/python.exe'
+        setup_log = directory / 'setup.log'
+
+        def checked(command, *, timeout=3600):
+            code = run_logged(command, setup_log, env, timeout=timeout)
+            if code:
+                raise RuntimeError(f'SETUP_FAILED: {Path(command[0]).name} exited {code}; see setup.log. '
+                                   'Check internet, disk space, proxy/firewall and rerun; downloaded cache is reused.')
+
+        if not python.exists():
+            checked([uv, '--no-config', 'venv', venv, '--python', python_home / 'python.exe'], timeout=120)
+        install = [uv, '--no-config', 'pip', 'install', '--python', python, '--require-hashes',
+                   '--index-url', 'https://pypi.org/simple', '-r', ROOT / 'locks/core-runtime.lock',
+                   '-r', ROOT / 'locks/engine-base.lock']
+        if not args.setup_check_only:
+            install.extend(['-r', ROOT / ('locks/torch-' + profile + '.lock')])
+        print(f'Setting up {profile}. First run downloads large libraries; keep this window open.', flush=True)
+        # uv itself retries requests; one complete retry also handles transient resolver/download failures.
+        if run_logged(install, setup_log, env) != 0:
+            print('Retrying library installation once...', flush=True)
+            checked(install)
+        checked([uv, '--no-config', 'pip', 'install', '--python', python, '--no-deps', '--reinstall',
+                 ROOT / manifest['wheel']])
+        checked([uv, '--no-config', 'pip', 'check', '--python', python])
+        if args.setup_check_only:
+            checked([python, '-I', '-X', 'utf8', '-c',
+                     'import sklearn, numpy, pandas; from neurostudio.build_info import get_build_info; '
+                     f'assert get_build_info()["content_sha256"] == {manifest["build"]["content_sha256"]!r}; '
+                     'from neurostudio.nvidia_acceptance import CASES; print(CASES)'], timeout=120)
+            report['stages'].append({'name': 'library_setup', 'status': 'PASSED'})
+            report['message'] = 'Bootstrap verified only. GPU tests were NOT run.'
+            exit_code = 0
+        else:
+            probe = [python, '-I', '-X', 'utf8', '-c', 'import torch, torchvision; print(torch.__version__)']
+            code = run_logged(probe, directory / 'torch-import.log', env, timeout=120)
+            if code:
+                import_log = (directory / 'torch-import.log').read_text(encoding='utf-8', errors='replace')
+                if any(error in import_log for error in ('WinError 126', 'WinError 127', 'DLL load failed')):
+                    print('Torch needs Microsoft Visual C++ runtime. Accept the Windows UAC prompt to install it.', flush=True)
+                    powershell = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
+                    installer_code = run_logged([powershell, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+                                                 ROOT / 'repair-vc.ps1', '-Installer', ROOT / 'tools/vc_redist.x64.exe'],
+                                                directory / 'vc-runtime.log', env, timeout=600)
+                    report['vc_installer_exit'] = installer_code
+                    if installer_code == 3010:
+                        raise RuntimeError('RESTART_REQUIRED: Visual C++ runtime requests a restart. Restart Windows manually then run again.')
+                    if installer_code not in (0, 1638):
+                        raise RuntimeError('VC_RUNTIME: Installer failed/cancelled; see vc-runtime.log. Install the Microsoft Visual C++ x64 runtime and retry.')
+                    code = run_logged(probe, directory / 'torch-import.log', env, timeout=120)
+                if code:
+                    raise RuntimeError('TORCH_IMPORT_FAILED: See torch-import.log; GPU tests could not start.')
+            report['stages'].append({'name': 'library_setup', 'status': 'PASSED'})
+            save_report(directory, report, archive=False)
+            exit_code = run_logged([python, '-I', '-X', 'utf8', '-u', '-m', 'neurostudio.nvidia_acceptance',
+                                    '--report-dir', directory, '--device-index', str(args.device_index),
+                                    '--expected-content', manifest['build']['content_sha256']],
+                                   directory / 'tests.log', env, timeout=2700)
+            report = json.loads((directory / 'report.json').read_text(encoding='utf-8'))
+            if exit_code and report['status'] != 'FAILED':
+                raise RuntimeError('TEST_RUNNER_FAILED: See tests.log; test execution did not finish.')
+    except (Exception, KeyboardInterrupt) as error:
+        # Preserve partial case results if the runner timed out or was interrupted.
+        try:
+            latest = json.loads((directory / 'report.json').read_text(encoding='utf-8'))
+            if latest.get('cases'):
+                report = latest
+        except (OSError, ValueError):
+            pass
+        report.update(status='FAILED' if report.get('cases') else 'NOT_TESTED', message=str(error) or 'Interrupted by user')
+        (directory / 'bootstrap-error.log').write_text(traceback.format_exc(), encoding='utf-8')
+        exit_code = 1
+    finally:
+        archive = save_report(directory, report)
+        print(f'\n{report["status"]}: {report.get("message", "")}\nSEND THIS REPORT ZIP:\n{archive}', flush=True)
+        if not args.no_open and sys.platform == 'win32':
+            try:
+                os.startfile(directory)
+            except OSError:
+                pass
+    return exit_code
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

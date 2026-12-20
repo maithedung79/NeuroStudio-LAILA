@@ -1,0 +1,51 @@
+name: Windows NVIDIA test bundle
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-nvidia-bundle-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  portable-bat:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.7.8'
+          python-version: '3.12'
+      - name: Build application wheel
+        run: uv build --wheel
+      - name: Cross-build portable NVIDIA test bundle
+        shell: pwsh
+        run: |
+          $wheel = (Get-ChildItem dist/*.whl).FullName
+          uv run --no-project --python 3.12 python scripts/build_windows_gpu_test.py --wheel "$wheel" --output-dir dist/nvidia
+      - name: Verify actual BAT on Windows without claiming GPU acceptance
+        run: uv run --no-project --python 3.12 python tests/ops/windows_gpu_bundle.py --bundle dist/nvidia/LAILA-NVIDIA-Test-Windows-x64.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: success()
+        with:
+          name: LAILA-NVIDIA-Test-Windows-x64
+          path: dist/nvidia/*
+          retention-days: 30
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: Windows-NVIDIA-bootstrap-reports
+          path: work/**/Reports/**
+          retention-days: 14
+          if-no-files-found: warn

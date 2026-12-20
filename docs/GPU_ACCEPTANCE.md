@@ -109,3 +109,45 @@ uv run --no-sync python tests/ops/native_gpu_acceptance.py \
 ```
 
 Báo cáo native chỉ chứng minh kernel + ModelGraph MLP/1D đã thử, không phải quota/container production hay toàn bộ Task Studio. Chưa chạy GPU thực thì ma trận vendor/OS vẫn ghi **chưa nghiệm thu**. GPU web production hiện giới hạn dữ liệu bảng/chuỗi 1D; ảnh/audio/NLP không tự được mở chỉ nhờ bộ công cụ này.
+# Người thử có Windows/NVIDIA, không cần cài môi trường phát triển
+
+Workflow **Windows NVIDIA test bundle** tạo artifact `LAILA-NVIDIA-Test-Windows-x64`.
+Tải artifact của đúng commit, giải nén lớp artifact rồi giải nén ZIP bên trong;
+gửi nguyên ZIP `LAILA-NVIDIA-Test-Windows-x64.zip` cho người thử. Họ giải nén toàn bộ
+và bấm `Run-NVIDIA-Test.bat`; hướng dẫn tiếng Việt nằm trong `README-VI.txt`.
+
+Gói kèm Python x64, uv và bộ cài Visual C++ chính thức, xác minh SHA256.
+Thư viện ứng dụng/PyTorch/CUDA tự cài vào môi trường riêng bằng locks có hash;
+cần Internet lần đầu, tối thiểu 18 GiB trống trên ổ làm việc. Không cần Git, Node,
+CUDA Toolkit, Docker hoặc WSL. Không tự thay driver/reboot; Visual C++ nếu thiếu
+có thể yêu cầu người thử chấp nhận UAC. Chọn ổ khác bằng
+`Run-NVIDIA-Test.bat --work-dir D:\LailaGpu`; nhiều GPU dùng `--device-index N`
+(thứ tự PCI bus; mỗi lần chỉ chứng nhận card được chọn).
+
+Báo cáo JSON/HTML/logs và ZIP được giữ kể cả lỗi setup/driver. Người thử gửi ZIP
+trong `Reports`, không cần gửi lại các GB thư viện. Log có thể chứa đường dẫn
+tên tài khoản; chương trình không tự tải báo cáo lên đâu. Nếu bootstrap không
+khởi động, xem `Reports/launcher-error.txt` hoặc thông báo trên cửa sổ.
+
+Các bài native: CUDA FP32 forward/backward đối chiếu CPU, MLP/1D, AMP trên SM>=7.0,
+inference/holdout/export độc lập, cancel/timeout worker, allocator budget/OOM giới hạn,
+CUDA sau các bài lỗi. Bài bộ nhớ cap 256 MiB, cấp tối đa 384 MiB nếu cap không hoạt động;
+không phải stress test hay hard VRAM partition. Không nghiệm thu broker/Docker/nhiều account,
+Task Studio ảnh/audio/NLP hoặc các vendor khác bằng gói này.
+
+`PASSED` chỉ khi đủ các bài bắt buộc; `NOT_TESTED` là chưa chạy được GPU,
+`FAILED` là bài GPU có lỗi. `--setup-check-only` phục vụ Windows CI luôn ghi
+`NOT_TESTED`, không được tính là hardware acceptance. CI chạy BAT thật với đường dẫn
+có dấu, khoảng trắng, `! & ()`, môi trường Python/uv thừa kế và ZIP bị hỏng.
+
+Dựng lại từ checkout sạch (build web trước nếu có sửa frontend):
+
+```bash
+uv build --wheel --out-dir work/nvidia-wheel
+uv run --no-project --python 3.12 python scripts/build_windows_gpu_test.py \
+  --wheel work/nvidia-wheel/neurostudio-0.0.1b1-py3-none-any.whl --output-dir work/nvidia-bundle
+```
+
+Builder kiểm wheel trùng nội dung source và commit sạch, tải runtime theo hash
+đã pin, tạo manifest hash tất cả file và SHA256 cho ZIP. Không tải GPU wheels trên
+máy dựng; không dùng `--allow-dirty` cho bản gửi người thử.
