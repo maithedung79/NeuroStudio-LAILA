@@ -1,0 +1,89 @@
+"""Acceptance evidence cannot promote automation into human/offline acceptance."""
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import sys
+from zipfile import ZipFile
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+TEMPLATES = ROOT / "packaging/local-acceptance"
+
+
+@pytest.fixture
+def kit(monkeypatch):
+    monkeypatch.syspath_prepend(str(TEMPLATES))
+    spec = importlib.util.spec_from_file_location("local_acceptance_bootstrap", TEMPLATES / "bootstrap.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_manual_defaults_never_count_as_novice_or_network_evidence(kit):
+    report = kit.validate_manual({})
+    assert report["completed_tasks"] == 0
+    assert report["novice_observation_recorded"] is False
+    assert report["network_before_start"] == "not_observed"
+    assert all(row["outcome"] == "not_tested" for row in report["tasks"].values())
+
+
+def test_manual_records_observation_without_promoting_to_acceptance(kit):
+    report = kit.validate_manual({"novice": True, "network_before_start": "disconnected",
+                                  "tasks": {"T1": {"outcome": "assisted", "seconds": 92, "hints": 2}},
+                                  "unexpected_private_field": "do not store"})
+    assert report["novice_observation_recorded"] is True
+    assert report["completed_tasks"] == 1
+    assert "unexpected_private_field" not in report
+    assert report["tasks"]["T2"]["outcome"] == "not_tested"
+    assert report["setup"].startswith("application_prepared_by_automation")
+
+
+@pytest.mark.parametrize("row", [
+    {"outcome": "independent", "hints": 1}, {"outcome": "passed"},
+    {"seconds": float("nan")}, {"seconds": True}, {"seconds": -1}, {"hints": 1001},
+])
+def test_invalid_or_contradictory_manual_evidence_is_rejected(kit, row):
+    with pytest.raises(ValueError):
+        kit.validate_manual({"tasks": {"T1": row}})
+
+
+def test_cleanup_preserves_unlisted_files_and_reports_outside_root(tmp_path):
+    root = tmp_path / "kit"
+    root.mkdir()
+    reports = root / "Reports"
+    reports.mkdir()
+    (reports / "run.zip").write_bytes(b"")
+    with ZipFile(reports / "run.zip", "w") as archive:
+        archive.writestr("report.json", "{}")
+    (root / "payloads").mkdir()
+    (root / "payloads/app.zip").write_bytes(b"test")
+    (root / "payloads/my-own-file.txt").write_text("keep me")
+    outside = tmp_path / "private.txt"
+    outside.write_text("private")
+    (root / "bundle.json").write_text(json.dumps({"files": {"payloads/app.zip": "irrelevant", "../private.txt": "irrelevant"}}))
+    (root / "SHA256SUMS").write_text("")
+    script = root / "cleanup.py"
+    script.write_bytes((TEMPLATES / "cleanup.py").read_bytes())
+    result = subprocess.run([sys.executable, str(script)], capture_output=True, text=True)
+    assert result.returncode == 1  # Unsafe path refused, never reported as full cleanup.
+    assert outside.read_text() == "private"
+    assert (root / "payloads/my-own-file.txt").read_text() == "keep me"
+    assert not (root / "payloads/app.zip").exists()
+    receipt = json.loads((reports / "cleanup.json").read_text())
+    assert receipt["sealed_files_deleted"] is False
+    with ZipFile(reports / "run.zip") as archive:
+        assert json.loads(archive.read("launcher-cleanup.json")) == receipt
+
+
+def test_report_escapes_manual_text_and_excludes_raw_work_data(tmp_path, kit):
+    folder = tmp_path / "Reports/run"
+    report = {"status": "NEEDS_MANUAL_REVIEW", "automated_status": "PASSED", "commit": "abc",
+              "cases": [{"id": "tabular", "status": "PASSED"}],
+              "manual": {"notes": "<script>alert(1)</script>"}}
+    kit.save_report(folder, report)
+    html = (folder / "report.html").read_text()
+    assert "<script>alert(1)</script>" not in html
+    with ZipFile(folder.with_suffix(".zip")) as archive:
+        assert set(archive.namelist()) == {"report.json", "report.html"}

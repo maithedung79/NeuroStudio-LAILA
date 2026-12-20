@@ -51,6 +51,7 @@ Neuros_Studio_LAILA_Source_and_Preview.pdf
 !/scripts/build_distributions.py
 !/scripts/build_windows_gpu_test.py
 !/scripts/build_linux_gpu_test.py
+!/scripts/build_local_acceptance.py
 /packaging/*
 !/packaging/core.lock
 !/packaging/uv.json
@@ -69,6 +70,8 @@ Neuros_Studio_LAILA_Source_and_Preview.pdf
 !/packaging/linux-gpu-test/
 !/.github/workflows/windows-gpu-test.yml
 !/.github/workflows/linux-gpu-test.yml
+!/packaging/local-acceptance/
+!/.github/workflows/local-acceptance.yml
 
 !/start-local.sh
 !/Start LAILA Local.cmd

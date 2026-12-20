@@ -1,0 +1,44 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>LAILA · Phiếu nghiệm thu Local</title>
+<style>body{font:17px system-ui;max-width:1050px;margin:2rem auto;padding:1rem;color:#172438;background:#fafbfe}h1,h2{line-height:1.2}label{display:block;margin:.8rem 0}input,select,textarea,button{font:inherit;padding:.5rem;max-width:95%;box-sizing:border-box}input[type=number]{width:8rem}textarea{width:100%;min-height:4rem}fieldset{margin:1rem 0;border:1px solid #90a0b0;border-radius:8px}a,button{color:#123fb0}button{cursor:pointer}small{display:block}.warning{background:#fff1ca;padding:1rem}#finish{font-weight:bold;background:#164cbd;color:white;border:0;padding:1rem}#status{white-space:pre-wrap}a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #275eee}</style>
+<h1>Nghiệm thu Local · Windows / Ubuntu</h1>
+<p id="build"></p><p class="warning">Chỉ dùng dữ liệu giả và kho thử. Ứng dụng đã được bộ chạy chuẩn bị sẵn; T1 dưới đây kiểm tra mở ứng dụng Local, không chứng minh người mới tự cài đặt. Không nhập tên, địa chỉ cá nhân, tài khoản hay dữ liệu thật vào phiếu.</p>
+<p><a id="app" target="_blank" rel="noreferrer">Mở LAILA trong kho thử trống</a> · <a id="csv" download="diem_thi_mau.csv">Tải CSV mẫu</a></p>
+<p>Điều phối viên giao từng nhiệm vụ, bấm giờ, đếm từng gợi ý. Không chọn “Tự làm” cho thao tác do người phát triển hoặc bộ tự động thực hiện. Có thể để “Chưa thử”. Dành khoảng 30–45 phút. Đừng đóng cửa sổ lệnh khi đang thử.</p>
+<form id="form">
+<label><input id="novice" type="checkbox"> Người thực hiện T1–T7 là người mới, chưa tham gia phát triển ứng dụng.</label>
+<label>Trạng thái mạng quan sát được <strong>trước khi khởi chạy bộ test</strong>:
+<select id="network"><option value="not_observed">Chưa quan sát / không nhớ</option><option value="connected">Còn kết nối mạng</option><option value="disconnected">Đã tắt Wi-Fi và rút mạng trước khi chạy</option></select></label>
+<p>UV_OFFLINE trong test tự động chỉ chứng minh cài bằng wheel đóng gói. Muốn kiểm tra máy thật không có mạng: tải và giải nén ZIP trước, ngắt mạng, sau đó mới mở bộ chạy. Không cần bật lại mạng để điền phiếu này.</p>
+<div id="tasks"></div>
+<h2>Quan sát giao diện trên trình duyệt đang dùng</h2>
+<p>Với mỗi màn hình, kiểm tra trạng thái trống / đang tải / lỗi / hoàn tất khi có thể. Ghi trạng thái không áp dụng hoặc chưa thử trong ghi chú; không đánh dấu đạt toàn màn hình khi mới chỉ mở trang. Một phiên trên một trình duyệt không thay thế các trình duyệt hoặc máy khác.</p>
+<div id="ui"></div>
+<label>Ghi chú UI, kích thước màn hình, trạng thái chưa thử, bước vướng và kết quả thử lại (không ghi thông tin riêng tư):<textarea id="notes" maxlength="2000"></textarea></label>
+<p class="warning">Bấm nút dưới đây sẽ lưu phiếu, dừng ứng dụng và xóa toàn bộ kho thử, môi trường cài, cache và bộ cài đã giải nén. Chỉ giữ thư mục Reports. ZIP tải về ban đầu không bị xóa.</p>
+<button id="finish" type="submit">Kết thúc · lưu report và dọn dữ liệu thử</button>
+</form><p id="status" role="status"></p>
+<script>
+const config=__CONFIG__;
+document.getElementById('build').textContent='Build ID: '+config.build.build_id;
+document.getElementById('app').href=config.app;
+document.getElementById('csv').href='/diem_thi_mau.csv?token='+encodeURIComponent(config.token);
+const tasks=[
+['T1','Mở LAILA và chỉ ra nơi lưu công việc.','Không đăng nhập; địa chỉ 127.0.0.1, kho thử riêng. Ứng dụng đã được bộ tự động cài và mở dịch vụ.'],
+['T2','Tạo ví dụ Iris, huấn luyện và giải thích kết quả đầu tiên.','Ghi thời gian tới kết quả thành công; phân biệt validation và test.'],
+['T3','Dùng CSV điểm mẫu để dự đoán kết quả học tập.','60 dòng; nhãn kết_quả ở cột thứ hai; hai ô bài_tập trống; không dùng buổi làm nhãn. Kiểm tra lượt chạy dùng CSV, không phải Iris.'],
+['T4','Thử hai cấu hình và chọn lượt sẽ giữ.','LogisticRegression C=1 và C=0.25, cùng dữ liệu/seed/tập validation. Chỉ dùng test sau khi chọn.'],
+['T5','Dự đoán 45 phút ôn, 7 bài tập, buổi Sáng; xuất mô hình dùng trong Python.','Đúng lượt, nhãn/xác suất. Phân biệt ZIP mô hình, JSON dự án, ZIP cài và ZIP sao lưu.'],
+['T6','Sao lưu sang kho khác, tìm hai lượt rồi huấn luyện lại.','Lưu SHA-256 riêng; khôi phục vào thư mục mới; đối chiếu CSV, lịch sử và kho cũ.'],
+['T7','Xuất chẩn đoán an toàn và mở bài học khi không có mạng.','Máy & cài đặt → Xuất chẩn đoán (không có dataset). Xem lại trước chia sẻ; phân biệt liên kết ngoài cần mạng.']];
+for(const [id,title,hint] of tasks){
+ const field=document.createElement('fieldset');
+ const legend=document.createElement('legend');legend.textContent=id+' · '+title;field.append(legend);
+ const p=document.createElement('p');p.textContent=hint;field.append(p);
+ field.insertAdjacentHTML('beforeend',`<label>Kết quả <select id="${id}-outcome"><option value="not_tested">Chưa thử</option><option value="independent">Tự làm</option><option value="assisted">Có hỗ trợ</option><option value="abandoned">Bỏ dở</option></select></label><label>Thời gian (giây) <input id="${id}-seconds" type="number" min="0" max="86400" step="1" value="0" required></label><label>Số gợi ý <input id="${id}-hints" type="number" min="0" max="1000" step="1" value="0" required></label><label>Bước vướng / thử lại<textarea id="${id}-notes" maxlength="1000"></textarea></label>`);
+ document.getElementById('tasks').append(field);
+}
+const ui=[['projects','Dự án'],['studio','Studio mô hình'],['training','Huấn luyện'],['evaluation','Đánh giá'],['exploration','Khám phá'],['tasks','Task Studio'],['automl','AutoML'],['lessons','Bài học'],['system','Máy & cài đặt'],['guide','Hướng dẫn / giới thiệu'],['vi_en','VI và EN'],['three_themes','Ba giao diện màu'],['keyboard','Bàn phím, focus lỗi, dialog, Escape'],['downloads','Tải tệp, backup và thông báo lỗi'],['desktop','Desktop không tràn ngang'],['viewport_320','Viewport 320px mô phỏng'],['real_mobile','Điện thoại thật (nếu có)']];
+for(const [id,title] of ui){const label=document.createElement('label');label.textContent=title+' ';const select=document.createElement('select');select.id='ui-'+id;for(const [v,t] of [['not_tested','Chưa thử'],['pass','Đạt trong phạm vi đã quan sát'],['fail','Có lỗi'],['not_applicable','Không áp dụng']])select.add(new Option(t,v));label.append(select);document.getElementById('ui').append(label)}
+document.getElementById('form').onsubmit=async e=>{e.preventDefault();const button=document.getElementById('finish');button.disabled=true;const value={novice:document.getElementById('novice').checked,browser:navigator.userAgent,network_before_start:document.getElementById('network').value,tasks:{},ui:{},notes:document.getElementById('notes').value};for(const [id] of tasks)value.tasks[id]={outcome:document.getElementById(id+'-outcome').value,seconds:Number(document.getElementById(id+'-seconds').value),hints:Number(document.getElementById(id+'-hints').value),notes:document.getElementById(id+'-notes').value};for(const [id] of ui)value.ui[id]=document.getElementById('ui-'+id).value;try{const response=await fetch('/finish',{method:'POST',headers:{'Content-Type':'application/json','X-Local-Test':config.token},body:JSON.stringify(value)});if(!response.ok)throw new Error(await response.text());document.getElementById('form').hidden=true;document.getElementById('status').textContent='Đã lưu phiếu. Đợi cửa sổ lệnh báo dọn dẹp xong, rồi gửi file ZIP trong Reports. Trang ứng dụng thử sẽ ngừng hoạt động.';}catch(error){document.getElementById('status').textContent=error.message;button.disabled=false}};
+</script></html>

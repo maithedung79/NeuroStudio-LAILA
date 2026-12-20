@@ -1,0 +1,40 @@
+"""POSIX post-exit cleanup: delete sealed kit files, never arbitrary neighbouring files."""
+import json
+from pathlib import Path
+import zipfile
+import encodings.cp437  # noqa: F401 -- preload before deleting the portable standard library
+
+root = Path(__file__).resolve().parent
+manifest = json.loads((root / "bundle.json").read_text(encoding="utf-8"))
+errors = []
+directories = set()
+deleted = 0
+for name in [*manifest["files"], "bundle.json", "SHA256SUMS"]:
+    path = root / name
+    if (not path.resolve().is_relative_to(root) or path == root
+            or path.relative_to(root).parts[0] == "Reports"):
+        errors.append("Unsafe cleanup path refused")
+        continue
+    for parent in path.parents:
+        if parent == root:
+            break
+        directories.add(parent)
+    try:
+        path.unlink(missing_ok=True)
+        deleted += 1
+    except OSError:
+        errors.append("Could not remove: " + name)
+for path in sorted(directories, key=lambda p: len(p.parts), reverse=True):
+    try:
+        path.rmdir()
+    except OSError:
+        # A user's extra files must be preserved.
+        pass
+receipt = {"sealed_files_deleted": not errors, "deleted_files": deleted, "errors": errors,
+           "original_download_zip_deleted": False, "unlisted_user_files_deleted": False}
+(root / "Reports/cleanup.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+for path in (root / "Reports").glob("*.zip"):
+    with zipfile.ZipFile(path, "a", zipfile.ZIP_STORED) as bundle:
+        bundle.writestr("launcher-cleanup.json", json.dumps(receipt, indent=2) + "\n")
+print("CLEANUP: " + ("done; only Reports and any unlisted user files remain" if not errors else "incomplete; see Reports/cleanup.json"))
+raise SystemExit(bool(errors))

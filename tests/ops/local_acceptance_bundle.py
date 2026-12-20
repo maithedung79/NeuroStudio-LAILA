@@ -1,0 +1,46 @@
+"""Run the actual delivered one-shot kit, then verify reports and automatic deletion."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+from zipfile import ZipFile
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    args = parser.parse_args()
+    root = args.directory.resolve()
+    # This user file is deliberately unlisted: cleanup must preserve it.
+    sentinel = root / "user-file-do-not-delete.txt"
+    sentinel.write_text("keep", encoding="utf-8")
+    command = (["cmd.exe", "/d", "/c", "call", "Run-Local-Acceptance.bat", "--automated-only"]
+               if os.name == "nt" else ["bash", "Run-Local-Acceptance.sh", "--automated-only"])
+    env = dict(os.environ, LAILA_LOCAL_TEST_NO_PAUSE="1")
+    result = subprocess.run(command, cwd=root, env=env, timeout=2400)
+    reports = list((root / "Reports").glob("*/report.json"))
+    assert len(reports) == 1, reports
+    report = json.loads(reports[0].read_text(encoding="utf-8"))
+    print(json.dumps(report, ensure_ascii=False, indent=2), flush=True)
+    assert result.returncode == 0, result.returncode
+    assert report["automated_status"] == "PASSED"
+    assert len(report["cases"]) == 4 and all(c["status"] == "PASSED" for c in report["cases"])
+    assert report["status"] == "NEEDS_MANUAL_REVIEW" and report["manual"] is None
+    assert report["network"]["physical_disconnect"] == "not_observed"
+    assert report["cleanup"]["test_data_deleted"] is True
+    assert report["bundles"]["tabular"]["build"]["build_id"] != report["bundles"]["previous"]["build"]["build_id"]
+    receipt = json.loads((root / "Reports/cleanup.json").read_text(encoding="utf-8-sig"))
+    assert receipt["sealed_files_deleted"] is True, receipt
+    assert sentinel.read_text() == "keep"
+    assert {p.name for p in root.iterdir()} == {"Reports", sentinel.name}, list(root.iterdir())
+    archives = list((root / "Reports").glob("*.zip"))
+    assert len(archives) == 1
+    with ZipFile(archives[0]) as archive:
+        assert json.loads(archive.read("launcher-cleanup.json").decode("utf-8-sig"))["sealed_files_deleted"] is True
+        assert not any(name.endswith((".csv", ".db", ".whl")) for name in archive.namelist())
+    print("PASS actual launcher: three offline profiles + two-build upgrade, honest manual gaps, only reports/user sentinel remain")
+
+
+if __name__ == "__main__":
+    main()
