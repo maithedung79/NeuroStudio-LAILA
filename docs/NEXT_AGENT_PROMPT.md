@@ -2,12 +2,20 @@
 
 Copy khối đầu tiên dưới đây sang agent mới. Bàn giao chính: [GPU_MULTI_VENDOR_HANDOFF.md](GPU_MULTI_VENDOR_HANDOFF.md). Các mốc #201 ở cuối file là lịch sử, không phải nhiệm vụ hiện tại.
 
-**Phạm vi mới theo người dùng:** tạm bỏ VPS, tên miền và SMTP. Đang mở rộng
-[bộ Local](LOCAL_ACCEPTANCE_KITS.md) thành mặc định 11 nhóm tự động (source/wheel,
-3 ZIP, CPU nâng cao, CLI nâng cấp thật/faults, 14 suite Chromium), cộng phiếu
-người mới tự giải nén/cài lạnh và thử lại kho sạch. Chỉ giao artifact sau native
-verify Windows/Ubuntu 22.04/24.04 đúng SHA; không gắn kết quả bản cũ vào gói mới.
-Giữ staging #110/#108 và phần server của #126 mở, không yêu cầu DNS/SMTP/VPS.
+**Phạm vi mới theo người dùng:** tạm bỏ VPS, tên miền và SMTP. [Bộ Local đầy đủ](LOCAL_FINAL_ACCEPTANCE_20261220.md)
+đã đạt **21/21 job** đúng mã `fd5d3b7`; Windows/Ubuntu 22.04/24.04 đều 11/11
+nhóm (source/wheel, 3 ZIP, CPU nâng cao, CLI thật/faults, 14 suite Chromium),
+đã kiểm dọn sạch và giữ nguyên báo cáo cũ. Có phiếu tự giải nén/cài lạnh/T1–T7/
+clean retest, nhưng CI vẫn manual=null, mạng vật lý chưa quan sát. Chờ báo cáo
+người thật đúng gói; không rebuild vì NEEDS_MANUAL_REVIEW. Giữ staging #110/#108
+và phần server #126 mở, không yêu cầu DNS/SMTP/VPS.
+
+Lượt mới sửa verifier để nhận đúng ba tên launcher Client, có generic ZIP thật
+làm cầu nối CLI legacy rồi nâng cấp bằng Client; không vá/relabel bản cũ.
+App Build ID mới Windows `0.0.1b1+ed540f2d392d`, Linux `0.0.1b1+7328f903e6b1`.
+Adapter GPU/UI không đổi, nhưng báo cáo GPU vật lý `4ceb0d5` vẫn thuộc đúng mã
+cũ; không gọi toàn bộ ứng viên mới đã nghiệm thu GPU. Các mốc cc6c221 bên dưới
+là bản bốn nhóm lịch sử, không thay bằng chứng mới hoặc bằng chứng người mới.
 
 Cập nhật Local sau đợt GPU: [bộ nghiệm thu Windows/Ubuntu đã kiểm tra](LOCAL_ACCEPTANCE_VALIDATION_20261220.md), mã `cc6c221`, CI 5/5 job đạt; tự dọn dữ liệu và kèm phiếu T1–T7. Chưa nhận report người mới/offline vật lý. Không dựng lại hoặc coi các issue đã đóng chỉ vì có bộ chạy; đọc giới hạn và chờ báo cáo đúng SHA/Build ID. Không đổi source ứng dụng so với `4ceb0d5`.
 

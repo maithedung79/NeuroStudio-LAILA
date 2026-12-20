@@ -1,9 +1,13 @@
 # Bộ nghiệm thu Local Windows và Ubuntu
 
+**Bản mới đã kiểm tra:** [gói đầy đủ, lệnh chạy và bằng chứng 21/21 job](LOCAL_FINAL_ACCEPTANCE_20261220.md),
+mã `fd5d3b7`. Windows/Ubuntu 22.04/24.04 đều đạt 11/11 nhóm, 14 suite Chromium,
+CLI thật và dọn sạch; báo cáo cũ giữ nguyên. Người mới và ngắt mạng vẫn cần
+thao tác thật. VPS/tên miền/SMTP để sau theo yêu cầu người dùng.
+
 [Gói tải và bằng chứng đã kiểm tra trên ba OS](LOCAL_ACCEPTANCE_VALIDATION_20261220.md)
-tại mã bộ chạy `cc6c221` là bản bốn nhóm cũ. **Bản mở rộng hiện tại** chạy đầy
-đủ Local theo mặc định; chỉ giao artifact khi ba job verify của đúng SHA đều
-đạt. VPS/server staging, tên miền và SMTP được hoãn theo yêu cầu người dùng.
+tại mã bộ chạy `cc6c221` là bản bốn nhóm cũ, giữ làm lịch sử riêng. Bản mới
+chạy đầy đủ Local theo mặc định; dùng artifact ở báo cáo mới phía trên.
 
 Hai gói tự chứa được dựng bằng `scripts/build_local_acceptance.py` trên từng OS.
 Workflow **Local acceptance kits** phát hành artifact `LAILA-Local-Acceptance-Windows-x64`

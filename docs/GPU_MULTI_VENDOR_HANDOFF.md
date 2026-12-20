@@ -1,9 +1,11 @@
 # Bàn giao GPU nhiều hãng · WIP · 19/12/2026
 
-> **Phạm vi hiện tại:** người dùng hoãn VPS/tên miền/SMTP. Đang hoàn thiện
-> [bộ Local đầy đủ](LOCAL_ACCEPTANCE_KITS.md), không cấu hình server và không
-> tự đóng issue staging. Gói mới cần native CI đúng SHA trước khi giao;
-> báo cáo bốn nhóm `cc6c221` bên dưới là bằng chứng lịch sử riêng.
+> **Phạm vi hiện tại:** người dùng hoãn VPS/tên miền/SMTP. [Bộ Local đầy đủ](LOCAL_FINAL_ACCEPTANCE_20261220.md)
+> đã đạt 21/21 job tại `fd5d3b7`, đủ 11 nhóm và dọn sạch trên Windows/Ubuntu
+> 22.04/24.04; có phiếu cài lạnh/người mới/clean retest nhưng chưa có quan sát
+> thật. Không cấu hình server hoặc tự đóng issue. Lượt này sửa verifier Client,
+> không sửa adapter GPU/UI; app Build ID đã đổi, không gắn hardware pass cũ vào
+> ứng viên mới. Báo cáo bốn nhóm `cc6c221` bên dưới là lịch sử riêng.
 
 
 Cập nhật GPU: xem [GPU_ACCEPTANCE.md](GPU_ACCEPTANCE.md) cho build targets, readiness nền, máy thuê, bộ nghiệm thu opt-in và phạm vi bằng chứng. Phần số liệu/lộ trình lịch sử bên dưới không thay thế nghiệm thu GPU thật.
