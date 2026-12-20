@@ -3,6 +3,7 @@
 No physical GPU is assumed. Setup-only must always report NOT_TESTED.
 """
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,15 +13,29 @@ import zipfile
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--bundle', type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument('--bundle', type=Path)
+    source.add_argument('--extracted-dir', type=Path)
+    parser.add_argument('--check-integrity-only', action='store_true')
     args = parser.parse_args()
     if os.name != 'nt':
         raise RuntimeError('Run this check on native Windows')
-    base = Path('work/gpu Bộ cài ! & (test)').resolve()
-    base.mkdir(parents=True)
-    with zipfile.ZipFile(args.bundle) as bundle:
-        bundle.extractall(base)
-    root = base / 'LAILA-NVIDIA-Test'
+    if args.bundle:
+        base = Path('work/gpu Bộ cài ! & (test)').resolve()
+        base.mkdir(parents=True)
+        with zipfile.ZipFile(args.bundle) as bundle:
+            bundle.extractall(base)
+        root = base / 'LAILA-NVIDIA-Test'
+    else:
+        root = args.extracted_dir.resolve()
+    manifest = json.loads((root / 'bundle.json').read_text(encoding='utf-8'))
+    for name, expected in manifest['files'].items():
+        with (root / name).open('rb') as stream:
+            assert hashlib.file_digest(stream, 'sha256').hexdigest() == expected, name
+    assert (root / 'Run-NVIDIA-Test.bat').is_file()
+    if args.check_integrity_only:
+        print(f'Delivered artifact verified: all {len(manifest["files"])} sealed files present, including hidden files.')
+        return
     work = Path('work/gpu Thư viện ! & (test)').resolve()
     env = dict(os.environ, LAILA_GPU_TEST_NO_PAUSE='1', UV_OFFLINE='1',
                NEUROSTUDIO_WORKER_PROFILE='torch-cpu', PYTHONHOME='C:\\nonexistent-python',
