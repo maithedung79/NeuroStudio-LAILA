@@ -125,3 +125,20 @@ def test_windows_crt_install_failure_cannot_be_reported_as_success(tmp_path, kit
     monkeypatch.setattr(kit.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=1))
     with pytest.raises(RuntimeError, match="denied/failed"):
         kit.windows_crt(tmp_path)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Requires actual cmd.exe and Windows PowerShell")
+@pytest.mark.parametrize("exit_code", [0, 7])
+def test_bat_can_delete_itself_and_preserve_native_exit_status(tmp_path, exit_code):
+    folder = tmp_path / "Bộ thử ! & (xóa BAT)"
+    folder.mkdir()
+    bat = folder / "Run-Local-Acceptance.bat"
+    bat.write_bytes((TEMPLATES / bat.name).read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    (folder / "Run-Local-Acceptance.ps1").write_text(
+        "[IO.File]::Delete((Join-Path $PSScriptRoot 'Run-Local-Acceptance.bat'))\n"
+        f"exit {exit_code}\n", encoding="ascii")
+    result = subprocess.run(["cmd.exe", "/d", "/c", "call", bat.name], cwd=folder,
+                            capture_output=True, timeout=30)
+    assert result.returncode == exit_code, (result.stdout, result.stderr)
+    assert not bat.exists()
+    assert b"batch file cannot be found" not in (result.stdout + result.stderr).lower()
