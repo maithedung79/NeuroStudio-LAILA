@@ -49,6 +49,9 @@ def test_full_readiness_requires_offline_cold_start_and_real_retest_observations
                                          "first_completed_training_seconds": 42}}
     result = kit.local_readiness(report)
     assert all(result[key] for key in result if key != "decision")
+    report["manual"]["ui"] = {"keyboard": "fail"}
+    assert kit.local_readiness(report)["no_unresolved_observed_ui_failure"] is False
+    report["manual"]["ui"]["keyboard"] = "pass"
     report["manual"]["installation"]["first_completed_training_seconds"] = None
     assert kit.local_readiness(report)["clean_workspace_retest_training_observed"] is False
 

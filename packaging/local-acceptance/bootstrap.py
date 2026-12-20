@@ -218,9 +218,13 @@ def local_readiness(report):
     cold = installation.get("cold_start_observed") is True and installation.get("phase") == "ready"
     retested = installation.get("clean_workspace_retests", 0) > 0 and installation.get("first_completed_training_seconds") is not None
     offline = report.get("network", {}).get("operator_confirmation") == "disconnected_before_tests"
+    observed_ui = {}
+    for attempt in attempts:
+        observed_ui.update({name: status for name, status in attempt.get("ui", {}).items() if status != "not_tested"})
     return {"automatic": report.get("automated_status") == "PASSED", "offline_operator_confirmation": offline,
             "novice_seven_tasks_recorded": completed, "cold_client_start_observed": cold,
             "clean_workspace_retest_training_observed": retested,
+            "no_unresolved_observed_ui_failure": "fail" not in observed_ui.values(),
             "decision": "review_required; never an automatic issue closure"}
 
 
@@ -362,7 +366,8 @@ def main():
                 evidence = report["readiness"]
                 if success and all(evidence[name] for name in ("automatic", "offline_operator_confirmation", "novice_seven_tasks_recorded",
                                                              "cold_client_start_observed", "clean_workspace_retest_training_observed")):
-                    report["status"] = "READY_FOR_REVIEW"
+                    if evidence["no_unresolved_observed_ui_failure"]:
+                        report["status"] = "READY_FOR_REVIEW"
             report["finished_at"] = datetime.now(timezone.utc).isoformat()
             save_report(report_dir, report)
     return 0 if success else 1

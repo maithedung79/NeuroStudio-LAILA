@@ -33,6 +33,7 @@ def session(root, work, report, report_dir, validate, redact):
     context = None
     api = None
     opened_at = time.monotonic()
+    training_clock = opened_at
     fixture = (root / "diem_thi_mau.csv").read_bytes()
     template = (root / "novice.html").read_text(encoding="utf-8").replace("__CONFIG__", json.dumps({
         "app": None, "token": token, "package_directory": str(media),
@@ -136,6 +137,7 @@ def session(root, work, report, report_dir, validate, redact):
                     entered, api = False, None
                     state["clean_workspace_retests"] += 1
                     state["first_completed_training_seconds"] = None
+                    training_clock = time.monotonic()
                     start_requested.set()
                 if start_requested.is_set() and not entered:
                     start_requested.clear()
@@ -153,7 +155,7 @@ def session(root, work, report, report_dir, validate, redact):
                     try:
                         runs = api.json("runs")
                         if any(run.get("kind") == "train" and run.get("state") == "COMPLETED" for run in runs):
-                            state["first_completed_training_seconds"] = round(time.monotonic() - opened_at, 3)
+                            state["first_completed_training_seconds"] = round(time.monotonic() - training_clock, 3)
                     except Exception:
                         pass  # A transient read must not turn a human observation into a pass or abort the session.
         finally:
