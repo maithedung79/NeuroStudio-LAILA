@@ -1,5 +1,9 @@
 # Build và nghiệm thu GPU trên máy thuê
 
+Kết quả phần cứng mới nhất: [native NVIDIA/Windows ngày 20/12/2026](GPU_NATIVE_ACCEPTANCE_20261220.md)
+đạt 8/8 bài trên RTX 3050 Laptop 4 GiB, CUDA 11.8, mã `4ceb0d5`.
+Các phần nghiệm thu Linux/container/nhiều account và vendor khác bên dưới vẫn cần máy thật.
+
 Bộ công cụ này chuẩn bị nghiệm thu có thể tái hiện; **chỉ báo cáo từ lần chạy phần cứng thật mới xác nhận cấu hình đã đạt**. Cloud CPU không chứng minh CUDA/ROCm/XPU/MPS hoạt động. Không cần sở hữu máy GPU: thuê VM/bare-metal Linux có GPU, quyền Docker, driver và CDI. GPU thuộc máy chạy worker; trình duyệt có thể chạy trên máy CPU.
 
 ## 1. Chọn máy

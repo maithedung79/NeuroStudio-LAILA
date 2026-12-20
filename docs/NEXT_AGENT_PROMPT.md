@@ -5,13 +5,15 @@ Copy khối đầu tiên dưới đây sang agent mới. Bàn giao chính: [GPU_
 ```text
 Tiếp tục Neuro Studio, repo maithedung79/NeuroStudio-LAILA, trả lời bằng tiếng Việt.
 
+Đọc cập nhật docs/GPU_NATIVE_ACCEPTANCE_20261220.md trước các snapshot cũ: native NVIDIA/Windows đã đạt 8/8 trên RTX 3050 Laptop 4 GiB, driver 552.27, Torch 2.7.1+cu118, tại mã 4ceb0d5. Build targets theo vendor/readiness nền và gói portable Windows/Linux đã có. Các dòng "chưa có" tương ứng phía dưới thuộc snapshot đầu; không viết lại phần đã làm. Linux/container/nhiều account, CUDA 12.8 và ROCm/XPU/MPS vẫn chưa có hardware acceptance. Không reset về commit kiểm thử vì nhánh còn có các commit cập nhật tài liệu sau đó.
+
 Người dùng muốn bổ sung GPU cho web, tự nhận/chọn GPU tương thích và hỗ trợ các họ phổ biến: NVIDIA/CUDA, AMD/ROCm, Intel/XPU, Apple Silicon/MPS. Agent trước được yêu cầu dừng viết code và bàn giao vì gần hết context. Hãy tiếp tục bản WIP hiện có, không viết lại từ main.
 
 Đầu tiên đọc docs/GPU_MULTI_VENDOR_HANDOFF.md và bản cập nhật docs/GPU_STABILIZATION.md. Kiểm tra git status -sb, log, worktree và branch. Workspace /workspace/NeuroStudio-LAILA; nhánh feat/web-cuda-worker, base main 1dbe7ee3aa5ba786742f1d018d3e3bd4e9efcf0b (#201 đã merge). Giữ mọi sửa WIP/untracked; không reset/clean/checkout đè. Nếu sang workspace khác, fetch nhánh WIP này và kiểm tra commit mới nhất trước khi sửa.
 
-GPU CHƯA HOÀN TẤT. Đã có adapter native CUDA/ROCm/XPU/MPS, broker CDI torch-gpu/auto, quota/resource ledger, capability API, UI và locks mới. Chưa có recipe image GPU/build.sh auto, chưa có GPU hardware E2E. Không dùng CI #201 hoặc test CPU trung gian để tuyên bố nhánh GPU đã đạt.
+GPU PRODUCTION CHƯA HOÀN TẤT. Đã có adapter native CUDA/ROCm/XPU/MPS, broker CDI torch-gpu/auto, quota/resource ledger, capability API, UI, locks, build targets/auto theo vendor và readiness nền. Native Windows/CUDA legacy đã có phần cứng 8/8 ở báo cáo mới; Linux/container/nhiều account và các vendor khác vẫn chưa có hardware acceptance. Không dùng CI #201 hoặc test CPU để mở rộng kết luận ngoài phạm vi đã chạy.
 
-Ưu tiên: đọc/rà diff; chạy lại checks mục Lệnh khởi đầu trong handoff; thêm test CDI/broker/capability/manifest/quota/recovery; test canonical adapter chia sẻ budget với compiled runtime/watchdog; hoàn thiện images và auto installer theo vendor; dựng lại toàn bộ static; test wheel, CPU fallback và GPU acceptance opt-in. Các điểm còn thiếu/bug cần rà nằm cụ thể trong handoff.
+Ưu tiên: rà trạng thái hiện tại trong PR #203 và GPU_ACCEPTANCE.md trước khi chọn việc tiếp. Không viết lại builder/readiness/bộ portable đã có; các TODO của snapshot dưới đây cần đối chiếu với code hiện tại. Phần nghiệm thu còn lại cần GPU Linux/container thật cho broker, nhiều account, quota/recovery/orphan và các vendor khác. Khi có sửa code, chạy checks phù hợp; chỉ dựng lại static nếu có sửa frontend. Giữ rõ mã/OS/driver/profile được kiểm thử.
 
 Giữ default tabular/CPU hoạt động. HTTP client không được chỉ định CDI selector, host path hay Docker args. Operator cấu hình thiết bị. Job đã được nhận là GPU không được âm thầm chạy CPU; native auto hoặc broker auto lúc startup được fallback và phải báo rõ. Giữ non-root, network none, read-only/cap-drop, cgroup CPU/RAM/PID/no-swap; không cấp privileged/wildcard device để chữa quyền. Không host ML fallback khi broker mất.
 

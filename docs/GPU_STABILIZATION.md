@@ -1,6 +1,15 @@
 # GPU WIP · đợt ổn định sau bàn giao
 
-Tiếp tục nguyên nhánh `feat/web-cuda-worker` từ `02c96b4`. **Chưa nghiệm thu phần cứng GPU, chưa phải bản phát hành GPU production.** Hai mốc mã mới: `7434192` (CDI và hợp đồng broker), `66b234b` (kiểm loại tài nguyên hai chiều). PR draft: [#203](https://github.com/maithedung79/NeuroStudio-LAILA/pull/203).
+**Cập nhật 20/12/2026:** native NVIDIA/Windows đã đạt 8/8 trên RTX 3050 Laptop 4 GiB,
+CUDA 11.8, mã `4ceb0d5`; xem [báo cáo đã đối chiếu](GPU_NATIVE_ACCEPTANCE_20261220.md).
+Build targets theo vendor, readiness nền và bộ Windows/Linux portable cũng đã có;
+xem [hướng dẫn hiện tại](GPU_ACCEPTANCE.md). Chưa phải bản phát hành GPU production;
+Linux/container/nhiều account và ROCm/XPU/MPS còn cần phần cứng thật.
+
+Phần dưới là **snapshot lịch sử** khi tiếp tục từ `02c96b4`, tại các mốc
+`7434192` (CDI và hợp đồng broker), `66b234b` (kiểm loại tài nguyên hai chiều).
+Không dùng các dòng "chưa có" ở snapshot này để phủ nhận tiến độ mới bên trên.
+PR draft: [#203](https://github.com/maithedung79/NeuroStudio-LAILA/pull/203).
 
 ## Đã sửa
 
