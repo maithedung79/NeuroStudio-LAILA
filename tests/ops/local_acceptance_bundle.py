@@ -18,14 +18,17 @@ def main():
     command = (["cmd.exe", "/d", "/c", "call", "Run-Local-Acceptance.bat", "--automated-only"]
                if os.name == "nt" else ["bash", "Run-Local-Acceptance.sh", "--automated-only"])
     env = dict(os.environ, LAILA_LOCAL_TEST_NO_PAUSE="1")
-    result = subprocess.run(command, cwd=root, env=env, timeout=2400)
+    result = subprocess.run(command, cwd=root, env=env, timeout=5100)
     reports = list((root / "Reports").glob("*/report.json"))
     assert len(reports) == 1, reports
     report = json.loads(reports[0].read_text(encoding="utf-8"))
     print(json.dumps(report, ensure_ascii=False, indent=2), flush=True)
     assert result.returncode == 0, result.returncode
     assert report["automated_status"] == "PASSED"
-    assert len(report["cases"]) == 4 and all(c["status"] == "PASSED" for c in report["cases"])
+    expected = {"tabular", "analysis", "cpu", "side-by-side-upgrade-rollback", "test-runtime", "source-install",
+                "wheel-install", "cpu-advanced", "signed-cli-upgrade", "upgrade-faults", "browser-local"}
+    assert {c["id"] for c in report["cases"]} == expected
+    assert all(c["status"] == "PASSED" for c in report["cases"])
     assert report["status"] == "NEEDS_MANUAL_REVIEW" and report["manual"] is None
     assert report["network"]["physical_disconnect"] == "not_observed"
     assert report["cleanup"]["test_data_deleted"] is True
@@ -39,7 +42,7 @@ def main():
     with ZipFile(archives[0]) as archive:
         assert json.loads(archive.read("launcher-cleanup.json").decode("utf-8-sig"))["sealed_files_deleted"] is True
         assert not any(name.endswith((".csv", ".db", ".whl")) for name in archive.namelist())
-    print("PASS actual launcher: three offline profiles + two-build upgrade, honest manual gaps, only reports/user sentinel remain")
+    print("PASS actual final launcher: source/wheel/three ZIP profiles/CPU tasks/real CLI upgrade/faults/browser, honest manual gaps and cleanup")
 
 
 if __name__ == "__main__":

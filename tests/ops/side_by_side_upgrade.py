@@ -56,7 +56,8 @@ def running(python, root, installation=None):
             with httpx.Client(
                 base_url=f"http://127.0.0.1:{port}/api/v1/", trust_env=False, timeout=10
             ) as api:
-                for _ in range(300):
+                deadline = time.monotonic() + 600
+                while time.monotonic() < deadline:
                     assert process.poll() is None, "launcher exited"
                     try:
                         session = api.get("session")

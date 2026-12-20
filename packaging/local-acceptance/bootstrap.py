@@ -22,6 +22,9 @@ import zipfile
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 import cases  # noqa: E402
+import closure  # noqa: E402
+import network  # noqa: E402
+import novice  # noqa: E402
 
 OUTCOMES = {"not_tested", "independent", "assisted", "abandoned"}
 UI_RESULTS = {"not_tested", "pass", "fail", "not_applicable"}
@@ -100,7 +103,7 @@ def gather_logs(work, destination):
     destination.mkdir(exist_ok=True)
     for path in sorted(work.rglob("*.log")):
         # Only launcher logs created by this runner, never arbitrary app artifacts/datasets.
-        if path.parent.name not in {"prerequisites", "tabular", "analysis", "cpu", "upgrade", "manual"}:
+        if path.parent.name not in {"prerequisites", "tabular", "analysis", "cpu", "upgrade", "manual", "closure", "source", "wheel", "novice"}:
             continue
         text = path.read_bytes()[-2 * 1024 * 1024:].decode("utf-8", errors="replace")
         (destination / (path.parent.name + "-" + path.name)).write_text(redact(text, work), encoding="utf-8")
@@ -206,18 +209,37 @@ def remove_work(work):
             "kit_payload_removal": "launcher_after_python_exit", "original_download_zip_deleted": False}
 
 
+def local_readiness(report):
+    manual = report.get("manual") or {}
+    attempts = [*manual.get("attempts_before_clean_retest", []), manual]
+    completed = any(attempt.get("novice") and attempt.get("package_extracted_by_participant")
+                    and attempt.get("completed_tasks") == 7 for attempt in attempts)
+    installation = manual.get("installation") or {}
+    cold = installation.get("cold_start_observed") is True and installation.get("phase") == "ready"
+    retested = installation.get("clean_workspace_retests", 0) > 0 and installation.get("first_completed_training_seconds") is not None
+    offline = report.get("network", {}).get("operator_confirmation") == "disconnected_before_tests"
+    return {"automatic": report.get("automated_status") == "PASSED", "offline_operator_confirmation": offline,
+            "novice_seven_tasks_recorded": completed, "cold_client_start_observed": cold,
+            "clean_workspace_retest_training_observed": retested,
+            "decision": "review_required; never an automatic issue closure"}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--automated-only", action="store_true", help="CI/skip human session; manual remains NOT_TESTED")
+    parser.add_argument("--final-local", dest="final_local", action="store_true", default=True,
+                        help="Complete Local checks and guided cold-start novice session (default)")
+    parser.add_argument("--basic", dest="final_local", action="store_false", help="Legacy four automatic groups only")
     args = parser.parse_args()
     manifest = json.loads((ROOT / "bundle.json").read_text(encoding="utf-8"))
     report_dir = ROOT / "Reports" / (datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3))
     report_dir.mkdir(parents=True)
     work = Path(tempfile.mkdtemp(prefix=".laila-local-test-", dir=ROOT))
-    report = {"schema": 1, "scope": "local-acceptance", "commit": manifest["commit"],
+    report = {"schema": 2, "scope": "local-acceptance", "commit": manifest["commit"],
               "previous_commit": manifest["previous_commit"], "bundles": manifest["bundles"],
               "started_at": datetime.now(timezone.utc).isoformat(), "platform": platform.platform(),
               "architecture": platform.machine(), "python": platform.python_version(),
+              "distribution": network.distribution(), "final_local": args.final_local,
               "source_dirty": manifest["source_dirty"], "automated_only": args.automated_only,
               "runtime_sources": manifest["runtime"],
               "network": {"dependency_install": "offline-no-index-fresh-cache", "physical_disconnect": "not_observed"},
@@ -225,15 +247,25 @@ def main():
               "not_covered": ["novice-unless-human-observed", "full-ui-matrix-unless-human-observed", "source-install",
                               "wheel-install", "signed-upgrade-plan-apply-interruption-disk-full", "all-advanced-modalities",
                               "other-browser-device-sessions", "gpu-production", "staging"]}
+    report["deferred_by_user"] = ["VPS deployment", "domain", "SMTP", "server staging"]
+    if args.final_local:
+        report["not_covered"] = ["novice-unless-human-observed", "physical-network-disconnect-unless-observed",
+                                 "real-phone-Safari", "external-pretrained-models", "physical-power-loss",
+                                 "production-release-key", "gpu-production", "server-staging-deferred"]
     success = False
     prepared = {}
+    closure_work = work / "closure"
+    closure_work.mkdir()
 
-    def run_case(name, operation):
+    def run_case(name, operation, *, requires=()):
         start = time.monotonic()
         item = {"id": name, "status": "FAILED"}
         report["cases"].append(item)
         print("RUN " + name, flush=True)
         try:
+            for prerequisite in requires:
+                cases.require(any(c["id"] == prerequisite and c["status"] == "PASSED" for c in report["cases"]),
+                              "Prerequisite did not pass: " + prerequisite)
             operation(lambda details: item.update(details=details))
             item["status"] = "PASSED"
         except Exception as exc:
@@ -245,8 +277,12 @@ def main():
 
     try:
         cases.require(manifest["platform"] == sys.platform and platform.machine().lower() in {"amd64", "x86_64"}, "Wrong OS/architecture")
-        cases.require(shutil.disk_usage(ROOT).free >= 5 * 1024**3, "Need at least 5 GiB free on the extracted kit's drive")
+        minimum = 8 if args.final_local else 5
+        cases.require(shutil.disk_usage(ROOT).free >= minimum * 1024**3, f"Need at least {minimum} GiB free on the extracted kit's drive")
+        cases.require(not args.final_local or "closure" in manifest, "Extract the new final Local kit, or use --basic with the old kit")
         report["prerequisites"] = windows_crt(work)
+        if args.final_local:
+            report["network"] = network.observe_start(interactive=not args.automated_only)
         for profile in ("tabular", "analysis", "cpu"):
             case_work = work / profile
             case_work.mkdir()
@@ -259,6 +295,17 @@ def main():
                 prepared[profile] = app
                 cases.profile_check(app, case_work, profile, emit)
             run_case(profile, check)
+            if args.final_local and profile == "tabular":
+                def tools(emit):
+                    prepared["runner"] = closure.prepare(ROOT, manifest, closure_work, emit)
+                run_case("test-runtime", tools)
+                run_case("source-install", lambda emit: closure.source_check(ROOT, manifest, closure_work, prepared["tabular"], emit),
+                         requires=("tabular", "test-runtime"))
+                run_case("wheel-install", lambda emit: closure.wheel_check(ROOT, manifest, closure_work, prepared["runner"], emit),
+                         requires=("test-runtime",))
+            if args.final_local and profile == "cpu":
+                run_case("cpu-advanced", lambda emit: closure.cpu_advanced(ROOT, manifest, closure_work, prepared["cpu"], report_dir, emit),
+                         requires=("cpu", "test-runtime"))
             # Analysis/Torch environments are large; retain only the tabular app needed below.
             if profile != "tabular":
                 gather_logs(work, report_dir / "logs")
@@ -275,10 +322,20 @@ def main():
             previous = cases.extract(archive, upgrade_work / "LAILA bản cũ")
             cases.upgrade_check(previous, prepared["tabular"], upgrade_work, emit)
         run_case("side-by-side-upgrade-rollback", upgrade)
+        if args.final_local:
+            run_case("signed-cli-upgrade", lambda emit: closure.signed_upgrade(ROOT, manifest, closure_work, prepared["runner"], emit),
+                     requires=("test-runtime",))
+            run_case("upgrade-faults", lambda emit: closure.faults(ROOT, closure_work, prepared["runner"], report_dir, emit),
+                     requires=("test-runtime",))
+            run_case("browser-local", lambda emit: closure.browser_checks(ROOT, closure_work, prepared["runner"], emit),
+                     requires=("wheel-install",))
         success = all(c["status"] == "PASSED" for c in report["cases"])
         report["automated_status"] = "PASSED" if success else "FAILED"
         if success and not args.automated_only:
-            manual_session(prepared["tabular"], work, report, report_dir)
+            if args.final_local:
+                novice.session(ROOT, work, report, report_dir, validate_manual, lambda text: redact(text, work))
+            else:
+                manual_session(prepared["tabular"], work, report, report_dir)
     except KeyboardInterrupt:
         report["interrupted"] = True
         print("Interrupted; saving report and cleaning disposable data.", flush=True)
@@ -287,12 +344,27 @@ def main():
         success = False
     finally:
         try:
+            if args.final_local:
+                report["network"]["after"] = network.snapshot()
+                for name in ("upgrade-faults.xml", "cpu-advanced.xml"):
+                    path = closure_work / name
+                    if path.is_file():
+                        value = redact(path.read_text(encoding="utf-8"), work)
+                        for token in ("<kit>", "<test-work>", "<home>"):
+                            value = value.replace(token, token.replace("<", "[").replace(">", "]"))
+                        (report_dir / name).write_text(value, encoding="utf-8")
             gather_logs(work, report_dir / "logs")
         finally:
             report["cleanup"] = remove_work(work)
             if not report["cleanup"]["test_data_deleted"]:
                 success = False
             report["status"] = "NEEDS_MANUAL_REVIEW" if success else "FAILED"
+            if args.final_local:
+                report["readiness"] = local_readiness(report)
+                evidence = report["readiness"]
+                if success and all(evidence[name] for name in ("automatic", "offline_operator_confirmation", "novice_seven_tasks_recorded",
+                                                             "cold_client_start_observed", "clean_workspace_retest_training_observed")):
+                    report["status"] = "READY_FOR_REVIEW"
             report["finished_at"] = datetime.now(timezone.utc).isoformat()
             save_report(report_dir, report)
     return 0 if success else 1

@@ -1,54 +1,73 @@
-LAILA — Bộ nghiệm thu Local Windows x64 / Ubuntu x86_64
+LAILA — Nghiệm thu Local đầy đủ · Windows x64 / Ubuntu x86_64
 
-1. Tải ZIP đúng hệ điều hành và giải nén TOÀN BỘ vào thư mục mới có quyền ghi.
-   Không đặt dự án, tệp riêng hoặc dữ liệu thật trong thư mục bộ chạy.
-   Cần khoảng 5 GiB trống sau giải nén; có thể mất 10–30 phút tùy máy/ổ đĩa.
-2. Nếu nghiệm thu offline: ngắt Wi-Fi và rút mạng TRƯỚC khi mở bộ chạy.
-3. Windows: nhấp đôi Run-Local-Acceptance.bat. Thông thường không cần Administrator.
-   Nếu thiếu Microsoft Visual C++, bộ chạy có sẵn installer chính thức đã pin
-   hash, kiểm chữ ký Microsoft trước khi cài; Windows có thể hỏi UAC. Không tự
-   khởi động lại. Runtime dùng chung này được giữ lại, không tự gỡ khỏi máy.
-   Ubuntu 22.04/24.04: mở Terminal tại thư mục, chạy:
-       bash Run-Local-Acceptance.sh
-   Không cần Python, Git, Node hay pip cài sẵn. Python, uv và wheel của ba
-   profile tabular / analysis / PyTorch CPU đã nằm trong gói; không dùng GPU.
-   Ubuntu cần môi trường desktop/trình duyệt có sẵn cho phần thao tác bằng tay.
-4. Bộ chạy thử cài offline mới, Iris, CSV 60 dòng có nhãn tiếng Việt/cột đích
-   thứ hai/ô trống, hai cấu hình cùng split, prediction, Python export thực,
-   restart, backup SHA-256, restore vào kho mới và huấn luyện lại.
-   Analysis chạy UMAP thật; CPU chạy backward/optimizer PyTorch thật.
-   Bản cũ và bản mới là hai checkout/Build ID khác nhau. Bộ chạy tạo lịch sử
-   hai revision CSV bằng bản cũ, nâng cấp BẢN SAO bằng bản mới rồi quay lui
-   với bản cũ; kiểm tra bài học, kết quả, dataset và kho gốc không đổi.
-5. Sau phần tự động, trình duyệt mở phiếu T1–T7 và một kho Local trống.
-   Nhờ người mới thao tác, ghi thời gian/gợi ý/lỗi. Để “Chưa thử” nếu chưa làm.
-   Ứng dụng được bộ tự động chuẩn bị sẵn: T1 không chứng minh tự cài từ đầu.
-   Nếu trình duyệt không tự mở, sao chép địa chỉ MANUAL TEST trong console.
-6. Bấm “Kết thúc” trên phiếu để lưu và dọn dẹp. Ctrl+C bỏ phần bằng tay,
-   vẫn xuất kết quả đã có và dọn dữ liệu. Không tắt cưỡng bức hay mất điện.
-7. ĐỢI console báo Cleanup complete/done, rồi gửi file ZIP trong Reports.
-   ZIP chứa report.json, report.html, log chọn lọc và launcher-cleanup.json.
+CHẠY MỘT LỆNH
+1. Tải ZIP đúng hệ điều hành, giải nén TOÀN BỘ vào thư mục mới có quyền ghi.
+   Cần ít nhất 8 GiB trống sau giải nén. Dự kiến 30–90 phút tùy máy/ổ đĩa,
+   cộng thời gian người thử thao tác. Không đặt dữ liệu thật trong thư mục này.
+2. Ngắt Wi-Fi, rút cáp mạng TRƯỚC khi mở bộ chạy để nghiệm thu offline thật.
+   Không tự tắt mạng trên máy điều khiển từ xa. Nếu chưa ngắt được, chọn SKIP;
+   báo cáo sẽ ghi phần offline chưa được nghiệm thu.
+3. Windows: nhấp đôi Run-Local-Acceptance.bat hoặc mở CMD tại thư mục và chạy:
+       Run-Local-Acceptance.bat --final-local
+   Ubuntu 22.04/24.04 desktop: mở Terminal tại thư mục và chạy:
+       bash Run-Local-Acceptance.sh --final-local
+   --final-local là mặc định. Khi console hỏi OFFLINE / SKIP, nhập đúng thực tế.
+   Không cần Python, Git, Node, pip hay tải thư viện riêng: Python, uv, wheel,
+   công cụ kiểm thử và Chromium headless đã đóng gói. Không dùng GPU.
+   Ubuntu cần thư viện hệ thống của desktop và trình duyệt mở phiếu người mới.
+   Không tự chạy sudo/apt hoặc đổi Python/PATH hệ thống. Windows thiếu Visual
+   C++ sẽ dùng installer Microsoft đóng gói, kiểm hash/chữ ký và có thể hỏi UAC;
+   runtime dùng chung được giữ lại. Không tự khởi động lại máy.
+
+BỘ CHẠY TỰ ĐỘNG KIỂM TRA
+- Source launcher cài editable offline; wheel cài riêng; ba ZIP tabular,
+  analysis và PyTorch CPU, môi trường/cache riêng. Iris, CSV 60 dòng có nhãn
+  tiếng Việt/cột đích thứ hai/ô trống, hai cấu hình cùng split, prediction,
+  Python export thực, restart, backup SHA-256, restore kho mới, huấn luyện lại.
+- UMAP thật; backward/optimizer PyTorch CPU; 8 tác vụ dựng sẵn, ModelGraph,
+  export và bài học/khám phá. Thư viện test bổ sung vào venv CPU tạm chỉ sau
+  khi đã kiểm tra profile CPU gốc. Không tải pretrained weights bên ngoài.
+- Hai bản ứng dụng/Build ID khác nhau; giữ kho cũ, nâng cấp bản sao và rollback.
+  CLI plan hai lần/apply/status/rollback dùng khóa ký TEST tạm, không phải
+  chữ ký phát hành production. Kiểm checkpoint/IO lỗi/thiếu dung lượng/locks
+  bằng fault injection; không tuyên bố đã thử mất điện vật lý.
+- 14 bộ kiểm tra UI Chromium: source/wheel khớp assets, VI/EN, ba theme,
+  desktop/viewport 320px, bàn phím/focus, CSV, AutoML, Task Studio, hướng dẫn
+  nâng cấp offline. Không coi viewport mô phỏng là điện thoại thật.
+
+PHẦN CẦN NGƯỜI THẬT
+4. Sau tự động, phiếu NOVICE TEST mở trong trình duyệt. Nếu không tự mở, dùng
+   địa chỉ NOVICE TEST trong console. Nhờ một người chưa phát triển ứng dụng:
+   - Bấm giờ T1, mở thư mục ZIP trên phiếu, TỰ giải nén LAILA-Client.zip thành
+     thư mục LAILA-Client theo đường dẫn trên phiếu. Nút “Đã giải nén” gọi
+     launcher sản phẩm để cài venv và mở lần đầu trong kho riêng.
+   - Làm T1–T7 theo phiếu; ghi thời gian, gợi ý, lỗi. Không điền “Tự làm” cho
+     thao tác do người phát triển/bộ tự động thực hiện. Chưa thử thì để nguyên.
+   - Bấm “Lưu lần thử này · mở kho sạch”, rồi thử lại bước vướng và huấn luyện
+     trên kho mới. Phiếu lưu cả lần đầu và lần thử lại; không cần làm lại cả 7
+     bước nếu lần đầu đã hoàn thành. Nếu còn lỗi, ghi lại để sửa rồi nghiệm thu.
+5. Bấm “Kết thúc” để lưu và dọn. Ctrl+C bỏ phần bằng tay, vẫn lưu kết quả đã
+   có và dọn dữ liệu. Không đóng cưỡng bức console. ĐỢI báo Cleanup complete/
+   done, rồi gửi ZIP trong Reports. Chỉ trạng thái READY_FOR_REVIEW mới ghi đủ
+   các loại bằng chứng Local trên phiếu; vẫn phải đọc lỗi/ghi chú trước duyệt.
 
 DỌN DẸP MẶC ĐỊNH
-Kho thử, export/backup giả, venv, cache và bộ cài đã giải nén bị xóa sau test,
-kể cả khi có test lỗi. Chỉ Reports được giữ (và tệp lạ do người dùng tự thêm
-được bảo toàn). ZIP tải về ban đầu nằm ngoài bộ chạy nên không bị xóa.
-Windows giữ thêm launcher.cmd vài trăm byte trong Reports để CMD kết thúc
-đúng sau khi xóa bộ cài; helper này không nằm trong ZIP báo cáo cần gửi.
-Muốn thử lại, giải nén lại ZIP. Không có lệnh xóa dự án hay Python hệ thống.
-Nếu bị tắt cưỡng bức/mất điện, dọn dẹp không thể được bảo đảm; kiểm tra receipt.
+Xóa kho thử, export/backup giả, venv, cache, trình duyệt test và bộ cài giải nén,
+kể cả khi test lỗi. Chỉ giữ Reports; tệp lạ do người dùng thêm được bảo toàn.
+ZIP tải về ban đầu nằm ngoài bộ chạy nên không bị xóa. Windows giữ helper
+launcher.cmd vài trăm byte trong Reports để CMD thoát đúng; không cần gửi nó.
+ZIP báo cáo chứa JSON/HTML, JUnit, log chọn lọc và launcher-cleanup.json.
+Muốn thử lại, giải nén lại ZIP. Mất điện/tắt cưỡng bức không bảo đảm cleanup;
+đọc cleanup.json để biết phần nào chưa xóa được.
 
-TỰ ĐỘNG / CI
+CI / KHÔNG CÓ NGƯỜI THỬ
     Run-Local-Acceptance.bat --automated-only
     bash Run-Local-Acceptance.sh --automated-only
-Windows CI đặt LAILA_LOCAL_TEST_NO_PAUSE=1. Chế độ này không mở browser,
-không giả kết quả người mới, không xác nhận ngắt mạng vật lý. Exit 0 chỉ
-nghĩa là các bước tự động đạt và kho thử được xóa; không tự đóng issue.
+Chạy đủ tự động, không mở phiếu người mới; T1–T7 và ngắt mạng không tự đạt.
+Exit 0 chỉ có nghĩa phần tự động và dọn kho thử đạt. Không tự đóng issue.
+--basic giữ bốn nhóm tự động cũ để chẩn đoán nhanh, chưa đủ nghiệm thu đầy đủ.
 
-PHẠM VI CHƯA ĐƯỢC BỘ NÀY TỰ ĐỘNG NGHIỆM THU
-Source/wheel install; toàn bộ modality nâng cao; signed upgrade plan/apply,
-fault injection/disk full/interruption; nhiều trình duyệt/thiết bị; novice
-tự cài; staging #110; Linux GPU/container/multi-account/vendor khác.
-Nâng cấp tự động hiện kiểm tra tabular → tabular bằng backup/restore bản sao,
-không thay cho ma trận nâng cấp ba profile hoặc receipt của release ký thật.
-Đọc report theo SHA/Build ID/OS/profile đã ghi. Máy CI không phải người mới.
+NGOÀI PHẠM VI ĐỢT NÀY THEO YÊU CẦU NGƯỜI DÙNG
+VPS/server staging, tên miền/HTTPS, SMTP; GPU production, Linux GPU/container,
+nhiều account/vendor khác. Không cần thiết lập các phần này để chạy Local.
+Đọc report theo đúng commit/Build ID/OS/profile. CI không phải người mới.

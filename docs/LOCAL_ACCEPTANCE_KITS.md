@@ -1,7 +1,9 @@
 # Bộ nghiệm thu Local Windows và Ubuntu
 
 [Gói tải và bằng chứng đã kiểm tra trên ba OS](LOCAL_ACCEPTANCE_VALIDATION_20261220.md)
-tại mã bộ chạy `cc6c221`; gồm kết quả dọn dẹp và giới hạn nghiệm thu.
+tại mã bộ chạy `cc6c221` là bản bốn nhóm cũ. **Bản mở rộng hiện tại** chạy đầy
+đủ Local theo mặc định; chỉ giao artifact khi ba job verify của đúng SHA đều
+đạt. VPS/server staging, tên miền và SMTP được hoãn theo yêu cầu người dùng.
 
 Hai gói tự chứa được dựng bằng `scripts/build_local_acceptance.py` trên từng OS.
 Workflow **Local acceptance kits** phát hành artifact `LAILA-Local-Acceptance-Windows-x64`
@@ -12,18 +14,22 @@ chưa phải kết quả người mới hoặc máy thật đã ngắt mạng.
 ## Người thử cần làm
 
 1. Tải đúng artifact, giải nén toàn bộ vào thư mục mới, có quyền ghi và khoảng
-   5 GiB trống sau giải nén. Nên dùng đường dẫn ngắn; không bỏ tệp riêng vào đây.
+   8 GiB trống sau giải nén. Nên dùng đường dẫn ngắn; không bỏ tệp riêng vào đây.
 2. Nếu thử offline, tắt Wi-Fi/rút mạng **trước** khi mở bộ chạy. Không cần mạng
-   trong quá trình test: Python, uv và wheel có hash của ba profile đều đi kèm.
-3. Windows x64: nhấp đôi `Run-Local-Acceptance.bat`. Ubuntu x86_64:
-   `bash Run-Local-Acceptance.sh`. Không cần Python/Git/Node hoặc sudo. Windows
+   trong quá trình test: Python, uv, wheel có hash, công cụ test và Chromium
+   headless đi kèm. Khi console hỏi, nhập `OFFLINE` hoặc `SKIP` đúng thực tế.
+   Bộ chạy chỉ đọc trạng thái adapter; không tự tắt mạng hoặc cấu hình máy.
+3. Windows x64: `Run-Local-Acceptance.bat --final-local`. Ubuntu x86_64:
+   `bash Run-Local-Acceptance.sh --final-local`. Không cần Python/Git/Node hoặc sudo. Windows
    thường không cần Administrator; nếu thiếu MSVC, installer chính thức đi kèm
    được kiểm hash/chữ ký và có thể yêu cầu UAC. Không tự reboot hay gỡ runtime
    dùng chung sau test; kết quả cài được ghi trong phần prerequisites.
-4. Đợi phần tự động. Khi phiếu mở, người quan sát ghi kết quả T1–T7 và UI; có
-   CSV giả và nút mở ứng dụng với kho trống. Không biến bước chưa thử thành đạt.
-   Bộ chạy đã chuẩn bị ứng dụng: T1 này chỉ kiểm tra mở Local, chưa chứng minh
-   người mới tự cài đặt từ đầu. Muốn nghiệm thu việc tự cài, cần buổi riêng.
+4. Đợi phần tự động, dự kiến 30–90 phút tùy máy. Khi phiếu `NOVICE TEST` mở,
+   người mới tự giải nén Client ZIP vào đường dẫn trên phiếu, rồi bấm mở lần đầu.
+   Launcher sản phẩm cài venv mới vào gói vừa giải nén, dùng kho riêng; không
+   mượn ứng dụng đã chuẩn bị bởi tự động. Ghi T1–T7, thời gian/gợi ý/lỗi. Bấm
+   **Lưu lần thử này · mở kho sạch**, thử lại bước vướng và huấn luyện trên kho
+   mới; giữ cả hai lần quan sát. Chưa thử thì để nguyên, không điền đạt hộ.
 5. Bấm **Kết thúc** trên phiếu, đợi thông báo dọn dẹp xong, gửi ZIP trong `Reports`.
    `Ctrl+C` bỏ phần bằng tay và vẫn lưu kết quả có được. Không tắt cưỡng bức.
 
@@ -53,25 +59,28 @@ chỉ xóa thư mục bộ thử đã giải nén sau khi chắc chắn không c
 
 | Hạng mục | Bộ chạy thực hiện | Còn cần để nghiệm thu issue |
 |---|---|---|
-| #56 cài offline | ZIP thật, ba profile tabular/analysis/cpu, cache mới, no-index, đường dẫn Unicode/kho riêng; Iris và CSV rồi restart | Máy người thử đã ngắt mạng thật; ma trận source/wheel và điều kiện của issue |
+| #56 cài offline | Source launcher editable, wheel riêng, ba ZIP tabular/analysis/cpu, cache mới/no-index, Unicode/kho riêng; Iris và CSV rồi restart | Người thử ngắt mạng trước khi chạy; review báo cáo đúng OS/profile |
 | CSV / export / backup | 60 dòng, nhãn cột thứ hai, ô trống; hai revision C=1/0.25 cùng split, prediction, Python export chạy độc lập, SHA-256 backup, restore và retrain | UI và trường hợp sử dụng ngoài các case đã ghi |
-| Analysis / CPU | UMAP fit thực và PyTorch backward/optimizer CPU thực | Các modality nâng cao không tự được tính đạt |
-| #140/#141 | Bản cũ `007e718` tạo hai revision CSV/bài học; bản mới mở bản sao đã restore; quay lui bằng bản cũ; nguồn/backup không đổi; hai môi trường riêng | Signed release verify/plan/apply/receipt, interruption/disk-full/tamper và ma trận nâng cấp ba profile |
-| #67 | Phiếu T1–T7: outcome, giây, số gợi ý, bước vướng; mặc định chưa thử | Người mới thật, tự cài trong buổi riêng, xử lý và thử lại các điểm vướng |
-| #66 | Phiếu quan sát 10 màn hình, VI/EN, ba theme, bàn phím, download, desktop/320px/điện thoại thật ghi riêng | Điền bằng quan sát thực; thêm phiên trên trình duyệt/thiết bị khác và đủ trạng thái UI |
+| Analysis / CPU | UMAP fit, Torch backward/optimizer, 8 tác vụ dựng sẵn, ModelGraph/export và bài học; JUnit không cho skip ở nhóm bắt buộc | Không bao gồm pretrained weights ngoài; review phạm vi từng test |
+| #140/#141 | Hai build thật; CLI ký bằng khóa test tạm: plan hai lần/apply/status/rollback; kho cũ nguyên vẹn, làm việc mới ở bản sao; checkpoint/IO/space/lock/tamper regression; hướng dẫn offline trong browser | Review JUnit, receipt và phạm vi test key; không tuyên bố mất điện vật lý hay chữ ký production |
+| #67 | Phiếu T1–T7 có bấm giờ, số gợi ý, tự giải nén/cài lạnh và mở kho sạch để thử lại; mặc định chưa thử | Người mới thật làm và ghi nhận; sửa điểm vướng trước duyệt |
+| #66 | 14 suite Chromium: VI/EN, ba theme, keyboard/focus, dialog/download, desktop/320px, CSV/AutoML/Task Studio, guide; phiếu quan sát bổ sung | Review trạng thái màn hình trong suite/log và ghi chú thực tế; không coi mô phỏng viewport là điện thoại thật |
 | #68 và issue cha | Báo cáo tổng hợp đúng SHA/Build ID/profile | Review toàn bộ tiêu chí, CI ứng viên, những phạm vi chưa phủ và các issue con |
 
 Không kiểm thử staging #110 hoặc GPU production trong gói Local. Không tự
-đóng issue; trạng thái tổng luôn yêu cầu review. `--automated-only` chỉ chạy
-tự động, bỏ browser/phiếu, giữ `manual=null` và xác nhận mạng vật lý là chưa
-quan sát. Exit 0 không đồng nghĩa issue được nghiệm thu.
+đóng issue. `READY_FOR_REVIEW` chỉ xuất hiện khi tự động đạt và đã có xác nhận
+ngắt mạng, người mới đủ T1–T7, cài lạnh, thử lại/huấn luyện trên kho sạch; vẫn
+phải đọc lỗi/ghi chú trước duyệt. `--automated-only` vẫn chạy Chromium nhưng bỏ
+phiếu, giữ `manual=null` và mạng vật lý chưa quan sát. Exit 0 không đồng nghĩa
+issue được nghiệm thu. `--basic` chỉ chạy bốn nhóm cũ để chẩn đoán.
 
 ## Dựng và kiểm tra
 
 Checkout bản cũ sạch vào `work/local-previous`, giữ checkout ứng viên sạch:
 
 ```bash
-uv run --no-sync python scripts/build_local_acceptance.py --previous-source work/local-previous
+uv build --wheel
+uv run --no-sync python scripts/build_local_acceptance.py --previous-source work/local-previous --wheel dist/neurostudio-0.0.1b1-py3-none-any.whl
 ```
 
 Mỗi builder dùng chính `build_offline` của checkout tương ứng. Không relabel
@@ -81,6 +90,6 @@ Manifest và SHA256SUMS kiểm tra toàn bộ tệp trước chạy. Các hash c
 gói; chúng không thay cho chữ ký phát hành độc lập.
 
 CI tải lại artifact đã upload, chạy BAT/SH thật ở đường dẫn có Unicode, khoảng
-trắng, `!`, `&`, dấu ngoặc; kiểm tra bốn case, các giới hạn bằng chứng, ZIP báo
+trắng, `!`, `&`, dấu ngoặc; kiểm tra 11 nhóm, các giới hạn bằng chứng, ZIP báo
 cáo và xóa toàn bộ tệp sinh ra. Cố ý thêm một tệp riêng để chứng minh nó được
 bảo toàn. Bộ nghiệm thu vẫn cần người thật trên máy đích để tiến tới đóng issue.

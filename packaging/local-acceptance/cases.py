@@ -129,19 +129,30 @@ class API:
 
 
 @contextmanager
-def service(folder, data, log):
-    command = (["cmd.exe", "/d", "/c", "call", "Start LAILA Client.cmd"] if os.name == "nt"
-               else ["bash", "Start LAILA Client.sh"])
+def service(folder, data, log, *, kind="offline", expected_build=None, extra_env=None, cancel=None):
+    if kind == "wheel":
+        command = [str(interpreter(folder)), "-I", "-B", "-X", "utf8", "-m", "neurostudio.launcher", "--local"]
+    else:
+        name = "Start LAILA Client.cmd" if kind == "offline" else "Start LAILA Local.cmd"
+        shell_name = "Start LAILA Client.sh" if kind == "offline" else "start-local.sh"
+        command = (["cmd.exe", "/d", "/c", "call", name] if os.name == "nt" else ["bash", shell_name])
     if os.name == "nt":
         # Job Object closes on wrapper death, including unexpected launcher exit.
         command = [sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--owned-launch", *command]
+    env = environment(folder)
+    if extra_env:
+        env.update(extra_env)
+    if kind == "wheel":
+        env["NEUROSTUDIO_ENGINE_PYTHON"] = str(interpreter(folder))
     with log.open("wb") as output:
         proc = subprocess.Popen([*command, "--no-browser", "--port", "0", "--data-dir", str(data)],
-                                cwd=folder, env=environment(folder), stdin=subprocess.DEVNULL,
+                                cwd=folder, env=env, stdin=subprocess.DEVNULL,
                                 stdout=output, stderr=subprocess.STDOUT, start_new_session=os.name != "nt")
     try:
         deadline = time.monotonic() + 600
         while time.monotonic() < deadline:
+            if cancel is not None and cancel.is_set():
+                raise InterruptedError("Startup cancelled by the observer")
             match = re.search(rb"Neuro Studio: (http://127\.0\.0\.1:\d+)", log.read_bytes())
             if match:
                 api = API(match[1].decode("ascii"))
@@ -149,8 +160,12 @@ def service(folder, data, log):
                 require(status["engine_ready"] and status["worker_mode"] == "process", "Engine not ready")
                 require(Path(status["data_directory"]).samefile(data), "Wrong workspace")
                 require(Path(status["engine_python"]).parent.parent.samefile(folder / ".venv"), "Reused another app's environment")
-                manifest = json.loads((folder / "OFFLINE_MANIFEST.json").read_text(encoding="utf-8"))
-                require(status["build"]["build_id"] == manifest["build"]["build_id"], "Wrong Build ID")
+                if expected_build is None:
+                    manifest = json.loads((folder / "OFFLINE_MANIFEST.json").read_text(encoding="utf-8"))
+                    build = manifest["build"]
+                else:
+                    build = expected_build
+                require(status["build"]["build_id"] == build["build_id"], "Wrong Build ID")
                 yield api
                 return
             if proc.poll() is not None:
@@ -187,10 +202,11 @@ def csv_pair(api):
     return project, [first, second]
 
 
-def profile_check(folder, work, profile, emit):
+def profile_check(folder, work, profile, emit, *, serve=None):
+    serve = serve or service
     data = work / "Kho dữ liệu mới"
     start = time.monotonic()
-    with service(folder, data, work / "first-launch.log") as api:
+    with serve(folder, data, work / "first-launch.log") as api:
         boot = round(time.monotonic() - start, 3)
         project = api.json("projects", "POST", data=api.json("templates")["iris"])
         iris = api.train(project)
@@ -218,11 +234,11 @@ def profile_check(folder, work, profile, emit):
         restored = Path(api.job(path + "/restore")["result"]["directory"])
         require(restored.parent == data.parent and restored != data, "Restore overwrote source")
         projects = api.json("projects")
-    with service(folder, data, work / "restart.log") as api:
+    with serve(folder, data, work / "restart.log") as api:
         require(api.json("projects") == projects, "Restart changed projects")
         for run in [iris, *runs]:
             require(api.json("runs/" + run["id"])["evaluation"] == run["evaluation"], "Restart lost evaluation")
-    with service(folder, restored, work / "restored-launch.log") as api:
+    with serve(folder, restored, work / "restored-launch.log") as api:
         require(api.json("projects") == projects, "Restore changed projects")
         for run in runs:
             require(api.json("runs/" + run["id"])["evaluation"] == run["evaluation"], "Restore lost evaluation")
@@ -238,7 +254,7 @@ def profile_check(folder, work, profile, emit):
                 "x=torch.ones(8,4);loss=m(x).square().mean();loss.backward();o.step();"
                 "assert torch.isfinite(loss);print(torch.__version__)")
         with (work / "profile-import.log").open("wb") as out:
-            subprocess.run([str(interpreter(folder)), "-I", "-B", "-c", code], env=environment(folder),
+            subprocess.run([str(interpreter(folder)), "-I", "-B", "-X", "utf8", "-c", code], env=environment(folder),
                            stdout=out, stderr=subprocess.STDOUT, check=True, timeout=600)
     emit({"startup_seconds": boot, "training_runs": 4, "csv_rows": 60,
           "checks": ["fresh-offline-install", "build-identity", "iris", "csv-target-second-missing-values",

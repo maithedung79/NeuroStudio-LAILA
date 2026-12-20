@@ -1,5 +1,10 @@
 # Bàn giao GPU nhiều hãng · WIP · 19/12/2026
 
+> **Phạm vi hiện tại:** người dùng hoãn VPS/tên miền/SMTP. Đang hoàn thiện
+> [bộ Local đầy đủ](LOCAL_ACCEPTANCE_KITS.md), không cấu hình server và không
+> tự đóng issue staging. Gói mới cần native CI đúng SHA trước khi giao;
+> báo cáo bốn nhóm `cc6c221` bên dưới là bằng chứng lịch sử riêng.
+
 
 Cập nhật GPU: xem [GPU_ACCEPTANCE.md](GPU_ACCEPTANCE.md) cho build targets, readiness nền, máy thuê, bộ nghiệm thu opt-in và phạm vi bằng chứng. Phần số liệu/lộ trình lịch sử bên dưới không thay thế nghiệm thu GPU thật.
 > **Cập nhật 20/12/2026:** [native NVIDIA/Windows đạt 8/8 trên RTX 3050 Laptop 4 GiB](GPU_NATIVE_ACCEPTANCE_20261220.md), mã `4ceb0d5`, CUDA 11.8. Chưa nghiệm thu Linux/container/nhiều account hoặc ROCm/XPU/MPS. Phần bàn giao dưới đây là snapshot WIP lịch sử, không chứng minh toàn bộ nhánh đã đạt.

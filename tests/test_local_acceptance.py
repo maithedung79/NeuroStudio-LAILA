@@ -5,7 +5,12 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
+import time
 from types import SimpleNamespace
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
 import pytest
@@ -29,6 +34,127 @@ def test_manual_defaults_never_count_as_novice_or_network_evidence(kit):
     assert report["novice_observation_recorded"] is False
     assert report["network_before_start"] == "not_observed"
     assert all(row["outcome"] == "not_tested" for row in report["tasks"].values())
+
+
+def test_full_readiness_requires_offline_cold_start_and_real_retest_observations(kit):
+    report = {"automated_status": "PASSED", "manual": None, "network": {}}
+    evidence = kit.local_readiness(report)
+    assert evidence["automatic"] is True
+    assert evidence["novice_seven_tasks_recorded"] is False
+    assert evidence["offline_operator_confirmation"] is False
+    assert evidence["clean_workspace_retest_training_observed"] is False
+    report["network"]["operator_confirmation"] = "disconnected_before_tests"
+    report["manual"] = {"novice": True, "package_extracted_by_participant": True, "completed_tasks": 7,
+                        "installation": {"phase": "ready", "cold_start_observed": True, "clean_workspace_retests": 1,
+                                         "first_completed_training_seconds": 42}}
+    result = kit.local_readiness(report)
+    assert all(result[key] for key in result if key != "decision")
+    report["manual"]["installation"]["first_completed_training_seconds"] = None
+    assert kit.local_readiness(report)["clean_workspace_retest_training_observed"] is False
+
+
+def test_junit_skips_and_errors_are_preserved(tmp_path, kit):
+    path = tmp_path / "results.xml"
+    path.write_text('<testsuites><testsuite tests="3" failures="0" errors="1" skipped="1">'
+                    '<testcase><skipped message="Windows only"/></testcase></testsuite></testsuites>')
+    summary = kit.closure.junit_summary(path)
+    assert summary == {"tests": 3, "failures": 0, "errors": 1, "skipped": 1, "skip_reasons": ["Windows only"]}
+
+
+def test_linux_distribution_collects_only_allowlisted_fields(kit, monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setattr(kit.network, "os", SimpleNamespace(name="posix"))
+    monkeypatch.setattr(kit.network.platform, "freedesktop_os_release", lambda: {
+        "ID": "ubuntu", "VERSION_ID": "22.04", "PRETTY_NAME": "Ubuntu 22.04", "SECRET_HOST_PATH": "/private"})
+    assert kit.network.distribution() == {"id": "ubuntu", "version": "22.04", "name": "Ubuntu 22.04"}
+
+
+def test_cold_novice_protocol_requires_extraction_and_cleans_retest_session(tmp_path, kit, monkeypatch):
+    from contextlib import contextmanager
+    root, work, reports = (tmp_path / name for name in ("kit", "work", "reports"))
+    for folder in (root, work, reports):
+        folder.mkdir()
+    (root / "novice.html").write_bytes((TEMPLATES / "novice.html").read_bytes())
+    (root / "diem_thi_mau.csv").write_text("x,target\n1,yes\n")
+    archive = root / "tabular.zip"
+    with ZipFile(archive, "w") as bundle:
+        bundle.writestr("OFFLINE_MANIFEST.json", "{}")
+    report = {"bundles": {"tabular": {"path": archive.name, "sha256": kit.cases.digest(archive),
+                                      "build": {"build_id": "fixture"}}}}
+    opened, closed, errors, clients = [], [], [], []
+
+    @contextmanager
+    def fake_client(app, data, log, **kwargs):
+        assert not data.exists()
+        data.mkdir()
+        opened.append(data)
+        try:
+            yield SimpleNamespace(origin="http://127.0.0.1:12345", json=lambda path: [{"kind": "train", "state": "COMPLETED"}])
+        finally:
+            closed.append(data)
+
+    def open_form(url):
+        def operator():
+            try:
+                parsed = urlsplit(url)
+                origin, token = "http://" + parsed.netloc, parsed.query.removeprefix("token=")
+
+                def post(path, value=None, *, secret=token):
+                    request = Request(origin + path, data=json.dumps(value or {}).encode(),
+                                      headers={"X-Local-Test": secret, "Content-Type": "application/json"})
+                    with urlopen(request, timeout=5) as response:
+                        return json.load(response)
+
+                def ready(generation):
+                    deadline = time.monotonic() + 10
+                    while time.monotonic() < deadline:
+                        with urlopen(origin + "/state?token=" + token, timeout=5) as response:
+                            state = json.load(response)
+                        if state["phase"] == "ready" and state["clean_workspace_retests"] == generation and state["first_completed_training_seconds"] is not None:
+                            return
+                        time.sleep(0.02)
+                    raise AssertionError("Human form protocol failed to become ready")
+
+                with pytest.raises(HTTPError) as forbidden:
+                    post("/start", secret="wrong")
+                assert forbidden.value.code == 403
+                with pytest.raises(HTTPError) as missing:
+                    post("/start")
+                assert missing.value.code == 400
+                participant = work / "novice/participant/LAILA-Client"
+                with ZipFile(work / "novice/participant/LAILA-Client.zip") as bundle:
+                    bundle.extractall(participant)
+                post("/start")
+                ready(0)
+                with pytest.raises(HTTPError) as invalid:
+                    post("/reset", {"tasks": {"T1": {"outcome": "independent", "seconds": 0}}})
+                assert invalid.value.code == 400
+                post("/reset")
+                ready(1)
+                post("/finish")  # Fixture automation never invents novice task observations.
+            except BaseException as exc:
+                errors.append(exc)
+                try:
+                    post("/finish")
+                except Exception:
+                    pass
+        client = threading.Thread(target=operator, daemon=True)
+        clients.append(client)
+        client.start()
+        return True
+
+    monkeypatch.setattr(kit.novice.cases, "service", fake_client)
+    monkeypatch.setattr(kit.novice.webbrowser, "open", open_form)
+    kit.novice.session(root, work, report, reports, kit.validate_manual, str)
+    clients[0].join(timeout=5)
+    assert not errors, errors
+    assert len(opened) == 2 and closed == opened and opened[0] != opened[1]
+    manual = report["manual"]
+    assert manual["completed_tasks"] == 0 and manual["novice"] is False
+    assert manual["package_extracted_by_participant"] is False
+    assert manual["installation"]["cold_start_observed"] is True
+    assert manual["installation"]["clean_workspace_retests"] == 1
+    assert len(manual["attempts_before_clean_retest"]) == 1
 
 
 def test_manual_records_observation_without_promoting_to_acceptance(kit):

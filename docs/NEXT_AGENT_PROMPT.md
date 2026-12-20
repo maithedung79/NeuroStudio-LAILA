@@ -2,6 +2,13 @@
 
 Copy khối đầu tiên dưới đây sang agent mới. Bàn giao chính: [GPU_MULTI_VENDOR_HANDOFF.md](GPU_MULTI_VENDOR_HANDOFF.md). Các mốc #201 ở cuối file là lịch sử, không phải nhiệm vụ hiện tại.
 
+**Phạm vi mới theo người dùng:** tạm bỏ VPS, tên miền và SMTP. Đang mở rộng
+[bộ Local](LOCAL_ACCEPTANCE_KITS.md) thành mặc định 11 nhóm tự động (source/wheel,
+3 ZIP, CPU nâng cao, CLI nâng cấp thật/faults, 14 suite Chromium), cộng phiếu
+người mới tự giải nén/cài lạnh và thử lại kho sạch. Chỉ giao artifact sau native
+verify Windows/Ubuntu 22.04/24.04 đúng SHA; không gắn kết quả bản cũ vào gói mới.
+Giữ staging #110/#108 và phần server của #126 mở, không yêu cầu DNS/SMTP/VPS.
+
 Cập nhật Local sau đợt GPU: [bộ nghiệm thu Windows/Ubuntu đã kiểm tra](LOCAL_ACCEPTANCE_VALIDATION_20261220.md), mã `cc6c221`, CI 5/5 job đạt; tự dọn dữ liệu và kèm phiếu T1–T7. Chưa nhận report người mới/offline vật lý. Không dựng lại hoặc coi các issue đã đóng chỉ vì có bộ chạy; đọc giới hạn và chờ báo cáo đúng SHA/Build ID. Không đổi source ứng dụng so với `4ceb0d5`.
 
 Đã nhận [report Windows 11](LOCAL_WINDOWS_ACCEPTANCE_20261220.md) và [Ubuntu 22.04/VPS](LOCAL_UBUNTU_ACCEPTANCE_20261220.md), cả hai đạt 4/4 nhóm và cleanup, hash/payload trùng artifact `cc6c221`. Ubuntu do người dùng xác nhận; report chỉ thu kernel/glibc. Chưa có T1–T7/UI/ngắt mạng được ghi nhận. VPS chạy Local không phải staging #110 hoặc GPU Linux/container. Không chạy lại hay sửa code chỉ vì trạng thái tổng `NEEDS_MANUAL_REVIEW`: đó là giới hạn bằng chứng, không phải lỗi bốn case tự động.
