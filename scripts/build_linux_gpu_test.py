@@ -56,6 +56,7 @@ def build(wheel, output, cache, *, allow_dirty=False):
         launcher = stage / 'Run-NVIDIA-Test.sh'
         launcher.write_bytes(launcher.read_bytes().replace(b'\r\n', b'\n'))
         for source, name in [(ROOT / 'packaging/nvidia-test/bootstrap.py', 'bootstrap.py'),
+                             (ROOT / 'packaging/nvidia-test/torch_probe.py', 'torch_probe.py'),
                              (ROOT / 'src/neurostudio/gpu_test_report.py', 'reporting.py'),
                              (ROOT / 'src/neurostudio/winjob.py', 'winjob.py')]:
             shutil.copyfile(source, stage / name)

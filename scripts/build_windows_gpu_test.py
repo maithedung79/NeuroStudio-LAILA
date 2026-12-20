@@ -117,6 +117,7 @@ def build(wheel, output, cache, *, allow_dirty=False):
         for name in ('Run-NVIDIA-Test.bat', 'Run-NVIDIA-Test.ps1', 'repair-vc.ps1', 'README-VI.txt'):
             shutil.copyfile(TEMPLATES / name, stage / name)
         shutil.copyfile(ROOT / 'packaging/nvidia-test/bootstrap.py', stage / 'bootstrap.py')
+        shutil.copyfile(ROOT / 'packaging/nvidia-test/torch_probe.py', stage / 'torch_probe.py')
         # CMD scripts must also work when cross-built from an LF-only Linux checkout.
         bat = stage / 'Run-NVIDIA-Test.bat'
         bat.write_bytes(bat.read_bytes().replace(b'\r\n', b'\n').replace(b'\n', b'\r\n'))

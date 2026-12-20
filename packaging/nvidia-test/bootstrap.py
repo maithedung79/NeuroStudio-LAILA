@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import signal
 import subprocess
@@ -15,6 +17,7 @@ import sys
 import time
 import traceback
 import uuid
+from urllib.parse import unquote, urlparse
 
 # -I intentionally excludes the script directory from sys.path.
 ROOT = Path(__file__).resolve().parent
@@ -22,6 +25,35 @@ _spec = importlib.util.spec_from_file_location('gpu_test_report', ROOT / 'report
 _reporting = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_reporting)
 save_report = _reporting.save_report
+
+
+def acquire_environment_lock(work):
+    handle = (work / 'nvidia-test.lock').open('a+b')
+    try:
+        if os.name == 'nt':
+            import msvcrt
+            if handle.seek(0, 2) == 0:
+                handle.write(b'0')
+                handle.flush()
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        raise RuntimeError('ENVIRONMENT_BUSY: Another test uses this work directory. Wait for it to finish or choose another --work-dir.') from None
+    return handle
+
+
+def import_deadline(raw):
+    try:
+        value = int(raw)
+    except ValueError:
+        raise argparse.ArgumentTypeError('Import timeout must be an integer from 60 to 1800 seconds.') from None
+    if not 60 <= value <= 1800:
+        raise argparse.ArgumentTypeError('Import timeout must be from 60 to 1800 seconds.')
+    return value
 
 
 def clean_environment(work, *, system=None):
@@ -96,7 +128,91 @@ def select_profile(gpu, requested='auto', *, system=None):
     return profile
 
 
-def run_logged(command, log_path, env, *, timeout=3600):
+def dependency_environment(work, profile, *, system=None):
+    """Reuse dependencies across app builds, including the first shipped bundles."""
+    system = system or sys.platform
+    names = ['core-runtime.lock', 'engine-base.lock']
+    if profile != 'setup-only':
+        names.append('torch-' + profile + '.lock')
+    digest = hashlib.sha256((system + '|cpython-3.12.10|' + profile).encode())
+    for name in names:
+        digest.update((ROOT / 'locks' / name).read_bytes())
+    key = digest.hexdigest()[:12]
+    canonical = work / ('env-' + profile + '-' + key)
+    executable = Path('Scripts/python.exe' if system == 'win32' else 'bin/python')
+    if (canonical / executable).is_file():
+        return canonical, key
+    # Older bundles named the venv after app content. Preserve its location;
+    # moving a Windows venv would invalidate embedded script launcher paths.
+    candidates = [path for path in work.glob('env-' + profile + '-*')
+                  if re.fullmatch(re.escape('env-' + profile + '-') + r'[0-9a-f]{12}', path.name)
+                  and not path.is_symlink() and (path / executable).is_file()
+                  and runtime_installed(path, profile, system=system)]
+    if candidates:
+        return max(candidates, key=lambda path: path.stat().st_mtime), key
+    return canonical, key
+
+
+def runtime_installed(venv, profile, *, system=None):
+    """Observe large locked packages without importing any Torch DLLs.
+
+    This is a disk-space/reuse hint, not package verification or a GPU pass.
+    The usual hash-locked install, pip check and real import still follow.
+    """
+    system = system or sys.platform
+    if profile == 'setup-only':
+        return False
+    site = venv / ('Lib/site-packages' if system == 'win32' else 'lib/python3.12/site-packages')
+    expected = {}
+    for line in (ROOT / 'locks' / ('torch-' + profile + '.lock')).read_text(encoding='utf-8').splitlines():
+        if line.startswith(('torch @ ', 'torchvision @ ')) and f"sys_platform == '{system}'" in line:
+            filename = Path(unquote(urlparse(line.split(' @ ', 1)[1].split(';', 1)[0].strip()).path)).name
+            name, version, *_ = filename.split('-')
+            expected[name] = version
+    if set(expected) != {'torch', 'torchvision'}:
+        return False
+    for name, version in expected.items():
+        metadata = site / f'{name}-{version}.dist-info/METADATA'
+        if not metadata.is_file() or not (site / name / '__init__.py').is_file():
+            return False
+        try:
+            headers = metadata.read_text(encoding='utf-8', errors='replace').split('\n\n', 1)[0].splitlines()
+        except OSError:
+            return False
+        if f'Name: {name}' not in headers or f'Version: {version}' not in headers:
+            return False
+    return True
+
+
+def probe_runtime(python, directory, env, report, *, timeout=600):
+    status_file = directory / 'torch-probe.json'
+    status_file.unlink(missing_ok=True)
+    command = [python, '-I', '-u', '-X', 'utf8', '-X', 'faulthandler', '-X', 'importtime',
+               ROOT / 'torch_probe.py', '--status-file', status_file]
+    timed_out = False
+    try:
+        code = run_logged(command, directory / 'torch-import.log', env, timeout=timeout, progress_file=status_file)
+    except TimeoutError:
+        timed_out = True
+        code = None
+    data = json.loads(status_file.read_text(encoding='utf-8')) if status_file.is_file() else {
+        'stage': 'before_python_probe', 'state': 'NOT_STARTED'}
+    report['runtime_probe'] = {**data, 'exit_code': code, 'timeout_seconds': timeout}
+    if timed_out:
+        report['runtime_probe']['state'] = 'TIMED_OUT'
+        pending = status_file.with_suffix('.pending')
+        pending.write_text(json.dumps(report['runtime_probe'], indent=2) + '\n', encoding='utf-8')
+        pending.replace(status_file)
+        save_report(directory, report, archive=False)
+        raise TimeoutError(f'TORCH_IMPORT_TIMEOUT: Exceeded {timeout}s at {data["stage"]}. '
+                           'See torch-import.log and torch-probe.json. GPU tests have not started. '
+                           'For a slow first import, retry with --import-timeout-seconds 1200.')
+    if code == 0 and data.get('state') != 'COMPLETED':
+        raise RuntimeError('TORCH_IMPORT_INCOMPLETE: Probe exited without a completed import record.')
+    return code
+
+
+def run_logged(command, log_path, env, *, timeout=3600, progress_file=None):
     print('  ' + Path(command[0]).name + ' ' + ' '.join(str(a) for a in command[1:3]), flush=True)
     # Write straight to a file to avoid pipe deadlocks and console encoding failures.
     with log_path.open('a', encoding='utf-8') as log:
@@ -112,6 +228,12 @@ def run_logged(command, log_path, env, *, timeout=3600):
                     raise TimeoutError(f'Command exceeded {timeout} seconds; see {log_path.name}')
                 if time.monotonic() > heartbeat:
                     print(f'  Still running... {log_path.name}: {log_path.stat().st_size // 1024} KiB logged', flush=True)
+                    if progress_file and progress_file.is_file():
+                        try:
+                            progress = json.loads(progress_file.read_text(encoding='utf-8'))
+                            print('  Runtime stage: ' + progress.get('stage', 'starting'), flush=True)
+                        except (ValueError, OSError):
+                            pass
                     heartbeat = time.monotonic() + 20
                 time.sleep(.25)
             return process.returncode
@@ -147,7 +269,11 @@ def main(argv=None):
     parser.add_argument('--work-dir', type=Path)
     parser.add_argument('--profile', choices=['auto', 'cuda', 'cuda-legacy'], default='auto')
     parser.add_argument('--device-index', type=int, default=0, help='CUDA ordinal in PCI bus order')
-    parser.add_argument('--setup-check-only', action='store_true', help='CI bootstrap check; NEVER a GPU pass')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--setup-check-only', action='store_true', help='CI bootstrap check; NEVER a GPU pass')
+    modes.add_argument('--runtime-check-only', action='store_true', help='Install/import CUDA wheels only; NEVER a GPU pass')
+    parser.add_argument('--import-timeout-seconds', type=import_deadline, default=600,
+                        metavar='60..1800', help='First Torch import deadline, default 600 seconds')
     parser.add_argument('--no-open', action='store_true')
     args = parser.parse_args(argv)
     default_work = (Path(os.environ.get('LOCALAPPDATA', str(ROOT))) / 'LAILA/NvidiaTest' if sys.platform == 'win32'
@@ -156,8 +282,10 @@ def main(argv=None):
     directory = new_report_directory(work)
     report = {'status': 'NOT_TESTED', 'message': 'Preparing isolated environment', 'stages': [],
               'selected_cuda_index': args.device_index, 'setup_check_only': args.setup_check_only,
+              'runtime_check_only': args.runtime_check_only,
               'platform': platform.platform()}
     exit_code = 1
+    environment_lock = None
     try:
         save_report(directory, report)
         if sys.platform not in {'win32', 'linux'} or sys.maxsize < 2**32 or platform.machine().lower() not in {'amd64', 'x86_64'}:
@@ -176,6 +304,7 @@ def main(argv=None):
         if work.is_relative_to(ROOT / 'python'):
             raise RuntimeError('Choose a work folder outside the bundled Python runtime.')
         work.mkdir(parents=True, exist_ok=True)
+        environment_lock = acquire_environment_lock(work)
         for folder in ('cache', 'tmp'):
             (work / folder).mkdir(exist_ok=True)
         env = clean_environment(work)
@@ -188,6 +317,10 @@ def main(argv=None):
         report['bundle'] = {key: manifest[key] for key in ('commit', 'build', 'wheel')}
         if args.setup_check_only:
             profile = 'setup-only'
+        elif args.runtime_check_only:
+            if args.profile == 'auto':
+                raise RuntimeError('Runtime-only checks require --profile cuda or --profile cuda-legacy; no GPU success will be reported.')
+            profile = args.profile
         else:
             gpus = query_gpus()
             report['nvidia_inventory'] = gpus
@@ -210,7 +343,10 @@ def main(argv=None):
         report['profile'] = profile
         report['stages'].append({'name': 'preflight', 'status': 'PASSED'})
         save_report(directory, report, archive=False)
-        minimum = 3 if args.setup_check_only else (18 if sys.platform == 'win32' else 30)
+        venv, dependency_key = dependency_environment(work, profile)
+        reused = runtime_installed(venv, profile)
+        report.update(environment_name=venv.name, dependency_key=dependency_key, existing_runtime_detected=reused)
+        minimum = 3 if args.setup_check_only else (2 if reused else (18 if sys.platform == 'win32' else 30))
         free = shutil.disk_usage(work).free / 1024**3
         report['free_disk_gib'] = round(free, 2)
         if free < minimum:
@@ -223,7 +359,6 @@ def main(argv=None):
             shutil.copytree(ROOT / 'python', python_home, dirs_exist_ok=True)
             (python_home / '.ready').touch()
         uv = ROOT / ('tools/uv.exe' if sys.platform == 'win32' else 'tools/uv')
-        venv = work / ('env-' + profile + '-' + manifest['build']['content_sha256'][:12])
         python = venv / ('Scripts/python.exe' if sys.platform == 'win32' else 'bin/python')
         setup_log = directory / 'setup.log'
 
@@ -250,6 +385,8 @@ def main(argv=None):
         checked([uv, '--no-config', 'pip', 'install', '--python', python, '--no-deps', '--reinstall',
                  ROOT / manifest['wheel']])
         checked([uv, '--no-config', 'pip', 'check', '--python', python])
+        report['stages'].append({'name': 'dependencies', 'status': 'PASSED'})
+        save_report(directory, report, archive=False)
         if args.setup_check_only:
             checked([python, '-I', '-X', 'utf8', '-c',
                      'import sklearn, numpy, pandas; from neurostudio.build_info import get_build_info; '
@@ -259,8 +396,8 @@ def main(argv=None):
             report['message'] = 'Bootstrap verified only. GPU tests were NOT run.'
             exit_code = 0
         else:
-            probe = [python, '-I', '-X', 'utf8', '-c', 'import torch, torchvision; print(torch.__version__)']
-            code = run_logged(probe, directory / 'torch-import.log', env, timeout=120)
+            print(f'Loading Torch/torchvision (up to {args.import_timeout_seconds}s on first launch)...', flush=True)
+            code = probe_runtime(python, directory, env, report, timeout=args.import_timeout_seconds)
             if code:
                 import_log = (directory / 'torch-import.log').read_text(encoding='utf-8', errors='replace')
                 if sys.platform == 'win32' and any(error in import_log for error in ('WinError 126', 'WinError 127', 'DLL load failed')):
@@ -274,12 +411,16 @@ def main(argv=None):
                         raise RuntimeError('RESTART_REQUIRED: Visual C++ runtime requests a restart. Restart Windows manually then run again.')
                     if installer_code not in (0, 1638):
                         raise RuntimeError('VC_RUNTIME: Installer failed/cancelled; see vc-runtime.log. Install the Microsoft Visual C++ x64 runtime and retry.')
-                    code = run_logged(probe, directory / 'torch-import.log', env, timeout=120)
+                    code = probe_runtime(python, directory, env, report, timeout=args.import_timeout_seconds)
                 if code:
                     raise RuntimeError('TORCH_IMPORT_FAILED: See torch-import.log; GPU tests could not start. '
                                        'On Linux verify system libstdc++/libgcc and glibc requirements; no CUDA Toolkit is needed.')
             report['stages'].append({'name': 'library_setup', 'status': 'PASSED'})
             save_report(directory, report, archive=False)
+            if args.runtime_check_only:
+                report['message'] = 'CUDA libraries installed/imported only. GPU tests were NOT run.'
+                exit_code = 0
+                return exit_code
             exit_code = run_logged([python, '-I', '-X', 'utf8', '-u', '-m', 'neurostudio.nvidia_acceptance',
                                     '--report-dir', directory, '--device-index', str(args.device_index),
                                     '--parent-pid', str(os.getpid()),
@@ -300,6 +441,8 @@ def main(argv=None):
         (directory / 'bootstrap-error.log').write_text(traceback.format_exc(), encoding='utf-8')
         exit_code = 1
     finally:
+        if environment_lock:
+            environment_lock.close()
         archive = save_report(directory, report)
         print(f'\n{report["status"]}: {report.get("message", "")}\nSEND THIS REPORT ZIP:\n{archive}', flush=True)
         if not args.no_open and sys.platform == 'win32':

@@ -59,6 +59,10 @@ Task Studio ảnh/audio/NLP hoặc mọi model/driver. Không chạy cạnh work
 NẾU LỖI
 - Thiếu driver/quyền GPU: kiểm nvidia-smi, nhờ quản trị viên cài driver/phân quyền chuẩn.
 - Thiếu dung lượng: dùng --work-dir trên ổ đủ trống. Mạng lỗi: chạy lại để dùng cache cũ.
+- Lần đầu import Torch chờ tối đa 600 giây, có dấu mốc/stack trace trong báo cáo;
+  có thể tăng bằng --import-timeout-seconds 1200. Không tính import là GPU pass.
+  Môi trường thư viện được dùng lại qua các bản app và khóa để tránh hai bộ test
+  cùng sửa thư viện; dùng --work-dir khác nếu cần chạy song song.
 - noexec/Permission denied: giải nén trên ổ Linux cho phép chạy binary; không tự remount.
 - Thiếu file/checksum sai: giải nén lại toàn bộ ZIP gốc, không chỉ tải riêng file SH.
 - Python chưa chạy được: xem Reports/launcher-error.txt; có thể chỉ có JSON/HTML/TXT

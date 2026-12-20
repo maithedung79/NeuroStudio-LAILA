@@ -200,3 +200,30 @@ uv build --wheel --out-dir work/nvidia-wheel
 uv run --no-project --python 3.12 python scripts/build_linux_gpu_test.py \
   --wheel work/nvidia-wheel/neurostudio-0.0.1b1-py3-none-any.whl --output-dir work/nvidia-linux
 ```
+
+## Chẩn đoán lần đầu import Torch chậm
+
+Một báo cáo Windows thực trên RTX 3050 Laptop 4 GiB/driver 552.27 đã cài đủ
+Torch 2.7.1+cu118/vision 0.22.1+cu118 và pip check đạt, nhưng bị guard 120 giây
+dừng trong lệnh import Torch/vision. Báo cáo đó là NOT_TESTED, không có CUDA
+kernel/training nào đã chạy; log cũ chưa chỉ ra module/DLL nào bị chậm.
+Không kết luận lỗi card/driver, antivirus hay paging từ log rỗng đó.
+
+Bootstrap nay dành tối đa 600 giây cho lần import đầu, hỗ trợ
+`--import-timeout-seconds 1200` (giới hạn 60..1800). Probe unbuffered ghi riêng
+các bước Python started → torch → torchvision, import timing, stack trace mỗi
+30 giây và RAM/commit Windows trước import vào `torch-probe.json`/`torch-import.log`.
+Timeout vẫn NOT_TESTED và giữ bước dừng; dependencies cài thành công được ghi riêng.
+
+Tên môi trường dựa trên dependency locks thay vì app build. Tự nhận các venv cũ
+trong đúng thư mục làm việc khi metadata Torch/vision khớp locks, không import DLL
+để dò, không di chuyển/xóa venv. Cài theo locks/hash và pip check vẫn được thực hiện
+trước probe; nhận diện metadata không phải xác minh package hoặc GPU. Nếu CUDA wheels
+đã có, guard dung lượng yêu cầu 2 GiB cho cập nhật/log thay vì đòi lại 18/30 GiB;
+venv mới vẫn dùng guard đầy đủ. Khóa OS giữ môi trường không bị hai lượt test sửa cùng lúc.
+
+Windows CI có job cài/nạp đúng CUDA 11.8 wheels thật hai lần trên CPU runner, kiểm
+import/diagnostics/cache nhưng luôn NOT_TESTED cho GPU. Có thể tự chạy phần này bằng
+`Run-NVIDIA-Test.bat --runtime-check-only --profile cuda-legacy`;
+Linux cũng nhận cờ tương tự. Không dùng runtime-only hoặc setup-only để nghiệm thu CUDA.
+Không commit ZIP/log thô của người thử vì có thể chứa đường dẫn tài khoản.

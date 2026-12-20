@@ -46,6 +46,12 @@ LỖI THƯỜNG GẶP
 - Download/network: kiểm Internet/proxy, rồi chạy lại; cache tải thành công được giữ.
 - NOT_TESTED/driver: cập nhật driver NVIDIA; không tự cài CUDA Toolkit để chữa.
 - GPU bận/không đủ VRAM: đóng ứng dụng GPU rồi chạy lại.
+- Nếu lần đầu nạp Torch lâu, mặc định chờ tối đa 600 giây và ghi bước/stack trace.
+  Có thể chạy Run-NVIDIA-Test.bat --import-timeout-seconds 1200 để chờ lâu hơn.
+  Gửi lại ZIP mới nếu vẫn timeout; chưa có bài GPU nào đạt chỉ từ import thành công.
+- Bản cập nhật tự nhận môi trường CUDA đã cài từ gói cũ, giữ nguyên thư mục và kiểm
+  lại locks/pip check; tránh tải/copy lại các GB Torch khi phiên bản vẫn khớp.
+  Chỉ chạy một bộ test trong cùng --work-dir tại một thời điểm.
 - VC runtime yêu cầu restart: tự khởi động lại Windows rồi chạy lại BAT.
 - Không có Reports: xem lỗi trên cửa sổ và Reports\launcher-error.txt; giải nén lại
   vào thư mục ghi được. Nếu Windows/chính sách công ty chặn script, gửi lỗi cho người hỗ trợ.
