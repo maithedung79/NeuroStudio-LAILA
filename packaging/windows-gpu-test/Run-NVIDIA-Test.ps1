@@ -11,7 +11,11 @@ try {
     foreach ($entry in $manifest.files.PSObject.Properties) {
         $path = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot $entry.Name))
         if (-not $path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe bundle path.' }
-        $actual = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+        $stream = [IO.File]::OpenRead($path)
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try {
+            $actual = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant()
+        } finally { $stream.Dispose(); $sha.Dispose() }
         if ($actual -ne $entry.Value) { throw ('Damaged or changed file: ' + $entry.Name + '. Extract the complete ZIP again.') }
     }
     $python = Join-Path $PSScriptRoot 'python\python.exe'

@@ -112,8 +112,7 @@ Báo cáo native chỉ chứng minh kernel + ModelGraph MLP/1D đã thử, khôn
 # Người thử có Windows/NVIDIA, không cần cài môi trường phát triển
 
 Workflow **Windows NVIDIA test bundle** tạo artifact `LAILA-NVIDIA-Test-Windows-x64`.
-Tải artifact của đúng commit, giải nén lớp artifact rồi giải nén ZIP bên trong;
-gửi nguyên ZIP `LAILA-NVIDIA-Test-Windows-x64.zip` cho người thử. Họ giải nén toàn bộ
+Tải artifact ZIP của đúng commit, gửi nguyên ZIP cho người thử. Họ giải nén toàn bộ
 và bấm `Run-NVIDIA-Test.bat`; hướng dẫn tiếng Việt nằm trong `README-VI.txt`.
 
 Gói kèm Python x64, uv và bộ cài Visual C++ chính thức, xác minh SHA256.

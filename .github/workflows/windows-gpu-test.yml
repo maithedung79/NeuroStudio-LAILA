@@ -35,11 +35,14 @@ jobs:
           uv run --no-project --python 3.12 python scripts/build_windows_gpu_test.py --wheel "$wheel" --output-dir dist/nvidia
       - name: Verify actual BAT on Windows without claiming GPU acceptance
         run: uv run --no-project --python 3.12 python tests/ops/windows_gpu_bundle.py --bundle dist/nvidia/LAILA-NVIDIA-Test-Windows-x64.zip
+      - name: Prepare directly runnable artifact contents
+        shell: pwsh
+        run: Expand-Archive -LiteralPath dist/nvidia/LAILA-NVIDIA-Test-Windows-x64.zip -DestinationPath dist/nvidia-artifact
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: success()
         with:
           name: LAILA-NVIDIA-Test-Windows-x64
-          path: dist/nvidia/*
+          path: dist/nvidia-artifact/LAILA-NVIDIA-Test/
           retention-days: 30
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
