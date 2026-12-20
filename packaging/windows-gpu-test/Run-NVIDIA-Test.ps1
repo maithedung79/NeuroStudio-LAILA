@@ -19,7 +19,9 @@ try {
         if ($actual -ne $entry.Value) { throw ('Damaged or changed file: ' + $entry.Name + '. Extract the complete ZIP again.') }
     }
     $python = Join-Path $PSScriptRoot 'python\python.exe'
-    & $python -I -X utf8 -u (Join-Path $PSScriptRoot 'bootstrap.py') @args
+    # ZIP timestamps can invalidate the shipped .pyc files. Never rewrite sealed
+    # bootstrap files; the separate installed runtime may manage its own caches.
+    & $python -I -B -X utf8 -u (Join-Path $PSScriptRoot 'bootstrap.py') @args
     $exitCode = $LASTEXITCODE
     if ($null -eq $exitCode) { throw 'Portable Python did not start.' }
 } catch {
