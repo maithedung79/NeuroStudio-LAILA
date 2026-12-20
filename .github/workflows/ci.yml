@@ -287,6 +287,8 @@ jobs:
             tests/test_gpu_health.py \
             tests/test_worker_build.py \
             tests/test_gpu_acceptance_tools.py \
+            tests/test_windows_gpu_bundle.py \
+            tests/test_linux_gpu_bundle.py \
             tests/test_hardware_inventory.py \
             tests/test_web2_compute_quota.py \
             tests/test_local4a_exploration_learning.py \

@@ -150,3 +150,49 @@ uv run --no-project --python 3.12 python scripts/build_windows_gpu_test.py \
 Builder kiểm wheel trùng nội dung source và commit sạch, tải runtime theo hash
 đã pin, tạo manifest hash tất cả file và SHA256 cho ZIP. Không tải GPU wheels trên
 máy dựng; không dùng `--allow-dirty` cho bản gửi người thử.
+
+## Người thử có Linux/NVIDIA
+
+Workflow **Linux NVIDIA test bundle** tạo artifact `LAILA-NVIDIA-Test-Linux-x64`.
+Giải nén toàn bộ ZIP, mở Terminal tại thư mục có script rồi chạy:
+
+```bash
+bash Run-NVIDIA-Test.sh
+# Chọn ổ khác nếu cần:
+bash Run-NVIDIA-Test.sh --work-dir /mnt/data/laila-gpu
+```
+
+Gói kèm Python/uv, không phụ thuộc Python/Git/Node, CUDA Toolkit hoặc Docker trên máy.
+Cần Linux x86_64/glibc >=2.28, driver NVIDIA hoạt động, Internet lần đầu và **30 GiB**
+trống trên ổ làm việc. Bản này dành cho native NVIDIA, không cho ARM/Jetson, musl/Alpine,
+AMD/Intel hoặc nghiệm thu broker/container. Môi trường mặc định ở
+`${XDG_DATA_HOME:-$HOME/.local/share}/laila/nvidia-test`; không dùng sudo/apt/dnf,
+không đổi driver/PATH/Python hệ thống, không reboot. Thư viện nền như glibc/libstdc++/libgcc
+nếu máy tối giản còn thiếu phải do quản trị viên cài theo distro. CUDA wheels đã mang
+các thư viện CUDA cần thiết. Runtime tự chọn CUDA 12.8 (Linux driver >=570.26, SM>=7.5)
+hoặc legacy 11.8 (>=520.61.05); Blackwell cần 12.8. Không tải GPU wheels nếu thiếu driver.
+
+Dùng cùng tám ca GPU với Windows và cùng báo cáo JSON/HTML/log/ZIP. Chạy được trên máy
+không có GUI; gửi lại ZIP trong `Reports`. Launcher kiểm SHA256 toàn gói trước khi chạy,
+khôi phục quyền execute bị ZIP làm mất, loại các đường dẫn loader Conda/CUDA thừa kế.
+Không tự remount ổ `noexec` hay đổi quyền thiết bị để chữa lỗi. Nếu Python chưa chạy được,
+có `Reports/launcher-error.txt`/JSON/HTML; ZIP fallback chỉ có khi máy đã có lệnh `zip`.
+
+Runner Linux dùng process groups và parent-death signal cho supervisor → case → worker,
+để mất supervisor không giữ tiến trình GPU con. Timeout/cancel vẫn phải được nghiệm thu
+trên card thật. Mỗi GPU theo `--device-index N`/PCI bus cần lượt báo cáo riêng.
+`--setup-check-only` luôn NOT_TESTED, không được tính là GPU pass.
+
+CI tải lại chính artifact và chạy SH thật trên Ubuntu 22.04/24.04: cài mới, dùng cache,
+đường dẫn có dấu/khoảng trắng/ký tự đặc biệt, biến môi trường thừa kế, mất executable bits,
+thiếu driver, ZIP bị sửa, checksum/file ẩn và báo cáo lỗi. Unit Linux còn kiểm timeout
+thu hồi cây tiến trình và child bị dừng khi supervisor bị kill. Windows CI được chạy lại
+vì hai gói chia sẻ bootstrap ở `packaging/nvidia-test/bootstrap.py` và GPU runner.
+
+Build từ checkout sạch:
+
+```bash
+uv build --wheel --out-dir work/nvidia-wheel
+uv run --no-project --python 3.12 python scripts/build_linux_gpu_test.py \
+  --wheel work/nvidia-wheel/neurostudio-0.0.1b1-py3-none-any.whl --output-dir work/nvidia-linux
+```

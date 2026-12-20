@@ -1,4 +1,4 @@
-"""Native hardware tests invoked by the Windows portable NVIDIA test bundle.
+"""Native hardware tests invoked by portable Windows/Linux NVIDIA test bundles.
 
 Each case gets a fresh process. CPU unit tests of this runner are not GPU acceptance.
 """
@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import platform
 import random
+import signal
 import subprocess
 import sys
 import time
@@ -27,6 +28,25 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
+def bind_owner(expected_parent=None):
+    """Kill GPU descendants if the test supervisor disappears, on either OS."""
+    from .winjob import bind_worker
+    if os.name == 'nt':
+        return bind_worker()
+    if sys.platform == 'linux':
+        import ctypes
+        parent = expected_parent if expected_parent is not None else os.getppid()
+        require(os.getppid() == parent, 'Test supervisor disappeared before child startup')
+        libc = ctypes.CDLL(None, use_errno=True)
+        libc.prctl.argtypes = [ctypes.c_int, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]
+        libc.prctl.restype = ctypes.c_int
+        if libc.prctl(1, signal.SIGKILL, 0, 0, 0) != 0:  # PR_SET_PDEATHSIG
+            raise OSError(ctypes.get_errno(), 'Could not bind test child to its Linux supervisor')
+        require(os.getppid() == parent, 'Test supervisor disappeared while binding child')
+        return True
+    raise RuntimeError('Native NVIDIA acceptance supports Windows/Linux only')
+
+
 def stop_process(process):
     """Stop only our process tree, then reap it before proceeding."""
     if process.poll() is None:
@@ -34,7 +54,10 @@ def stop_process(process):
             subprocess.run([str(Path(os.environ['SystemRoot']) / 'System32/taskkill.exe'),
                             '/PID', str(process.pid), '/T', '/F'], capture_output=True, timeout=30)
         else:
-            process.kill()
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
         process.wait(timeout=30)
 
 
@@ -75,7 +98,10 @@ def worker_lifecycle(directory, device, *, cancel):
     observed_gpu = False
     with (directory / 'worker.log').open('w', encoding='utf-8') as log:
         process = subprocess.Popen([sys.executable, '-I', '-X', 'utf8', '-u', '-m',
-                                    'neurostudio.worker', str(directory)], stdout=log, stderr=log)
+                                    'neurostudio.nvidia_acceptance', '--worker-dir', str(directory),
+                                    '--report-dir', str(directory), '--expected-content', 'worker-child',
+                                    '--parent-pid', str(os.getpid())], stdout=log, stderr=log,
+                                   start_new_session=os.name != 'nt')
         try:
             deadline = time.monotonic() + 230
             while process.poll() is None and time.monotonic() < deadline:
@@ -195,13 +221,19 @@ def main(argv=None):
     parser.add_argument('--device-index', type=int, default=0)
     parser.add_argument('--expected-content', required=True)
     parser.add_argument('--case', choices=CASES)
+    parser.add_argument('--parent-pid', type=int)
+    parser.add_argument('--worker-dir', type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     args.report_dir.mkdir(parents=True, exist_ok=True)
+    if args.worker_dir:
+        bind_owner(args.parent_pid)
+        from .worker import main as worker_main
+        worker_main(str(args.worker_dir))
+        return 0
     if args.case:
         result = {'name': args.case, 'status': 'FAILED'}
         try:
-            from .winjob import bind_worker
-            bind_worker()
+            bind_owner(args.parent_pid)
             result['details'] = run_case(args.case, args.report_dir, args.device_index)
             result['status'] = 'NOT_APPLICABLE' if result['details'].get('not_applicable') else 'PASSED'
         except Exception:
@@ -209,8 +241,7 @@ def main(argv=None):
         (args.report_dir / 'case.json').write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')
         return 0 if result['status'] in {'PASSED', 'NOT_APPLICABLE'} else 1
     from .build_info import get_build_info
-    from .winjob import bind_worker
-    bind_worker()
+    bind_owner(args.parent_pid)
     report = json.loads((args.report_dir / 'report.json').read_text(encoding='utf-8'))
     report.update(status='RUNNING', build=get_build_info(), platform=platform.platform(), cases=[])
     require(report['build']['content_sha256'] == args.expected_content, 'Installed app differs from bundle')
@@ -223,8 +254,10 @@ def main(argv=None):
         with (directory / 'case.log').open('w', encoding='utf-8') as log:
             process = subprocess.Popen([sys.executable, '-I', '-X', 'utf8', '-u', '-m',
                                         'neurostudio.nvidia_acceptance', '--case', name,
+                                        '--parent-pid', str(os.getpid()),
                                         '--device-index', str(args.device_index), '--expected-content', args.expected_content,
-                                        '--report-dir', str(directory)], stdout=log, stderr=log)
+                                        '--report-dir', str(directory)], stdout=log, stderr=log,
+                                       start_new_session=os.name != 'nt')
             try:
                 process.wait(timeout=300)
             except subprocess.TimeoutExpired:

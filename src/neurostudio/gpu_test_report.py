@@ -7,7 +7,7 @@ from pathlib import Path
 import time
 import zipfile
 
-SCOPE = ('Native Windows NVIDIA: CUDA kernels, ModelGraph MLP/1D, AMP where supported, '
+SCOPE = ('Native Windows/Linux NVIDIA: CUDA kernels, ModelGraph MLP/1D, AMP where supported, '
          'inference/export, cancellation, timeout and allocator budget. '
          'Does not certify Docker/broker multi-account isolation, other GPUs or Task Studio modalities. '
          'Allocator budget is not a hardware VRAM partition.')
@@ -37,7 +37,7 @@ def save_report(directory: Path, report: dict, *, archive: bool = True) -> Path:
         'Gui lai file ZIP bao cao ben canh thu muc nay. Khong can gui thu muc moi truong thu vien.\n'
         'PASSED = cac muc native GPU bat buoc da dat tren GPU duoc chon.\n'
         'FAILED = co bai test GPU loi. NOT_TESTED = chua chay duoc GPU.\n'
-        'Khong tu dong gui du lieu len mang. Log co the chua duong dan ten tai khoan Windows.\n', encoding='utf-8')
+        'Khong tu dong gui du lieu len mang. Log co the chua duong dan ten tai khoan he dieu hanh.\n', encoding='utf-8')
     target = directory.with_suffix('.zip')
     if archive:
         pending = target.with_suffix('.zip.pending')

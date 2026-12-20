@@ -1,4 +1,4 @@
-"""Portable Windows NVIDIA bootstrap. Python standard library only until setup completes."""
+"""Shared Windows/Linux NVIDIA bootstrap. Standard library only until setup completes."""
 from __future__ import annotations
 
 import argparse
@@ -7,7 +7,9 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import platform
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -36,17 +38,22 @@ def clean_environment(work):
                UV_CONCURRENT_DOWNLOADS='2', UV_LINK_MODE='copy', UV_NO_PROGRESS='1',
                CUDA_DEVICE_ORDER='PCI_BUS_ID', CUBLAS_WORKSPACE_CONFIG=':4096:8',
                OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', MPLBACKEND='Agg',
-               TEMP=str(work / 'tmp'), TMP=str(work / 'tmp'))
+               TEMP=str(work / 'tmp'), TMP=str(work / 'tmp'), TMPDIR=str(work / 'tmp'))
+    if sys.platform == 'linux':
+        env.pop('LD_PRELOAD', None)
+        env.pop('LD_LIBRARY_PATH', None)
     return env
 
 
-def query_gpus():
+def query_gpus(*, system=None):
+    system = system or sys.platform
     candidates = [shutil.which('nvidia-smi.exe'),
                   str(Path(os.environ.get('SystemRoot', 'C:/Windows')) / 'System32/nvidia-smi.exe'),
-                  str(Path(os.environ.get('ProgramFiles', 'C:/Program Files')) / 'NVIDIA Corporation/NVSMI/nvidia-smi.exe')]
+                  str(Path(os.environ.get('ProgramFiles', 'C:/Program Files')) / 'NVIDIA Corporation/NVSMI/nvidia-smi.exe')] if system == 'win32' else [
+                      shutil.which('nvidia-smi'), '/usr/bin/nvidia-smi', '/usr/local/bin/nvidia-smi']
     executable = next((path for path in candidates if path and Path(path).is_file()), None)
     if not executable:
-        raise RuntimeError('NVIDIA_DRIVER_MISSING: Install/update the NVIDIA driver, restart Windows if requested, then run again.')
+        raise RuntimeError('NVIDIA_DRIVER_MISSING: Install/update the NVIDIA driver using your OS/vendor instructions, reboot if requested, then run again.')
     base = 'index,name,memory.total,driver_version,pci.bus_id'
     for fields in (base + ',compute_cap', base):
         result = subprocess.run([executable, '--query-gpu=' + fields, '--format=csv,noheader,nounits'],
@@ -56,25 +63,31 @@ def query_gpus():
                     for row in csv.reader(result.stdout.splitlines(), skipinitialspace=True) if row]
             if rows:
                 return sorted(rows, key=lambda row: row['pci.bus_id'])
-    raise RuntimeError('NVIDIA_DRIVER_UNAVAILABLE: nvidia-smi could not communicate with the driver. Update driver and restart Windows.')
+    raise RuntimeError('NVIDIA_DRIVER_UNAVAILABLE: nvidia-smi could not communicate with the driver. Check driver/device permissions and reboot if needed.')
 
 
-def select_profile(gpu, requested='auto'):
-    driver = tuple(int(part) for part in gpu['driver_version'].split('.')[:2])
+def select_profile(gpu, requested='auto', *, system=None):
+    system = system or sys.platform
+    driver = tuple(int(part) for part in gpu['driver_version'].split('.'))
+    driver = (driver + (0, 0, 0))[:3]
+    legacy_min = (522, 6, 0) if system == 'win32' else (520, 61, 5)
+    modern_min = (570, 65, 0) if system == 'win32' else (570, 26, 0)
+    legacy_text = '522.06' if system == 'win32' else '520.61.05'
+    modern_text = '570.65' if system == 'win32' else '570.26'
     try:
         capability = float(gpu.get('compute_cap', 'nan'))
     except ValueError:
         capability = float('nan')
-    if driver < (522, 6):
-        raise RuntimeError('NVIDIA_DRIVER_TOO_OLD: Need Windows NVIDIA driver >= 522.06; update from nvidia.com.')
+    if driver < legacy_min:
+        raise RuntimeError(f'NVIDIA_DRIVER_TOO_OLD: Need NVIDIA driver >= {legacy_text} on this OS.')
     if capability < 5:
         raise RuntimeError('GPU_TOO_OLD: This CUDA runtime requires compute capability >= 5.0.')
-    modern = driver >= (570, 65) and (capability >= 7.5 or capability != capability)
+    modern = driver >= modern_min and (capability >= 7.5 or capability != capability)
     profile = ('cuda' if modern else 'cuda-legacy') if requested == 'auto' else requested
-    if capability >= 10 and (profile != 'cuda' or driver < (570, 65)):
-        raise RuntimeError('NVIDIA_DRIVER_TOO_OLD: Blackwell requires CUDA 12.8 profile and driver >= 570.65.')
+    if capability >= 10 and (profile != 'cuda' or driver < modern_min):
+        raise RuntimeError(f'NVIDIA_DRIVER_TOO_OLD: Blackwell requires CUDA 12.8 profile and driver >= {modern_text}.')
     if profile == 'cuda' and not modern:
-        raise RuntimeError('CUDA_PROFILE_UNSUPPORTED: CUDA 12.8 needs driver >= 570.65 and compute capability >= 7.5. Try --profile cuda-legacy.')
+        raise RuntimeError(f'CUDA_PROFILE_UNSUPPORTED: CUDA 12.8 needs driver >= {modern_text} and compute capability >= 7.5. Try --profile cuda-legacy.')
     return profile
 
 
@@ -85,7 +98,7 @@ def run_logged(command, log_path, env, *, timeout=3600):
         log.write('\nCOMMAND: ' + json.dumps([str(item) for item in command], ensure_ascii=False) + '\n')
         log.flush()
         process = subprocess.Popen([str(item) for item in command], stdout=log, stderr=log,
-                                   env=env, cwd=ROOT, stdin=subprocess.DEVNULL)
+                                   env=env, cwd=ROOT, stdin=subprocess.DEVNULL, start_new_session=os.name != 'nt')
         deadline = time.monotonic() + timeout
         heartbeat = time.monotonic() + 20
         try:
@@ -99,14 +112,20 @@ def run_logged(command, log_path, env, *, timeout=3600):
             return process.returncode
         finally:
             if process.poll() is None:
-                subprocess.run([str(Path(os.environ['SystemRoot']) / 'System32/taskkill.exe'),
-                                '/PID', str(process.pid), '/T', '/F'], capture_output=True, timeout=30)
+                if os.name == 'nt':
+                    subprocess.run([str(Path(os.environ['SystemRoot']) / 'System32/taskkill.exe'),
+                                    '/PID', str(process.pid), '/T', '/F'], capture_output=True, timeout=30)
+                else:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
                 process.wait(timeout=30)
 
 
 def new_report_directory(work):
     name = time.strftime('%Y%m%d-%H%M%S') + '-' + uuid.uuid4().hex[:6]
-    for base in (ROOT / 'Reports', work / 'Reports', Path(os.environ.get('TEMP', '.')) / 'LAILA-Reports'):
+    for base in (ROOT / 'Reports', work / 'Reports', Path(os.environ.get('TMPDIR', os.environ.get('TEMP', '.'))) / 'LAILA-Reports'):
         try:
             directory = base / name
             directory.mkdir(parents=True)
@@ -126,16 +145,28 @@ def main(argv=None):
     parser.add_argument('--setup-check-only', action='store_true', help='CI bootstrap check; NEVER a GPU pass')
     parser.add_argument('--no-open', action='store_true')
     args = parser.parse_args(argv)
-    work = (args.work_dir or Path(os.environ.get('LOCALAPPDATA', str(ROOT))) / 'LAILA/NvidiaTest').resolve()
+    default_work = (Path(os.environ.get('LOCALAPPDATA', str(ROOT))) / 'LAILA/NvidiaTest' if sys.platform == 'win32'
+                    else Path(os.environ.get('XDG_DATA_HOME', str(Path.home() / '.local/share'))) / 'laila/nvidia-test')
+    work = (args.work_dir or default_work).resolve()
     directory = new_report_directory(work)
     report = {'status': 'NOT_TESTED', 'message': 'Preparing isolated environment', 'stages': [],
-              'selected_cuda_index': args.device_index, 'setup_check_only': args.setup_check_only}
+              'selected_cuda_index': args.device_index, 'setup_check_only': args.setup_check_only,
+              'platform': platform.platform()}
     exit_code = 1
     try:
         save_report(directory, report)
-        if sys.platform != 'win32' or sys.maxsize < 2**32:
-            raise RuntimeError('This portable bundle requires Windows 10/11 x64.')
-        if len(str(work)) > 100:
+        if sys.platform not in {'win32', 'linux'} or sys.maxsize < 2**32 or platform.machine().lower() not in {'amd64', 'x86_64'}:
+            raise RuntimeError('This portable bundle requires Windows/Linux x86_64.')
+        if sys.platform == 'linux':
+            libc, version = platform.libc_ver()
+            if libc != 'glibc' or tuple(int(part) for part in version.split('.')[:2]) < (2, 28):
+                raise RuntimeError('GLIBC_UNSUPPORTED: Need glibc >= 2.28 (e.g. Ubuntu 20.04+, Debian 11+); musl/Alpine is not supported.')
+            try:
+                distro = platform.freedesktop_os_release()
+                report['linux_distribution'] = {key: distro.get(key) for key in ('ID', 'VERSION_ID', 'PRETTY_NAME')}
+            except OSError:
+                pass
+        if sys.platform == 'win32' and len(str(work)) > 100:
             raise RuntimeError('WORK_PATH_TOO_LONG: Run with --work-dir C:\\LailaGpu (or another short writable folder).')
         if work.is_relative_to(ROOT / 'python'):
             raise RuntimeError('Choose a work folder outside the bundled Python runtime.')
@@ -161,20 +192,21 @@ def main(argv=None):
         report['profile'] = profile
         report['stages'].append({'name': 'preflight', 'status': 'PASSED'})
         save_report(directory, report, archive=False)
-        minimum = 3 if args.setup_check_only else 18
+        minimum = 3 if args.setup_check_only else (18 if sys.platform == 'win32' else 30)
         free = shutil.disk_usage(work).free / 1024**3
         report['free_disk_gib'] = round(free, 2)
         if free < minimum:
-            raise RuntimeError(f'DISK_SPACE: Need {minimum} GiB free on the work drive; found {free:.1f}. '
-                               'Run Run-NVIDIA-Test.bat --work-dir D:\\LailaGpu to use another drive.')
+            alternate = ('Run-NVIDIA-Test.bat --work-dir D:\\LailaGpu' if sys.platform == 'win32'
+                         else 'bash Run-NVIDIA-Test.sh --work-dir /path/on/another/drive/laila-gpu')
+            raise RuntimeError(f'DISK_SPACE: Need {minimum} GiB free on the work drive; found {free:.1f}. Run {alternate} to use another drive.')
         python_home = work / 'python-3.12.10'
         # Copy to a stable path: the venv must survive moving/deleting the original ZIP folder.
         if not (python_home / '.ready').is_file():
             shutil.copytree(ROOT / 'python', python_home, dirs_exist_ok=True)
             (python_home / '.ready').touch()
-        uv = ROOT / 'tools/uv.exe'
+        uv = ROOT / ('tools/uv.exe' if sys.platform == 'win32' else 'tools/uv')
         venv = work / ('env-' + profile + '-' + manifest['build']['content_sha256'][:12])
-        python = venv / 'Scripts/python.exe'
+        python = venv / ('Scripts/python.exe' if sys.platform == 'win32' else 'bin/python')
         setup_log = directory / 'setup.log'
 
         def checked(command, *, timeout=3600):
@@ -184,8 +216,10 @@ def main(argv=None):
                                    'Check internet, disk space, proxy/firewall and rerun; downloaded cache is reused.')
 
         if not python.exists():
-            checked([uv, '--no-config', 'venv', venv, '--python', python_home / 'python.exe'], timeout=120)
+            base_python = python_home / ('python.exe' if sys.platform == 'win32' else 'bin/python3')
+            checked([uv, '--no-config', 'venv', venv, '--python', base_python], timeout=120)
         install = [uv, '--no-config', 'pip', 'install', '--python', python, '--require-hashes',
+                   '--only-binary', ':all:',
                    '--index-url', 'https://pypi.org/simple', '-r', ROOT / 'locks/core-runtime.lock',
                    '-r', ROOT / 'locks/engine-base.lock']
         if not args.setup_check_only:
@@ -211,7 +245,7 @@ def main(argv=None):
             code = run_logged(probe, directory / 'torch-import.log', env, timeout=120)
             if code:
                 import_log = (directory / 'torch-import.log').read_text(encoding='utf-8', errors='replace')
-                if any(error in import_log for error in ('WinError 126', 'WinError 127', 'DLL load failed')):
+                if sys.platform == 'win32' and any(error in import_log for error in ('WinError 126', 'WinError 127', 'DLL load failed')):
                     print('Torch needs Microsoft Visual C++ runtime. Accept the Windows UAC prompt to install it.', flush=True)
                     powershell = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
                     installer_code = run_logged([powershell, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
@@ -224,11 +258,13 @@ def main(argv=None):
                         raise RuntimeError('VC_RUNTIME: Installer failed/cancelled; see vc-runtime.log. Install the Microsoft Visual C++ x64 runtime and retry.')
                     code = run_logged(probe, directory / 'torch-import.log', env, timeout=120)
                 if code:
-                    raise RuntimeError('TORCH_IMPORT_FAILED: See torch-import.log; GPU tests could not start.')
+                    raise RuntimeError('TORCH_IMPORT_FAILED: See torch-import.log; GPU tests could not start. '
+                                       'On Linux verify system libstdc++/libgcc and glibc requirements; no CUDA Toolkit is needed.')
             report['stages'].append({'name': 'library_setup', 'status': 'PASSED'})
             save_report(directory, report, archive=False)
             exit_code = run_logged([python, '-I', '-X', 'utf8', '-u', '-m', 'neurostudio.nvidia_acceptance',
                                     '--report-dir', directory, '--device-index', str(args.device_index),
+                                    '--parent-pid', str(os.getpid()),
                                     '--expected-content', manifest['build']['content_sha256']],
                                    directory / 'tests.log', env, timeout=2700)
             report = json.loads((directory / 'report.json').read_text(encoding='utf-8'))

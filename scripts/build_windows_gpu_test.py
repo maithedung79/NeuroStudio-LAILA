@@ -46,16 +46,22 @@ def download(entry, cache):
     raise RuntimeError('Unreachable download state')
 
 
-def extract_python(archive, destination):
+def extract_python(archive, destination, *, system='win32'):
     with tarfile.open(archive) as bundle:
         for member in bundle.getmembers():
             path = Path(member.name)
-            if (not (member.isdir() or member.isfile()) or path.is_absolute()
+            valid_type = member.isdir() or member.isfile() or (system == 'linux' and member.issym())
+            if (not valid_type or path.is_absolute()
                     or '..' in path.parts or '\\' in member.name or ':' in member.name
                     or not path.parts or path.parts[0] != 'python'):
                 raise ValueError('Unsafe Python archive member: ' + member.name)
+            if member.issym():
+                linked = (destination / path.parent / member.linkname).resolve()
+                if not linked.is_relative_to((destination / 'python').resolve()):
+                    raise ValueError('Unsafe Python archive link: ' + member.name)
         bundle.extractall(destination, filter='data')
-    if not (destination / 'python/python.exe').is_file():
+    executable = 'python/python.exe' if system == 'win32' else 'python/bin/python3'
+    if not (destination / executable).is_file():
         raise ValueError('Python executable absent from portable archive')
 
 
@@ -108,8 +114,9 @@ def build(wheel, output, cache, *, allow_dirty=False):
                 if '/licenses/' in name and not name.endswith('/'):
                     (tools / Path(name).name).write_bytes(bundle.read(name))
         shutil.copyfile(visual_cpp, tools / 'vc_redist.x64.exe')
-        for name in ('Run-NVIDIA-Test.bat', 'Run-NVIDIA-Test.ps1', 'repair-vc.ps1', 'bootstrap.py', 'README-VI.txt'):
+        for name in ('Run-NVIDIA-Test.bat', 'Run-NVIDIA-Test.ps1', 'repair-vc.ps1', 'README-VI.txt'):
             shutil.copyfile(TEMPLATES / name, stage / name)
+        shutil.copyfile(ROOT / 'packaging/nvidia-test/bootstrap.py', stage / 'bootstrap.py')
         # CMD scripts must also work when cross-built from an LF-only Linux checkout.
         bat = stage / 'Run-NVIDIA-Test.bat'
         bat.write_bytes(bat.read_bytes().replace(b'\r\n', b'\n').replace(b'\n', b'\r\n'))

@@ -28,7 +28,7 @@ def load_script(name, path):
 def bootstrap(tmp_path):
     directory = tmp_path / 'Bộ cài ! & (test)'
     directory.mkdir()
-    shutil.copyfile(ROOT / 'packaging/windows-gpu-test/bootstrap.py', directory / 'bootstrap.py')
+    shutil.copyfile(ROOT / 'packaging/nvidia-test/bootstrap.py', directory / 'bootstrap.py')
     shutil.copyfile(ROOT / 'src/neurostudio/gpu_test_report.py', directory / 'reporting.py')
     return load_script('_gpu_bootstrap', directory / 'bootstrap.py')
 
@@ -39,7 +39,7 @@ def bootstrap(tmp_path):
     ('580.88', '7.0', 'cuda-legacy'), ('580.88', 'N/A', 'cuda'), ('580.88', '12.0', 'cuda'),
 ])
 def test_driver_and_architecture_selection(bootstrap, driver, cap, expected):
-    assert bootstrap.select_profile({'driver_version': driver, 'compute_cap': cap}) == expected
+    assert bootstrap.select_profile({'driver_version': driver, 'compute_cap': cap}, system='win32') == expected
 
 
 @pytest.mark.parametrize('gpu,requested,code', [
@@ -51,7 +51,7 @@ def test_driver_and_architecture_selection(bootstrap, driver, cap, expected):
 ])
 def test_unsupported_driver_does_not_download_a_fake_gpu_runtime(bootstrap, gpu, requested, code):
     with pytest.raises(RuntimeError, match=code):
-        bootstrap.select_profile(gpu, requested)
+        bootstrap.select_profile(gpu, requested, system='win32')
 
 
 def test_parent_python_and_cpu_profile_cannot_override_runner(bootstrap, monkeypatch, tmp_path):
@@ -126,7 +126,7 @@ def test_case_failure_is_reported_and_returns_nonzero(tmp_path, monkeypatch):
     def fail(*args):
         raise RuntimeError('CUDA fixture failure; not real GPU evidence')
     monkeypatch.setattr(runner, 'run_case', fail)
-    monkeypatch.setattr('neurostudio.winjob.bind_worker', lambda: None)
+    monkeypatch.setattr(runner, 'bind_owner', lambda *a: None)
     code = runner.main(['--report-dir', str(tmp_path), '--expected-content', 'fixture', '--case', 'kernel'])
     result = json.loads((tmp_path / 'case.json').read_text(encoding='utf-8'))
     assert code == 1 and result['status'] == 'FAILED' and 'fixture failure' in result['error']
