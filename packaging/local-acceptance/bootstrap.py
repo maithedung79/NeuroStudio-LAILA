@@ -99,6 +99,8 @@ def save_report(folder, report):
         for path in sorted(folder.rglob("*")):
             if path.is_file():
                 bundle.write(path, path.relative_to(folder).as_posix())
+    # The launcher must attach its receipt only to this invocation's archive.
+    (folder.parent / ".pending-launcher-report.json").write_text(json.dumps({"archive": target.name}), encoding="utf-8")
     print("SEND REPORT: " + str(target), flush=True)
 
 

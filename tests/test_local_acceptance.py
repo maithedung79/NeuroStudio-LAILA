@@ -206,6 +206,10 @@ def test_cleanup_preserves_unlisted_files_and_reports_outside_root(tmp_path):
     (reports / "run.zip").write_bytes(b"")
     with ZipFile(reports / "run.zip", "w") as archive:
         archive.writestr("report.json", "{}")
+    (reports / ".pending-launcher-report.json").write_text(json.dumps({"archive": "run.zip"}))
+    with ZipFile(reports / "older-report.zip", "w") as archive:
+        archive.writestr("report.json", '{"kind":"older unfinished report"}')
+    older = (reports / "older-report.zip").read_bytes()
     (root / "payloads").mkdir()
     (root / "payloads/app.zip").write_bytes(b"test")
     (root / "payloads/my-own-file.txt").write_text("keep me")
@@ -220,6 +224,8 @@ def test_cleanup_preserves_unlisted_files_and_reports_outside_root(tmp_path):
     assert outside.read_text() == "private"
     assert (root / "payloads/my-own-file.txt").read_text() == "keep me"
     assert not (root / "payloads/app.zip").exists()
+    assert (reports / "older-report.zip").read_bytes() == older
+    assert not (reports / ".pending-launcher-report.json").exists()
     receipt = json.loads((reports / "cleanup.json").read_text())
     assert receipt["sealed_files_deleted"] is False
     with ZipFile(reports / "run.zip") as archive:

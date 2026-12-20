@@ -9,6 +9,7 @@ try {
     $lock = [IO.File]::Open((Join-Path $PSScriptRoot '.acceptance.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
     $owned = $true
     [IO.Directory]::CreateDirectory($reports) | Out-Null
+    [IO.File]::Delete((Join-Path $reports '.pending-launcher-report.json'))
     if (-not [Environment]::Is64BitProcess -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
         throw 'Requires native Windows x64, not ARM or 32-bit Windows.'
     }
@@ -39,6 +40,8 @@ try {
             [IO.File]::WriteAllText((Join-Path $failure 'report.html'), '<!doctype html><meta charset="utf-8"><h1>NOT_TESTED</h1><p>See report.json</p>', [Text.Encoding]::UTF8)
             Add-Type -AssemblyName System.IO.Compression.FileSystem
             [IO.Compression.ZipFile]::CreateFromDirectory($failure, $failure + '.zip')
+            $handoff = @{ archive = [IO.Path]::GetFileName($failure + '.zip') } | ConvertTo-Json
+            [IO.File]::WriteAllText((Join-Path $reports '.pending-launcher-report.json'), $handoff, [Text.Encoding]::UTF8)
         } catch { Write-Host 'Could not write failure report. Copy the console error.' }
     }
 } finally {
@@ -67,13 +70,19 @@ try {
         try {
             Add-Type -AssemblyName System.IO.Compression
             Add-Type -AssemblyName System.IO.Compression.FileSystem
-            foreach ($zip in [IO.Directory]::GetFiles($reports, '*.zip')) {
+            $pending = Join-Path $reports '.pending-launcher-report.json'
+            if ([IO.File]::Exists($pending)) {
+                $reportName = ([IO.File]::ReadAllText($pending) | ConvertFrom-Json).archive
+                if ($reportName -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,100}\.zip$') { throw 'Unsafe report handoff refused' }
+                $zip = Join-Path $reports $reportName
+                if (([IO.File]::GetAttributes($zip) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Report alias refused' }
                 $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Update)
                 try {
                     $entry = $archive.CreateEntry('launcher-cleanup.json')
                     $writer = [IO.StreamWriter]::new($entry.Open(), [Text.Encoding]::UTF8)
                     try { $writer.Write($receipt) } finally { $writer.Dispose() }
                 } finally { $archive.Dispose() }
+                [IO.File]::Delete($pending)
             }
         } catch { $exitCode = 1; Write-Host ('Could not attach cleanup receipt: ' + $_.Exception.Message) }
         if ($errors.Count -ne 0) { $exitCode = 1; Write-Host 'Cleanup incomplete; see Reports\cleanup.json.' }

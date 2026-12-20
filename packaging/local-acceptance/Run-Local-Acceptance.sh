@@ -17,6 +17,7 @@ echo 'LAILA Local: verifying the complete offline kit ...'
 (cd -- "$ROOT" && sha256sum --check --status SHA256SUMS) || failure 'Damaged/missing files. Extract the complete ZIP again.'
 chmod u+x -- "$ROOT/python/bin/python3" "$ROOT/python/bin/python3.12" || failure 'Cannot enable portable Python. Use a writable executable filesystem.'
 unset LD_PRELOAD LD_LIBRARY_PATH
+rm -f -- "$ROOT/Reports/.pending-launcher-report.json" || failure 'Cannot clear the previous launcher handoff.'
 "$ROOT/python/bin/python3" -I -B -X utf8 -u "$ROOT/bootstrap.py" "$@"
 code=$?
 if [[ "$code" == 126 || "$code" == 127 ]]; then

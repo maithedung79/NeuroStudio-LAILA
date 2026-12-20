@@ -15,6 +15,13 @@ def main():
     # This user file is deliberately unlisted: cleanup must preserve it.
     sentinel = root / "user-file-do-not-delete.txt"
     sentinel.write_text("keep", encoding="utf-8")
+    report_root = root / "Reports"
+    report_root.mkdir(exist_ok=True)
+    older = report_root / "previous-report.zip"
+    with ZipFile(older, "w") as archive:
+        archive.writestr("report.json", '{"kind":"prior unfinished report fixture; must remain unchanged"}')
+    original_report = older.read_bytes()
+    (report_root / ".pending-launcher-report.json").write_text(json.dumps({"archive": older.name}), encoding="utf-8")
     command = (["cmd.exe", "/d", "/c", "call", "Run-Local-Acceptance.bat", "--automated-only"]
                if os.name == "nt" else ["bash", "Run-Local-Acceptance.sh", "--automated-only"])
     env = dict(os.environ, LAILA_LOCAL_TEST_NO_PAUSE="1")
@@ -36,8 +43,10 @@ def main():
     receipt = json.loads((root / "Reports/cleanup.json").read_text(encoding="utf-8-sig"))
     assert receipt["sealed_files_deleted"] is True, receipt
     assert sentinel.read_text() == "keep"
+    assert older.read_bytes() == original_report, "Cleanup modified a previous report"
+    assert not (report_root / ".pending-launcher-report.json").exists()
     assert {p.name for p in root.iterdir()} == {"Reports", sentinel.name}, list(root.iterdir())
-    archives = list((root / "Reports").glob("*.zip"))
+    archives = [path for path in (root / "Reports").glob("*.zip") if path != older]
     assert len(archives) == 1
     with ZipFile(archives[0]) as archive:
         assert json.loads(archive.read("launcher-cleanup.json").decode("utf-8-sig"))["sealed_files_deleted"] is True
