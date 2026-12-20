@@ -67,7 +67,9 @@ def build(output, cache, previous, *, allow_dirty=False):
             bundles[name] = {"path": f"payloads/{name}.zip", "sha256": common.digest(archive),
                              "bytes": archive.stat().st_size, "build": manifest["build"],
                              "profile": profile}
-            shutil.rmtree(dest)
+            # build_offline publishes only the ZIP and removes its private staging directory.
+            if dest.exists():
+                shutil.rmtree(dest)
         if bundles["previous"]["build"]["build_id"] == bundles["tabular"]["build"]["build_id"]:
             raise ValueError("Upgrade acceptance requires two different real Build IDs")
         for name in ("bootstrap.py", "cases.py", "cleanup.py", "manual.html", "README-VI.txt"):

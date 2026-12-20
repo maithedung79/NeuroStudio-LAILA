@@ -51,6 +51,7 @@ try {
                 if (-not $path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -or $path.StartsWith($reports + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe cleanup path refused' }
                 $parent = [IO.Path]::GetDirectoryName($path)
                 while ($parent.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+                    if ([IO.Directory]::Exists($parent) -and (([IO.File]::GetAttributes($parent) -band [IO.FileAttributes]::ReparsePoint) -ne 0)) { throw 'Cleanup through a junction refused' }
                     $directories.Add($parent) | Out-Null
                     $parent = [IO.Path]::GetDirectoryName($parent)
                 }
@@ -69,7 +70,7 @@ try {
                 $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Update)
                 try {
                     $entry = $archive.CreateEntry('launcher-cleanup.json')
-                    $writer = New-Object IO.StreamWriter($entry.Open(), [Text.Encoding]::UTF8)
+                    $writer = [IO.StreamWriter]::new($entry.Open(), [Text.Encoding]::UTF8)
                     try { $writer.Write($receipt) } finally { $writer.Dispose() }
                 } finally { $archive.Dispose() }
             }

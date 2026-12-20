@@ -97,12 +97,12 @@ def save_report(folder, report):
 
 def gather_logs(work, destination):
     destination.mkdir(exist_ok=True)
-    for index, path in enumerate(sorted(work.rglob("*.log"))):
+    for path in sorted(work.rglob("*.log")):
         # Only launcher logs created by this runner, never arbitrary app artifacts/datasets.
         if path.parent.name not in {"tabular", "analysis", "cpu", "upgrade", "manual"}:
             continue
         text = path.read_bytes()[-2 * 1024 * 1024:].decode("utf-8", errors="replace")
-        (destination / f"{index:02}-{path.name}").write_text(redact(text, work), encoding="utf-8")
+        (destination / (path.parent.name + "-" + path.name)).write_text(redact(text, work), encoding="utf-8")
 
 
 def manual_session(app, work, report, report_dir):
