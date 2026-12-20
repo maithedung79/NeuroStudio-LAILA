@@ -62,7 +62,7 @@ try {
             # Non-recursive: preserve any unlisted files added by the user.
             try { [IO.Directory]::Delete($directory, $false) } catch { }
         }
-        $receipt = @{ sealed_files_deleted = ($errors.Count -eq 0); errors = @($errors.ToArray()); original_download_zip_deleted = $false; unlisted_user_files_deleted = $false } | ConvertTo-Json
+        $receipt = @{ sealed_files_deleted = ($errors.Count -eq 0); errors = @($errors.ToArray()); original_download_zip_deleted = $false; unlisted_user_files_deleted = $false; retained_launcher = 'Reports/launcher.cmd (small resident CMD, not included in the report ZIP)' } | ConvertTo-Json
         [IO.File]::WriteAllText((Join-Path $reports 'cleanup.json'), $receipt, [Text.Encoding]::UTF8)
         try {
             Add-Type -AssemblyName System.IO.Compression

@@ -85,10 +85,10 @@ def build(output, cache, previous, *, allow_dirty=False):
         shutil.copyfile(ROOT / "src/neurostudio/winjob.py", stage / "winjob.py")
         for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_WEB_LICENSES.txt"):
             shutil.copyfile(ROOT / name, stage / name)
-        launchers = ("Run-Local-Acceptance.bat", "Run-Local-Acceptance.ps1") if os.name == "nt" else ("Run-Local-Acceptance.sh",)
+        launchers = ("Run-Local-Acceptance.bat", "Run-Local-Acceptance.cmd", "Run-Local-Acceptance.ps1") if os.name == "nt" else ("Run-Local-Acceptance.sh",)
         for name in launchers:
             data = (TEMPLATES / name).read_bytes().replace(b"\r\n", b"\n")
-            if name.endswith(".bat"):
+            if name.endswith((".bat", ".cmd")):
                 data = data.replace(b"\n", b"\r\n")
             (stage / name).write_bytes(data)
         manifest = {"schema": 1, "scope": "local-acceptance", "platform": system,

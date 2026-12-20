@@ -36,6 +36,9 @@ backup/export giả, venv và cache do **lần chạy đó** tạo. Launcher đ�
 thoát rồi xóa các tệp đóng gói trong manifest: payload, Python portable và
 launcher. Giữ `Reports`, không xóa tệp lạ người dùng tự thêm, không đụng dữ liệu
 ngoài bộ chạy. ZIP tải về ban đầu không bị xóa. Muốn chạy lại phải giải nén lại.
+Windows chuyển CMD sang helper vài trăm byte trong `Reports/launcher.cmd` trước
+khi chạy PowerShell, giữ helper đó để CMD thoát đúng sau khi xóa bộ cài. Helper
+không được đưa vào ZIP báo cáo; không giữ lại Python/thư viện/cache/kho dữ liệu.
 
 `report.json.cleanup.test_data_deleted` ghi kết quả xóa dữ liệu thử;
 `launcher-cleanup.json` trong ZIP và `Reports/cleanup.json` ghi kết quả xóa bộ

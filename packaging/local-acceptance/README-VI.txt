@@ -33,6 +33,8 @@ DỌN DẸP MẶC ĐỊNH
 Kho thử, export/backup giả, venv, cache và bộ cài đã giải nén bị xóa sau test,
 kể cả khi có test lỗi. Chỉ Reports được giữ (và tệp lạ do người dùng tự thêm
 được bảo toàn). ZIP tải về ban đầu nằm ngoài bộ chạy nên không bị xóa.
+Windows giữ thêm launcher.cmd vài trăm byte trong Reports để CMD kết thúc
+đúng sau khi xóa bộ cài; helper này không nằm trong ZIP báo cáo cần gửi.
 Muốn thử lại, giải nén lại ZIP. Không có lệnh xóa dự án hay Python hệ thống.
 Nếu bị tắt cưỡng bức/mất điện, dọn dẹp không thể được bảo đảm; kiểm tra receipt.
 

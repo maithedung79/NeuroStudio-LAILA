@@ -134,6 +134,7 @@ def test_bat_can_delete_itself_and_preserve_native_exit_status(tmp_path, exit_co
     folder.mkdir()
     bat = folder / "Run-Local-Acceptance.bat"
     bat.write_bytes((TEMPLATES / bat.name).read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    (folder / "Run-Local-Acceptance.cmd").write_bytes((TEMPLATES / "Run-Local-Acceptance.cmd").read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
     (folder / "Run-Local-Acceptance.ps1").write_text(
         "[IO.File]::Delete((Join-Path $PSScriptRoot 'Run-Local-Acceptance.bat'))\n"
         f"exit {exit_code}\n", encoding="ascii")
@@ -141,4 +142,5 @@ def test_bat_can_delete_itself_and_preserve_native_exit_status(tmp_path, exit_co
                             capture_output=True, timeout=30)
     assert result.returncode == exit_code, (result.stdout, result.stderr)
     assert not bat.exists()
+    assert (folder / "Reports/launcher.cmd").is_file()
     assert b"batch file cannot be found" not in (result.stdout + result.stderr).lower()
