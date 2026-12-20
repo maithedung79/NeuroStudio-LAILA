@@ -61,6 +61,15 @@ def test_junit_skips_and_errors_are_preserved(tmp_path, kit):
     assert summary == {"tests": 3, "failures": 0, "errors": 1, "skipped": 1, "skip_reasons": ["Windows only"]}
 
 
+def test_shared_junit_removes_hostname_and_redacts_paths_without_breaking_xml(tmp_path, kit):
+    import xml.etree.ElementTree as ET
+    path = tmp_path / "results.xml"
+    path.write_text(f'<testsuites><testsuite hostname="private-pc" tests="1"><testcase file="{tmp_path}/case.py"/></testsuite></testsuites>')
+    value = kit.closure.sanitized_junit(path, lambda text: text.replace(str(tmp_path), "<test-work>"))
+    assert "private-pc" not in value and str(tmp_path) not in value
+    assert ET.fromstring(value).find("testsuite/testcase").get("file") == "[test-work]/case.py"
+
+
 def test_linux_distribution_collects_only_allowlisted_fields(kit, monkeypatch):
     from types import SimpleNamespace
     monkeypatch.setattr(kit.network, "os", SimpleNamespace(name="posix"))

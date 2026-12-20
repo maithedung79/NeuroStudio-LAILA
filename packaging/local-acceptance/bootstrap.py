@@ -349,9 +349,7 @@ def main():
                 for name in ("upgrade-faults.xml", "cpu-advanced.xml"):
                     path = closure_work / name
                     if path.is_file():
-                        value = redact(path.read_text(encoding="utf-8"), work)
-                        for token in ("<kit>", "<test-work>", "<home>"):
-                            value = value.replace(token, token.replace("<", "[").replace(">", "]"))
+                        value = closure.sanitized_junit(path, lambda text: redact(text, work))
                         (report_dir / name).write_text(value, encoding="utf-8")
             gather_logs(work, report_dir / "logs")
         finally:

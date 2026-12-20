@@ -74,6 +74,7 @@ def studio(
     command = [
         python,
         "-I",
+        "-B",
         # Isolated Python ignores PYTHONUTF8. Redirected Windows logs must
         # still accept Vietnamese launcher messages and workspace names.
         "-X",

@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -20,6 +21,7 @@ def env_for(root, work):
                XDG_CACHE_HOME=str(work / "cache"), TORCH_HOME=str(work / "torch-cache"),
                HF_HOME=str(work / "hf-cache"), MPLCONFIGDIR=str(work / "mpl-cache"),
                PLAYWRIGHT_BROWSERS_PATH=str(work / "browser"),
+               UV_PYTHON=str(sys.executable),
                UV_FIND_LINKS=str(root / "tool-wheels"),
                PATH=str(root / "tools") + os.pathsep + env.get("PATH", ""))
     return env
@@ -106,13 +108,39 @@ def browser_checks(root, work, runner, emit):
                "local_4a_e2e.py", "local_task_studio_ui.py", "local_extensions.py", "local_tabular_e2e.py",
                "local_run_history_200.py", "local_startup.py", "local_csv_preflight.py", "local_csv_acceptance.py",
                "local_automl.py", "local_automl_acceptance.py"]
+    results = []
+    versions = set()
     for script in scripts:
-        run([cases.interpreter(runner), "-B", "-X", "utf8", root / "suite/tests/browser" / script,
-             "--python", cases.interpreter(runner), "--browser", "chromium"],
-            root=root, work=work, log=work / ("browser-" + Path(script).stem + ".log"), timeout=1800)
+        began = time.monotonic()
+        row = {"script": script, "status": "FAILED"}
+        log = work / ("browser-" + Path(script).stem + ".log")
+        try:
+            run([cases.interpreter(runner), "-B", "-X", "utf8", root / "suite/tests/browser" / script,
+                 "--python", cases.interpreter(runner), "--browser", "chromium"],
+                root=root, work=work, log=log, timeout=1800)
+            row["status"] = "PASSED"
+        except Exception:
+            row["error"] = "See " + log.name
+        row["seconds"] = round(time.monotonic() - began, 3)
+        results.append(row)
+        if log.is_file():
+            versions.update(line.strip() for line in log.read_text(encoding="utf-8", errors="replace").splitlines()
+                            if line.startswith("chromium ") and len(line) < 100)
     emit({"engine": "Chromium", "scripts": scripts, "viewports": [1440, 320], "languages": ["vi", "en"],
+          "results": results, "browser_versions": sorted(versions),
           "themes": ["light", "dark", "contrast"], "real_phone_tested": False,
           "additional_engines": "Firefox/WebKit covered separately by repository CI, not by this local case"})
+    cases.require(all(row["status"] == "PASSED" for row in results), "One or more Local browser suites failed; see individual logs")
+
+
+def sanitized_junit(path, redact):
+    document = ET.parse(path).getroot()
+    for node in document.iter():
+        node.attrib.pop("hostname", None)
+    value = redact(ET.tostring(document, encoding="unicode"))
+    for token in ("<kit>", "<test-work>", "<home>"):
+        value = value.replace(token, token.replace("<", "[").replace(">", "]"))
+    return value
 
 
 def junit_summary(path):
