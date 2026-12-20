@@ -1,5 +1,9 @@
 # Kiểm tra bộ nghiệm thu Local · 20/12/2026
 
+**Báo cáo người dùng mới:** [Windows 11 đạt 4/4 nhóm tự động và dọn dẹp](LOCAL_WINDOWS_ACCEPTANCE_20261220.md),
+đúng mã `cc6c221` và payload đã giao. Chưa có T1–T7/UI, xác nhận ngắt mạng hoặc
+báo cáo Ubuntu của người thử; các kết quả CI bên dưới vẫn giữ phạm vi riêng.
+
 Mã bộ chạy: `cc6c2215a80c4107f711c925495034a8c4c395cd`, nhánh
 `feat/web-cuda-worker`, PR #203. Không sửa mã ứng dụng trong `src/` hoặc
 `apps/` so với `4ceb0d5`; đợt này thêm bộ nghiệm thu, tests và tài liệu.
