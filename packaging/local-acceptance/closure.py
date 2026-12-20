@@ -188,19 +188,23 @@ def faults(root, work, runner, report_dir, emit):
 def signed_upgrade(root, manifest, work, runner, emit):
     log = work / "signed-cli-upgrade.log"
     run([cases.interpreter(runner), "-B", "-X", "utf8", root / "suite/tests/ops/side_by_side_upgrade.py",
-         "--bundle", root / manifest["bundles"]["tabular"]["path"],
+         "--bundle", root / manifest["bundles"]["cli"]["path"],
+         "--client-bundle", root / manifest["bundles"]["tabular"]["path"],
          "--previous-bundle", root / manifest["bundles"]["previous"]["path"]],
         root=root, work=work, log=log, timeout=2400)
     lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
     values = [json.loads(line) for line in lines if line.startswith('{"result":')]
     cases.require(len(values) == 1 and values[0]["result"] == "PASS" and values[0]["distinct_builds"], "Missing two-build CLI evidence")
     value = values[0]
+    cases.require(value.get("client_upgrade_after_legacy_bridge") is True, "Missing genuine Client ZIP CLI upgrade evidence")
     (work / "actual-cli-receipt.json").write_text(json.dumps(value["receipt"], ensure_ascii=False), encoding="utf-8")
     emit({key: value[key] for key in ("result", "previous_build_id", "distinct_builds", "two_csv_runs", "two_revisions",
                                     "predictions", "new_training", "old_workspace_preserved", "rollback_and_reopen",
                                     "maintenance_cli_outside_checkout", "package_profile_independent_of_engine")}
          | {"signature_scope": "ephemeral trusted test key; not a production release signature",
-            "operations": ["plan twice", "apply", "status", "rollback", "reopen old and new"], "profile": "tabular"})
+            "operations": ["plan twice", "apply", "status", "rollback", "reopen old and new"], "profile": "tabular",
+            "legacy_bridge": "real generic package updates old CLI before it can accept renamed Client launchers",
+            "client_upgrade_after_legacy_bridge": True})
 
 
 def cpu_advanced(root, manifest, work, app, report_dir, emit):

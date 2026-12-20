@@ -124,6 +124,17 @@ def test_each_tampered_signed_input_is_rejected(tmp_path, index):
         verify(item)
 
 
+@pytest.mark.parametrize("platform", ["linux", "win32"])
+def test_signed_client_launchers_are_in_scope_but_arbitrary_root_programs_are_not(tmp_path, platform):
+    launchers = {name: b"signed fixture launcher" for name in
+                 ("Start LAILA Client.sh", "Start LAILA Client.cmd", "Start LAILA Client.ps1")}
+    item = package(tmp_path / "client", platform=platform, extra=launchers)
+    assert verify(item, host_platform=platform)["status"] == "verified"
+    item = package(tmp_path / "other", platform=platform, extra={"Start LAILA Other.exe": b"outside scope"})
+    with pytest.raises(UpdateError, match="UPDATE_ARCHIVE_SCOPE"):
+        verify(item, host_platform=platform)
+
+
 def test_untrusted_revoked_old_and_wrong_profile_are_rejected(tmp_path):
     item = package(tmp_path)
     with pytest.raises(UpdateError, match="UPDATE_OLD_RELEASE"):

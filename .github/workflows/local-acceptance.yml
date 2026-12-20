@@ -53,7 +53,7 @@ jobs:
       - run: uv sync --extra engine --extra dev --locked
       - run: uv run --no-sync pytest -q tests/test_local_acceptance.py
       - run: uv build --wheel
-      - name: Build four real offline payloads with pinned dependency hashes
+      - name: Build real Client profiles and generic legacy-upgrade bridge with pinned hashes
         run: uv run --no-sync python scripts/build_local_acceptance.py --previous-source work/local-previous --wheel dist/neurostudio-0.0.1b1-py3-none-any.whl
       - name: Extract exact kit for artifact delivery
         shell: bash

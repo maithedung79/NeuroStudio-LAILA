@@ -74,7 +74,7 @@ def test_shared_junit_removes_hostname_and_redacts_paths_without_breaking_xml(tm
     ET.ElementTree(document).write(path, encoding="utf-8")
     value = kit.closure.sanitized_junit(path, lambda text: text.replace(str(private), "<test-work>"))
     assert "private-pc" not in value and str(tmp_path) not in value
-    assert ET.fromstring(value).find("testsuite/testcase").get("file") == "[test-work]/case.py"
+    assert ET.fromstring(value).find("testsuite/testcase").get("file") == "[test-work]" + os.sep + "case.py"
 
 
 def test_linux_distribution_collects_only_allowlisted_fields(kit, monkeypatch):

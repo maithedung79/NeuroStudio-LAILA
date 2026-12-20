@@ -31,6 +31,8 @@ BỘ CHẠY TỰ ĐỘNG KIỂM TRA
   CLI plan hai lần/apply/status/rollback dùng khóa ký TEST tạm, không phải
   chữ ký phát hành production. Kiểm checkpoint/IO lỗi/thiếu dung lượng/locks
   bằng fault injection; không tuyên bố đã thử mất điện vật lý.
+  CLI cũ chưa nhận tên launcher Client: dùng gói generic thật để nâng cấp CLI,
+  sau đó kiểm plan/apply/status/rollback với chính ZIP Client bằng CLI mới.
 - 14 bộ kiểm tra UI Chromium: source/wheel khớp assets, VI/EN, ba theme,
   desktop/viewport 320px, bàn phím/focus, CSV, AutoML, Task Studio, hướng dẫn
   nâng cấp offline. Không coi viewport mô phỏng là điện thoại thật.

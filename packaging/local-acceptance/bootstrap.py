@@ -273,7 +273,7 @@ def main():
             for prerequisite in requires:
                 cases.require(any(c["id"] == prerequisite and c["status"] == "PASSED" for c in report["cases"]),
                               "Prerequisite did not pass: " + prerequisite)
-            operation(lambda details: item.update(details=details))
+            operation(lambda details: item.update(details=json.loads(redact(json.dumps(details, ensure_ascii=False), work))))
             item["status"] = "PASSED"
         except Exception as exc:
             item["error"] = redact(type(exc).__name__ + ": " + str(exc), work)

@@ -88,6 +88,7 @@ def safe_members(archive, *, case_sensitive=None):
         raise UpdateError('UPDATE_EXPANDED_LIMIT')
     seen = set()
     allowed = {'OFFLINE_MANIFEST.json','requirements.lock','offline_bootstrap.py','README.txt','Start Local.sh','Start Local.cmd','Start Offline.sh','Start Offline.cmd','Start Offline.ps1'}
+    allowed.update({'Start LAILA Client.sh', 'Start LAILA Client.cmd', 'Start LAILA Client.ps1'})
     for item in members:
         name = item.filename
         parts = PurePosixPath(name).parts

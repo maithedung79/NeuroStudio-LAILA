@@ -58,30 +58,33 @@ def build(output, cache, previous, *, wheel=None, allow_dirty=False):
         payloads = stage / "payloads"
         payloads.mkdir()
         bundles = {}
-        for name, source, profile in [
-            ("tabular", ROOT, "tabular"), ("analysis", ROOT, "analysis"),
-            ("cpu", ROOT, "cpu"), ("previous", previous, "tabular"),
+        for name, source, profile, edition in [
+            ("tabular", ROOT, "tabular", "client"), ("analysis", ROOT, "analysis", "client"),
+            ("cpu", ROOT, "cpu", "client"), ("previous", previous, "tabular", "client"),
+            ("cli", ROOT, "tabular", None),
         ]:
             dest = payloads / name
             # Use each checkout's real builder and source; never relabel the new app as old.
             code = (
                 "import sys;from pathlib import Path;"
                 "sys.path.insert(0,sys.argv[1]);from neurostudio.offline import build_offline;"
-                "build_offline(Path(sys.argv[2]),profile=sys.argv[3],edition='client')"
+                "build_offline(Path(sys.argv[2]),profile=sys.argv[3],edition=sys.argv[4] or None)"
             )
-            subprocess.run([sys.executable, "-B", "-c", code, str(source / "src"), str(dest), profile],
+            subprocess.run([sys.executable, "-B", "-c", code, str(source / "src"), str(dest), profile, edition or ""],
                            cwd=source, check=True)
             archive = dest.with_suffix(".zip")
             with zipfile.ZipFile(archive) as bundle:
                 manifest = json.loads(bundle.read("OFFLINE_MANIFEST.json"))
             bundles[name] = {"path": f"payloads/{name}.zip", "sha256": common.digest(archive),
                              "bytes": archive.stat().st_size, "build": manifest["build"],
-                             "profile": profile}
+                             "profile": profile, "edition": edition or "generic"}
             # build_offline publishes only the ZIP and removes its private staging directory.
             if dest.exists():
                 shutil.rmtree(dest)
         if bundles["previous"]["build"]["build_id"] == bundles["tabular"]["build"]["build_id"]:
             raise ValueError("Upgrade acceptance requires two different real Build IDs")
+        if bundles["cli"]["build"]["build_id"] != bundles["tabular"]["build"]["build_id"]:
+            raise ValueError("Generic and Client candidate must contain the same real application")
         tools = stage / "tools"
         tools.mkdir(exist_ok=True)
         uv_name = "uv.exe" if os.name == "nt" else "uv"

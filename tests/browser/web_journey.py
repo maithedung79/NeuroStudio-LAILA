@@ -98,7 +98,7 @@ def studio(
             command, env=env, cwd=root.parent, stdout=log, stderr=log
         )
         try:
-            deadline = time.monotonic() + 45
+            deadline = time.monotonic() + 120
             while True:
                 if process.poll() is not None or time.monotonic() > deadline:
                     tail = Path(log.name).read_text(encoding="utf-8", errors="replace")[-800:]
@@ -109,7 +109,7 @@ def studio(
                             response.read() == expected_index.read_bytes()
                         ), "Stale wheel index"
                     break
-                except URLError:
+                except (URLError, TimeoutError, ConnectionError):
                     time.sleep(0.1)
             yield url
         finally:

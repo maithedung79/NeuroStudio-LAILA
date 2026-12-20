@@ -143,7 +143,7 @@ def maintenance(installation, action, options, outside, *, shell=False):
     return json.loads(result.stdout)
 
 
-def exercise(bundle, tmp, previous_bundle=None):
+def exercise(bundle, tmp, previous_bundle=None, client_bundle=None):
     with zipfile.ZipFile(bundle) as archive:
         manifest = json.loads(archive.read("OFFLINE_MANIFEST.json"))
     assert manifest["profile"] == "tabular"
@@ -317,6 +317,38 @@ def exercise(bundle, tmp, previous_bundle=None):
         assert (
             api.get("system/status").json()["build"]["build_id"] == receipt["build_id"]
         )
+    if client_bundle is not None:
+        # Legacy releases accepted the generic launchers only. Upgrade their CLI
+        # with a genuine generic build first, then exercise the actual Client ZIP
+        # through that updated CLI. Never patch or relabel the old application.
+        with zipfile.ZipFile(client_bundle) as archive:
+            client_manifest = json.loads(archive.read("OFFLINE_MANIFEST.json"))
+        assert client_manifest["edition"] == "client"
+        assert client_manifest["build"]["build_id"] == manifest["build"]["build_id"]
+        client_release = {**release, **client_manifest["build"], "release_sequence": 3,
+                          "bytes": client_bundle.stat().st_size, "sha256": file_hash(client_bundle)}
+        client_raw = json.dumps(client_release).encode()
+        (tmp / "client-release.json").write_bytes(client_raw)
+        (tmp / "client-release.sig").write_bytes(key.sign(client_raw))
+        client_options = {**options, "data_dir": copied, "installation": tmp / "Client mới",
+                          "destination": tmp / "Kho Client sao chép", "backup": tmp / "Trước Client.zip",
+                          "operation": tmp / "Lần nâng cấp Client", "bundle": client_bundle,
+                          "release": tmp / "client-release.json", "signature": tmp / "client-release.sig",
+                          "current_sequence": 2}
+        before_client = workspace_digest(copied)
+        for _ in range(2):
+            assert maintenance(installation, "plan", client_options, outside)["status"] == "planned"
+        client_receipt = maintenance(installation, "apply", client_options, outside)
+        assert client_receipt["build_id"] == manifest["build"]["build_id"]
+        for action in ("status", "rollback"):
+            assert maintenance(installation, action, {"operation": client_options["operation"]}, outside)["stage"] == "ready"
+        client_installation = client_options["installation"]
+        with running(bundled_python(client_installation), client_options["destination"], client_installation) as api:
+            assert api.get("system/status").json()["build"]["build_id"] == client_receipt["build_id"]
+            assert len(api.get("projects/" + project["id"] + "/versions").json()) == 2
+            wait(api, write(api, "runs", {"project_id": project["id"], "revision": project["revision"]}))
+        assert workspace_digest(copied) == before_client
+        assert workspace_digest(source) == baseline
     print(
         json.dumps(
             dict(
@@ -336,6 +368,7 @@ def exercise(bundle, tmp, previous_bundle=None):
                 maintenance_cli_outside_checkout=True,
                 package_profile_independent_of_engine=True,
                 learning_recorded=bool(learning),
+                client_upgrade_after_legacy_bridge=client_bundle is not None,
             ),
             ensure_ascii=False,
         )
@@ -349,11 +382,13 @@ def main():
         "--previous-bundle", type=Path,
         help="Trusted older ZIP; must have a different Build ID from --bundle",
     )
+    parser.add_argument("--client-bundle", type=Path, help="Genuine Client package verified after updating the legacy CLI")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="LAILA upgrade ") as folder:
         exercise(
             args.bundle.resolve(), Path(folder),
             args.previous_bundle.resolve() if args.previous_bundle else None,
+            args.client_bundle.resolve() if args.client_bundle else None,
         )
 
 

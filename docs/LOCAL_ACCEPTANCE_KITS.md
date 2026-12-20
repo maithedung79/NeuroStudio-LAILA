@@ -74,6 +74,15 @@ phải đọc lỗi/ghi chú trước duyệt. `--automated-only` vẫn chạy C
 phiếu, giữ `manual=null` và mạng vật lý chưa quan sát. Exit 0 không đồng nghĩa
 issue được nghiệm thu. `--basic` chỉ chạy bốn nhóm cũ để chẩn đoán.
 
+**Tương thích CLI cũ:** native test đã phát hiện verifier chưa chấp nhận ba tên
+launcher `Start LAILA Client.*`. Verifier mới chỉ thêm đúng ba tên này vào
+allowlist, giữ kiểm tra chữ ký/hash/path. Vì không sửa mã của bản cũ `007e718`,
+gói kèm thêm một ZIP generic thật của ứng viên để cập nhật CLI cũ trước; sau đó
+CLI mới thực hiện plan/apply/status/rollback với chính ZIP Client. Cả hai ZIP
+ứng viên phải có cùng content Build ID. Đây là chuyển tiếp tương thích, không
+relabel hay chép vá app cũ. Thay đổi verifier làm Build ID ứng viên đổi; báo
+cáo GPU phần cứng tại `4ceb0d5` vẫn giữ đúng phạm vi mã cũ, không gắn vào ID mới.
+
 ## Dựng và kiểm tra
 
 Checkout bản cũ sạch vào `work/local-previous`, giữ checkout ứng viên sạch:
