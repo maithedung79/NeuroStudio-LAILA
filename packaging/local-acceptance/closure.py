@@ -115,8 +115,12 @@ def browser_checks(root, work, runner, emit):
         row = {"script": script, "status": "FAILED"}
         log = work / ("browser-" + Path(script).stem + ".log")
         try:
-            run([cases.interpreter(runner), "-B", "-X", "utf8", root / "suite/tests/browser" / script,
-                 "--python", cases.interpreter(runner), "--browser", "chromium"],
+            command = [cases.interpreter(runner), "-B", "-X", "utf8", root / "suite/tests/browser" / script,
+                       "--python", cases.interpreter(runner), "--browser", "chromium"]
+            receipt = work / "actual-cli-receipt.json"
+            if script == "local_upgrade_guide.py" and receipt.is_file():
+                command.extend(["--receipt", receipt])
+            run(command,
                 root=root, work=work, log=log, timeout=1800)
             row["status"] = "PASSED"
         except Exception:
@@ -183,6 +187,7 @@ def signed_upgrade(root, manifest, work, runner, emit):
     values = [json.loads(line) for line in lines if line.startswith('{"result":')]
     cases.require(len(values) == 1 and values[0]["result"] == "PASS" and values[0]["distinct_builds"], "Missing two-build CLI evidence")
     value = values[0]
+    (work / "actual-cli-receipt.json").write_text(json.dumps(value["receipt"], ensure_ascii=False), encoding="utf-8")
     emit({key: value[key] for key in ("result", "previous_build_id", "distinct_builds", "two_csv_runs", "two_revisions",
                                     "predictions", "new_training", "old_workspace_preserved", "rollback_and_reopen",
                                     "maintenance_cli_outside_checkout", "package_profile_independent_of_engine")}

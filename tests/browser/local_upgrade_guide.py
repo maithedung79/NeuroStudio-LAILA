@@ -1,5 +1,6 @@
 """Run #141 against an installed wheel; receipt contents never leave the browser."""
 import argparse
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
@@ -14,6 +15,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python", type=Path, required=True)
     parser.add_argument("--screenshots", type=Path)
+    parser.add_argument("--receipt", type=Path, help="Optional genuine CLI receipt from the same acceptance run")
     browser_options(parser)
     args = parser.parse_args()
     with TemporaryDirectory(prefix="laila-guide-", ignore_cleanup_errors=True) as folder:
@@ -37,6 +39,15 @@ def main():
                     try:
                         check_upgrade_guide(page, url, args.screenshots or tmp / "screenshots")
                         check_upgrade_status_states(page, url)
+                        if args.receipt:
+                            receipt = json.loads(args.receipt.read_text(encoding="utf-8"))
+                            assert receipt["status"] == "verified"
+                            guide = page.locator(".upgrade-guide")
+                            guide.locator("input[type=file]").set_input_files(str(args.receipt))
+                            expect(guide.locator(".upgrade-comparison")).to_contain_text("Build ID: Matches")
+                            # The guide fixture deliberately uses a different workspace from CLI apply.
+                            expect(guide.locator(".upgrade-comparison")).to_contain_text("Copied workspace location: Different")
+                            print("PASS genuine CLI receipt: same build, different workspace explicitly detected")
                     except Exception:
                         print("Headings:", page.locator("h1,h2").all_text_contents(), "Errors:", errors)
                         raise
