@@ -65,6 +65,7 @@ try {
         $receipt = @{ sealed_files_deleted = ($errors.Count -eq 0); errors = @($errors.ToArray()); original_download_zip_deleted = $false; unlisted_user_files_deleted = $false } | ConvertTo-Json
         [IO.File]::WriteAllText((Join-Path $reports 'cleanup.json'), $receipt, [Text.Encoding]::UTF8)
         try {
+            Add-Type -AssemblyName System.IO.Compression
             Add-Type -AssemblyName System.IO.Compression.FileSystem
             foreach ($zip in [IO.Directory]::GetFiles($reports, '*.zip')) {
                 $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Update)
@@ -74,7 +75,7 @@ try {
                     try { $writer.Write($receipt) } finally { $writer.Dispose() }
                 } finally { $archive.Dispose() }
             }
-        } catch { Write-Host 'Cleanup receipt is in Reports\cleanup.json.' }
+        } catch { $exitCode = 1; Write-Host ('Could not attach cleanup receipt: ' + $_.Exception.Message) }
         if ($errors.Count -ne 0) { $exitCode = 1; Write-Host 'Cleanup incomplete; see Reports\cleanup.json.' }
         else { Write-Host 'Cleanup complete. Keep only Reports; the original downloaded ZIP is unchanged.' }
     }
