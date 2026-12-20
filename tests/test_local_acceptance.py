@@ -1,9 +1,11 @@
 """Acceptance evidence cannot promote automation into human/offline acceptance."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
 from zipfile import ZipFile
 
 import pytest
@@ -87,3 +89,39 @@ def test_report_escapes_manual_text_and_excludes_raw_work_data(tmp_path, kit):
     assert "<script>alert(1)</script>" not in html
     with ZipFile(folder.with_suffix(".zip")) as archive:
         assert set(archive.namelist()) == {"report.json", "report.html"}
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX symlink cleanup; Windows launcher rejects ReparsePoint ancestors")
+def test_cleanup_refuses_even_internal_directory_alias_to_unlisted_user_data(tmp_path):
+    root = tmp_path / "kit"
+    root.mkdir()
+    (root / "Reports").mkdir()
+    (root / "user-data").mkdir()
+    private = root / "user-data/app.zip"
+    private.write_text("keep")
+    (root / "payloads").symlink_to(root / "user-data", target_is_directory=True)
+    (root / "bundle.json").write_text(json.dumps({"files": {"payloads/app.zip": "irrelevant"}}))
+    script = root / "cleanup.py"
+    script.write_bytes((TEMPLATES / "cleanup.py").read_bytes())
+    result = subprocess.run([sys.executable, str(script)], capture_output=True, text=True)
+    assert result.returncode == 1
+    assert private.read_text() == "keep"
+
+
+def test_windows_crt_available_does_not_run_installer(tmp_path, kit, monkeypatch):
+    import ctypes
+    monkeypatch.setattr(kit, "os", SimpleNamespace(name="nt", environ={}))
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name: object(), raising=False)
+    monkeypatch.setattr(kit.subprocess, "run", lambda *a, **k: pytest.fail("Unneeded system installation"))
+    assert kit.windows_crt(tmp_path) == {"visual_cpp": "already_available"}
+
+
+def test_windows_crt_install_failure_cannot_be_reported_as_success(tmp_path, kit, monkeypatch):
+    import ctypes
+    monkeypatch.setattr(kit, "os", SimpleNamespace(name="nt", environ={}))
+    def missing(name):
+        raise OSError("missing CRT")
+    monkeypatch.setattr(ctypes, "WinDLL", missing, raising=False)
+    monkeypatch.setattr(kit.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=1))
+    with pytest.raises(RuntimeError, match="denied/failed"):
+        kit.windows_crt(tmp_path)

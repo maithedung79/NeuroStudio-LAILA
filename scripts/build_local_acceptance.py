@@ -38,6 +38,11 @@ def build(output, cache, previous, *, allow_dirty=False):
     with tempfile.TemporaryDirectory(prefix="local-kit-", dir=cache.parent) as temporary:
         stage = Path(temporary)
         common.extract_python(python, stage, system=system)
+        if os.name == "nt":
+            tools = stage / "tools"
+            tools.mkdir()
+            shutil.copyfile(common.download(runtime["visual_cpp"], cache), tools / "vc_redist.x64.exe")
+            shutil.copyfile(ROOT / "packaging/windows-gpu-test/repair-vc.ps1", stage / "repair-vc.ps1")
         for path in stage.rglob("*"):
             if path.is_symlink():
                 if not path.is_file():
@@ -88,7 +93,7 @@ def build(output, cache, previous, *, allow_dirty=False):
             (stage / name).write_bytes(data)
         manifest = {"schema": 1, "scope": "local-acceptance", "platform": system,
                     "commit": commit, "previous_commit": baseline, "source_dirty": bool(status.strip()),
-                    "bundles": bundles, "runtime": runtime["python"],
+                    "bundles": bundles, "runtime": runtime,
                     "files": {p.relative_to(stage).as_posix(): common.digest(p)
                               for p in sorted(stage.rglob("*")) if p.is_file()}}
         (stage / "bundle.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

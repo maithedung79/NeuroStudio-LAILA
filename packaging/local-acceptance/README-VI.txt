@@ -4,7 +4,10 @@ LAILA — Bộ nghiệm thu Local Windows x64 / Ubuntu x86_64
    Không đặt dự án, tệp riêng hoặc dữ liệu thật trong thư mục bộ chạy.
    Cần khoảng 5 GiB trống sau giải nén; có thể mất 10–30 phút tùy máy/ổ đĩa.
 2. Nếu nghiệm thu offline: ngắt Wi-Fi và rút mạng TRƯỚC khi mở bộ chạy.
-3. Windows: nhấp đôi Run-Local-Acceptance.bat. Không cần quyền Administrator.
+3. Windows: nhấp đôi Run-Local-Acceptance.bat. Thông thường không cần Administrator.
+   Nếu thiếu Microsoft Visual C++, bộ chạy có sẵn installer chính thức đã pin
+   hash, kiểm chữ ký Microsoft trước khi cài; Windows có thể hỏi UAC. Không tự
+   khởi động lại. Runtime dùng chung này được giữ lại, không tự gỡ khỏi máy.
    Ubuntu 22.04/24.04: mở Terminal tại thư mục, chạy:
        bash Run-Local-Acceptance.sh
    Không cần Python, Git, Node hay pip cài sẵn. Python, uv và wheel của ba

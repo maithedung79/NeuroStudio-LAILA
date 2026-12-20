@@ -11,6 +11,7 @@ from pathlib import Path
 import platform
 import secrets
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -99,10 +100,33 @@ def gather_logs(work, destination):
     destination.mkdir(exist_ok=True)
     for path in sorted(work.rglob("*.log")):
         # Only launcher logs created by this runner, never arbitrary app artifacts/datasets.
-        if path.parent.name not in {"tabular", "analysis", "cpu", "upgrade", "manual"}:
+        if path.parent.name not in {"prerequisites", "tabular", "analysis", "cpu", "upgrade", "manual"}:
             continue
         text = path.read_bytes()[-2 * 1024 * 1024:].decode("utf-8", errors="replace")
         (destination / (path.parent.name + "-" + path.name)).write_text(redact(text, work), encoding="utf-8")
+
+
+def windows_crt(work):
+    if os.name != "nt":
+        return {"visual_cpp": "not_applicable"}
+    import ctypes
+    try:
+        ctypes.WinDLL("msvcp140.dll")
+        return {"visual_cpp": "already_available"}
+    except OSError:
+        pass
+    folder = work / "prerequisites"
+    folder.mkdir()
+    ps = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    print("Microsoft Visual C++ runtime is missing. The bundled, signature-checked official installer may request UAC; no reboot is automatic.", flush=True)
+    with (folder / "visual-cpp.log").open("wb") as output:
+        result = subprocess.run([str(ps), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "repair-vc.ps1"),
+                                 "-Installer", str(ROOT / "tools/vc_redist.x64.exe")],
+                                stdout=output, stderr=subprocess.STDOUT, timeout=600)
+    cases.require(result.returncode in {0, 1638, 3010}, "Visual C++ installation denied/failed; see prerequisite log")
+    ctypes.WinDLL("msvcp140.dll")
+    return {"visual_cpp": "installed_or_repaired", "installer_exit": result.returncode,
+            "shared_system_runtime_retained": True, "automatic_reboot": False}
 
 
 def manual_session(app, work, report, report_dir):
@@ -195,6 +219,7 @@ def main():
               "started_at": datetime.now(timezone.utc).isoformat(), "platform": platform.platform(),
               "architecture": platform.machine(), "python": platform.python_version(),
               "source_dirty": manifest["source_dirty"], "automated_only": args.automated_only,
+              "runtime_sources": manifest["runtime"],
               "network": {"dependency_install": "offline-no-index-fresh-cache", "physical_disconnect": "not_observed"},
               "cases": [], "manual": None, "status": "NEEDS_MANUAL", "automated_status": "NOT_TESTED",
               "not_covered": ["novice-unless-human-observed", "full-ui-matrix-unless-human-observed", "source-install",
@@ -221,6 +246,7 @@ def main():
     try:
         cases.require(manifest["platform"] == sys.platform and platform.machine().lower() in {"amd64", "x86_64"}, "Wrong OS/architecture")
         cases.require(shutil.disk_usage(ROOT).free >= 5 * 1024**3, "Need at least 5 GiB free on the extracted kit's drive")
+        report["prerequisites"] = windows_crt(work)
         for profile in ("tabular", "analysis", "cpu"):
             case_work = work / profile
             case_work.mkdir()

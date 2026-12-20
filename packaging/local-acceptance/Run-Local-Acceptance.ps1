@@ -55,7 +55,7 @@ try {
                     $directories.Add($parent) | Out-Null
                     $parent = [IO.Path]::GetDirectoryName($parent)
                 }
-                if ([IO.File]::Exists($path)) { [IO.File]::Delete($path) }
+                [IO.File]::Delete($path)
             } catch { $errors.Add('Could not remove sealed file: ' + $name) }
         }
         foreach ($directory in ($directories | Sort-Object Length -Descending)) {

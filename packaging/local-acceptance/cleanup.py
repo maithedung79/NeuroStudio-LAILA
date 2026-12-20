@@ -15,6 +15,10 @@ for name in [*manifest["files"], "bundle.json", "SHA256SUMS"]:
             or path.relative_to(root).parts[0] == "Reports"):
         errors.append("Unsafe cleanup path refused")
         continue
+    parents = list(path.parents)[:len(path.relative_to(root).parts) - 1]
+    if any(parent.is_symlink() or parent.is_junction() for parent in parents):
+        errors.append("Cleanup through a directory alias refused")
+        continue
     for parent in path.parents:
         if parent == root:
             break

@@ -13,7 +13,10 @@ chưa phải kết quả người mới hoặc máy thật đã ngắt mạng.
 2. Nếu thử offline, tắt Wi-Fi/rút mạng **trước** khi mở bộ chạy. Không cần mạng
    trong quá trình test: Python, uv và wheel có hash của ba profile đều đi kèm.
 3. Windows x64: nhấp đôi `Run-Local-Acceptance.bat`. Ubuntu x86_64:
-   `bash Run-Local-Acceptance.sh`. Không cần Administrator/sudo hay Python/Git/Node.
+   `bash Run-Local-Acceptance.sh`. Không cần Python/Git/Node hoặc sudo. Windows
+   thường không cần Administrator; nếu thiếu MSVC, installer chính thức đi kèm
+   được kiểm hash/chữ ký và có thể yêu cầu UAC. Không tự reboot hay gỡ runtime
+   dùng chung sau test; kết quả cài được ghi trong phần prerequisites.
 4. Đợi phần tự động. Khi phiếu mở, người quan sát ghi kết quả T1–T7 và UI; có
    CSV giả và nút mở ứng dụng với kho trống. Không biến bước chưa thử thành đạt.
    Bộ chạy đã chuẩn bị ứng dụng: T1 này chỉ kiểm tra mở Local, chưa chứng minh
