@@ -2,8 +2,8 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -819,14 +819,17 @@ def file_restore(page, python, root, *, lost_ack=False, folder_name="Kho khôi p
             expect(workspace.locator('[data-restore-path]')).to_have_text(str(directory))
             # Read the argument actually offered to the user and let a real shell
             # parse it; matching displayed text alone missed Bash expanding $$.
-            for shell, executable in [('bash', 'bash'), ('powershell', 'pwsh')]:
+            # Exercise the OS-native shell. A Windows bash.exe may be the WSL
+            # launcher without any installed distribution; PS7/Git are not kit requirements.
+            shells = ([('powershell', str(Path(os.environ.get('SystemRoot', r'C:\Windows')) /
+                       'System32/WindowsPowerShell/v1.0/powershell.exe'))]
+                      if sys.platform == 'win32' else [('bash', 'bash')])
+            for shell, executable in shells:
                 argument = workspace.locator(f'[data-restore-shell="{shell}"]').inner_text()
-                required = shell == ('powershell' if sys.platform == 'win32' else 'bash')
-                if not required and not shutil.which(executable):
-                    continue
                 script = (
                     f'set -- {argument}; printf \'%s\\0\' "$@"'
                     if shell == 'bash' else
+                    '[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); '
                     'function Receive-Arguments { ConvertTo-Json -Compress -InputObject @($args) }; Receive-Arguments ' + argument
                 )
                 command = ([executable, '--noprofile', '--norc', '-c', script] if shell == 'bash' else
