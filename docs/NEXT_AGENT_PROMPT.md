@@ -2,6 +2,8 @@
 
 Copy khối đầu tiên dưới đây sang agent mới. Bàn giao chính: [GPU_MULTI_VENDOR_HANDOFF.md](GPU_MULTI_VENDOR_HANDOFF.md). Các mốc #201 ở cuối file là lịch sử, không phải nhiệm vụ hiện tại.
 
+Cập nhật Local sau đợt GPU: [bộ nghiệm thu Windows/Ubuntu đã kiểm tra](LOCAL_ACCEPTANCE_VALIDATION_20261220.md), mã `cc6c221`, CI 5/5 job đạt; tự dọn dữ liệu và kèm phiếu T1–T7. Chưa nhận report người mới/offline vật lý. Không dựng lại hoặc coi các issue đã đóng chỉ vì có bộ chạy; đọc giới hạn và chờ báo cáo đúng SHA/Build ID. Không đổi source ứng dụng so với `4ceb0d5`.
+
 ```text
 Tiếp tục Neuro Studio, repo maithedung79/NeuroStudio-LAILA, trả lời bằng tiếng Việt.
 

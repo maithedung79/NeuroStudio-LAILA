@@ -4,6 +4,8 @@
 Cập nhật GPU: xem [GPU_ACCEPTANCE.md](GPU_ACCEPTANCE.md) cho build targets, readiness nền, máy thuê, bộ nghiệm thu opt-in và phạm vi bằng chứng. Phần số liệu/lộ trình lịch sử bên dưới không thay thế nghiệm thu GPU thật.
 > **Cập nhật 20/12/2026:** [native NVIDIA/Windows đạt 8/8 trên RTX 3050 Laptop 4 GiB](GPU_NATIVE_ACCEPTANCE_20261220.md), mã `4ceb0d5`, CUDA 11.8. Chưa nghiệm thu Linux/container/nhiều account hoặc ROCm/XPU/MPS. Phần bàn giao dưới đây là snapshot WIP lịch sử, không chứng minh toàn bộ nhánh đã đạt.
 
+> **Bổ sung Local:** [hai bộ nghiệm thu Windows/Ubuntu](LOCAL_ACCEPTANCE_VALIDATION_20261220.md), mã `cc6c221`, CI 5/5 job đạt; BAT/SH thật, ba profile offline, CSV/export/backup/restore và upgrade/rollback hai Build ID. Kết thúc tự xóa thư viện/cache/kho thử/bộ giải nén, giữ Reports (Windows có helper CMD nhỏ). Có phiếu T1–T7 nhưng chưa có người mới hay máy ngắt mạng thật; không tự đóng issue Local hoặc mở rộng thành GPU production. Mã ứng dụng không đổi so với `4ceb0d5`.
+
 Tiếp tục sau `02c96b4`: xem [GPU_STABILIZATION.md](GPU_STABILIZATION.md) cho sửa CDI alias/YAML, lỗi đổi profile, tests mới và bằng chứng kiểm tra lại. Snapshot môi trường và tests bên dưới thuộc phiên trước; phần đóng gói GPU và nghiệm thu phần cứng vẫn còn dở.
 
 ## Mục tiêu và phạm vi

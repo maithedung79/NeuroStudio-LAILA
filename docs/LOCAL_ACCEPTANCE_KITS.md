@@ -1,5 +1,8 @@
 # Bộ nghiệm thu Local Windows và Ubuntu
 
+[Gói tải và bằng chứng đã kiểm tra trên ba OS](LOCAL_ACCEPTANCE_VALIDATION_20261220.md)
+tại mã bộ chạy `cc6c221`; gồm kết quả dọn dẹp và giới hạn nghiệm thu.
+
 Hai gói tự chứa được dựng bằng `scripts/build_local_acceptance.py` trên từng OS.
 Workflow **Local acceptance kits** phát hành artifact `LAILA-Local-Acceptance-Windows-x64`
 và `LAILA-Local-Acceptance-Ubuntu-x64`. Dùng artifact của đúng commit có cả ba
