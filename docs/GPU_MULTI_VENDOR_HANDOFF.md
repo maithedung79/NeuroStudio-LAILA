@@ -1,5 +1,12 @@
 # Bàn giao GPU nhiều hãng · WIP · 19/12/2026
 
+> **Quyết định sau cùng:** [nghiệm thu ngoại lệ 21/12](OWNER_ACCEPTANCE_20261221.md).
+> Chủ dự án đã cho phép merge PR #203 (`main: 9fc43e6`) và đóng Local/upgrade
+> #49/#56/#66/#67/#68/#129/#140/#141. Miễn phần thủ công/người mới/offline vật lý
+> còn thiếu; raw report giữ nguyên. #108/#110 và phần Web #126 tiếp tục hoãn.
+> Preview CPU riêng đã train/dự đoán Iris. Không áp dụng lại các yêu cầu giữ
+> draft/chờ đóng Local trong snapshot bên dưới. GPU production vẫn chưa nghiệm thu.
+
 > **Báo cáo Local đầy đủ mới nhất:** [Ubuntu 22.04.5 ngày 21/12](LOCAL_UBUNTU_RETEST_20261221.md)
 > đúng `fd5d3b7`, **11/11 nhóm, UI 14/14, CPU 27/27, faults 92/92 đạt**; lỗi
 > libatk ở lượt trước đã hết. Receipt runner dọn 5.783 tệp; cleanup bổ sung có

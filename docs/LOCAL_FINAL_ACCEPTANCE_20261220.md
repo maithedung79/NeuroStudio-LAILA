@@ -1,5 +1,11 @@
 # Nghiệm thu Local đầy đủ · 20/12/2026
 
+**Cập nhật 21/12:** [chủ dự án đã chấp nhận ngoại lệ](OWNER_ACCEPTANCE_20261221.md),
+merge PR #203 tại `9fc43e6` và đóng #49/#56/#66/#67/#68/#129/#140/#141.
+Các yêu cầu chờ thủ công/giữ draft dưới đây thuộc thời điểm trước quyết định đó.
+Report gốc vẫn `manual=null`/`NEEDS_MANUAL_REVIEW`; không đổi thành đã thử với
+người thật hoặc ngắt mạng vật lý. Staging #108/#110 và phần Web #126 còn mở.
+
 Người dùng tạm bỏ **VPS, tên miền và SMTP**. Đợt này hoàn thiện bộ chạy Local
 Windows x64 / Ubuntu x86_64; không thay trạng thái staging #110/#108 hoặc phần
 server của #126. PR #203 vẫn là WIP GPU, không tự duyệt hay đóng issue từ CI.
