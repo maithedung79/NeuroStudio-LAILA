@@ -1,5 +1,12 @@
 # Prompt tiếp tục GPU nhiều hãng
 
+**Báo cáo mới từ người dùng:** đọc [Ubuntu 22.04.5 với bộ đầy đủ](LOCAL_UBUNTU_FINAL_USER_REPORT_20261220.md).
+Đúng `fd5d3b7`, năm payload khớp CI: 10/11 nhóm đạt, CPU 27/27, faults 92/92,
+CLI thật đạt; 14 UI script bị chặn lúc mở Chromium thiếu `libatk-1.0.so.0`.
+Dọn 5.783 tệp theo receipt, không lỗi. Không có manual/offline. Giữ FAILED cho
+lượt này, không gắn CI pass vào máy người dùng; không rebuild app chỉ vì thiếu
+system deps trên Ubuntu tối giản. VPS triển khai/tên miền/SMTP vẫn để sau.
+
 Copy khối đầu tiên dưới đây sang agent mới. Bàn giao chính: [GPU_MULTI_VENDOR_HANDOFF.md](GPU_MULTI_VENDOR_HANDOFF.md). Các mốc #201 ở cuối file là lịch sử, không phải nhiệm vụ hiện tại.
 
 **Phạm vi mới theo người dùng:** tạm bỏ VPS, tên miền và SMTP. [Bộ Local đầy đủ](LOCAL_FINAL_ACCEPTANCE_20261220.md)
