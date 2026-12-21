@@ -1,0 +1,15 @@
+**
+!pyproject.toml
+!hatch_build.py
+!README.md
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+!THIRD_PARTY_WEB_LICENSES.txt
+!src/
+!src/**
+!packaging/
+!packaging/public-demo/
+!packaging/public-demo/start.py
+**/__pycache__/
+**/*.pyc
+src/neurostudio/_build_meta.json
