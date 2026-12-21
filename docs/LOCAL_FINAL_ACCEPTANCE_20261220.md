@@ -4,11 +4,11 @@ Người dùng tạm bỏ **VPS, tên miền và SMTP**. Đợt này hoàn thi�
 Windows x64 / Ubuntu x86_64; không thay trạng thái staging #110/#108 hoặc phần
 server của #126. PR #203 vẫn là WIP GPU, không tự duyệt hay đóng issue từ CI.
 
-**Báo cáo người dùng mới:** [Ubuntu 22.04.5, đúng bộ đầy đủ](LOCAL_UBUNTU_FINAL_USER_REPORT_20261220.md)
-đạt 10/11 nhóm, gồm CPU 27/27 và faults 92/92; 14 script UI đều dừng khi mở
-Chromium vì thiếu `libatk-1.0.so.0`. Runner báo dọn 5.783 tệp không lỗi.
-Chưa có novice/offline vật lý; giữ kết quả người dùng `FAILED`, tách khỏi CI
-11/11 dưới đây. Có lệnh bổ sung dependencies headless trong báo cáo mới.
+**Báo cáo người dùng mới nhất:** [Ubuntu 22.04.5 thử lại ngày 21/12](LOCAL_UBUNTU_RETEST_20261221.md)
+đạt **11/11 nhóm, UI 14/14, CPU 27/27, faults 92/92**, đúng bộ đầy đủ và năm
+payload. Lỗi thiếu `libatk-1.0.so.0` ở [lượt trước](LOCAL_UBUNTU_FINAL_USER_REPORT_20261220.md)
+đã hết. Runner báo dọn 5.783 tệp; bản ghi bổ sung khai báo dọn deps/cache riêng,
+không sửa receipt gốc. Chưa có novice/offline vật lý; giữ NEEDS_MANUAL_REVIEW.
 
 ## Gói giao người thử
 

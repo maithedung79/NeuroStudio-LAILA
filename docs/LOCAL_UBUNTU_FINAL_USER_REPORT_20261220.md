@@ -1,5 +1,9 @@
 # Báo cáo Local đầy đủ Ubuntu 22.04 do người dùng gửi · 20/12/2026
 
+**Đã có [lượt thử lại ngày 21/12](LOCAL_UBUNTU_RETEST_20261221.md): 11/11 nhóm và
+14/14 UI đạt**, đúng mã/năm payload. Lỗi loader ở báo cáo dưới đây đã được giải
+quyết; giữ nguyên báo cáo FAILED này làm lịch sử, không sửa lại dữ liệu gốc.
+
 **Kết quả: 10/11 nhóm đạt; nhóm trình duyệt bị chặn vì thiếu thư viện hệ thống.**
 Đây là báo cáo đúng [bộ Local đầy đủ](LOCAL_FINAL_ACCEPTANCE_20261220.md), không
 phải bản bốn nhóm cũ. Giữ nguyên `status=FAILED`; không đổi thành nghiệm thu đạt.

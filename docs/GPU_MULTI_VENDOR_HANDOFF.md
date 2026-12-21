@@ -1,9 +1,10 @@
 # Bàn giao GPU nhiều hãng · WIP · 19/12/2026
 
-> **Báo cáo Local đầy đủ mới:** [Ubuntu 22.04.5](LOCAL_UBUNTU_FINAL_USER_REPORT_20261220.md)
-> đúng `fd5d3b7`, 10/11 nhóm đạt; browser bị chặn bởi system library thiếu
-> `libatk-1.0.so.0`, không có manual/offline. Receipt dọn 5.783 tệp không lỗi.
-> Giữ report FAILED và phạm vi Local; không suy ra staging hoặc GPU acceptance.
+> **Báo cáo Local đầy đủ mới nhất:** [Ubuntu 22.04.5 ngày 21/12](LOCAL_UBUNTU_RETEST_20261221.md)
+> đúng `fd5d3b7`, **11/11 nhóm, UI 14/14, CPU 27/27, faults 92/92 đạt**; lỗi
+> libatk ở lượt trước đã hết. Receipt runner dọn 5.783 tệp; cleanup bổ sung có
+> bản ghi riêng. Chưa có manual/offline, giữ NEEDS_MANUAL_REVIEW và phạm vi Local;
+> không suy ra staging hoặc GPU acceptance.
 
 > **Phạm vi hiện tại:** người dùng hoãn VPS/tên miền/SMTP. [Bộ Local đầy đủ](LOCAL_FINAL_ACCEPTANCE_20261220.md)
 > đã đạt 21/21 job tại `fd5d3b7`, đủ 11 nhóm và dọn sạch trên Windows/Ubuntu
