@@ -1,5 +1,12 @@
 # Prompt tiếp tục GPU nhiều hãng
 
+**Quyết định mới nhất:** [chủ dự án chấp nhận ngoại lệ ngày 21/12](OWNER_ACCEPTANCE_20261221.md).
+PR #203 đã merge vào main tại `9fc43e6`; #49/#56/#66/#67/#68/#129/#140/#141
+đã đóng với waiver thủ công/người mới/offline vật lý, không sửa raw report.
+Chỉ #108/#110 và phần Web #126 còn hoãn. Bản CPU riêng trên Cloud đã chạy
+train/dự đoán Iris. Các câu giữ draft/chờ duyệt Local bên dưới là lịch sử,
+không thực hiện lại hoặc tự mở lại issue. Giới hạn GPU chưa nghiệm thu vẫn áp dụng.
+
 **Báo cáo người dùng mới nhất:** đọc [Ubuntu 22.04.5 thử lại ngày 21/12](LOCAL_UBUNTU_RETEST_20261221.md).
 Đúng `fd5d3b7`, năm payload khớp CI: **11/11 nhóm, 14/14 UI, CPU 27/27 và
 faults 92/92 đạt**, CLI thật đạt. Lỗi `libatk-1.0.so.0` của lượt trước đã hết.
