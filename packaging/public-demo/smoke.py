@@ -38,7 +38,12 @@ def exercise(origin, target=None):
 
     def call(client, method, path, **kwargs):
         response = client.request(method, "/api/v1" + path, **kwargs)
-        assert response.is_success, (path, response.status_code)
+        if not response.is_success:
+            try:
+                error = response.json()
+            except ValueError:
+                error = {}
+            raise AssertionError((path, response.status_code, error.get("code"), error.get("detail")))
         return response.json()
 
     def wait(client, job):
