@@ -8,7 +8,7 @@ def enforced(root=Path("/sys/fs/cgroup")) -> bool:
     def value(name):
         return (root / name).read_text(encoding="ascii").strip()
 
-    memory_gib = 4 if os.environ.get("NEUROSTUDIO_WORKER_PROFILE") == "torch-cpu" else 2
+    memory_gib = 4 if os.environ.get("NEUROSTUDIO_WORKER_PROFILE") in {"torch-cpu", "torch-gpu"} else 2
     try:
         quota, period = map(int, value("cpu.max").split())
         return (

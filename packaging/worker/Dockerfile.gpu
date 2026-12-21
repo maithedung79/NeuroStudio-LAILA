@@ -1,0 +1,21 @@
+# syntax=docker/dockerfile:1
+ARG RUNTIME_BASE=python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+FROM ${RUNTIME_BASE} AS runtime
+# CUDA/HIP libraries come from hashed wheels, kernel drivers from the host/CDI.
+# Level Zero loader is included; Intel's compatible userspace driver must be
+# supplied by CDI or an operator-tested digest-pinned RUNTIME_BASE.
+RUN python -c "import sys; assert sys.version_info[:2] == (3, 12)" && \
+    apt-get update && apt-get install -y --no-install-recommends \
+      libnuma1 libdrm2 libdrm-amdgpu1 libelf1 libgomp1 libze1 ocl-icd-libopencl1 && \
+    dpkg-query -W > /usr/local/share/neurostudio-os-packages.txt && \
+    rm -rf /var/lib/apt/lists/*
+FROM runtime AS build
+COPY . /wheels/
+RUN --network=none python -m pip install --no-cache-dir --no-index --find-links /wheels --require-hashes -r /wheels/requirements.txt && \
+    python -m pip install --no-cache-dir --no-index --no-deps /wheels/neurostudio-*.whl && \
+    python -m pip check && python -c "import torch, torchvision, sklearn; print(torch.__version__)"
+FROM runtime
+COPY --from=build /usr/local /usr/local
+ENV HOME=/tmp PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 TORCH_NUM_THREADS=2 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 NEUROSTUDIO_WORKER_PROFILE=torch-gpu
+USER 65532:65532
+ENTRYPOINT ["python", "-I", "-m", "neurostudio.worker"]

@@ -45,6 +45,10 @@ def main(directory=None, *, on_event=None):
             module_spec=importlib.util.spec_from_file_location('compiled_runtime',out/'compiled-project'/'runtime.py')
             runtime=importlib.util.module_from_spec(module_spec);module_spec.loader.exec_module(runtime)
             runtime.Cancelled=Cancelled;runtime.Stopped=Stopped;runtime.GPUPreflightError=GPUPreflightError
+            # Generated projects carry a standalone copy. In the service worker,
+            # share the canonical budget with the isolated memory watchdog.
+            from neurostudio.engine import accelerators
+            runtime.accelerators=accelerators
             resume=task.get('resume')
             if resume and file_hash(resume)!=task['resume_hash']:raise ValueError('CHECKPOINT_HASH_MISMATCH')
             runtime.train(task['project'],task['dataset'],out,emit,control,lambda:(out/'stop').exists(),resume,task.get('force_cpu_reason'))
@@ -187,6 +191,10 @@ def main(directory=None, *, on_event=None):
                     import torch
                     properties=torch.cuda.get_device_properties(d)
                     result.update(device_name=properties.name,vram_total_mb=round(properties.total_memory/1024**2),cuda_runtime=torch.version.cuda)
+                from neurostudio.engine import accelerators
+                description=accelerators.describe(d)
+                result.update(accelerator_backend=description['backend'],device_name=description['name'],vram_total_mb=description.get('memory_mb'))
+                result['accelerators']=[accelerators.describe(item) for item in accelerators.available_devices()]
             except ImportError:
                 result.update(device='cpu',reason='PyTorch chưa được cài trong môi trường này. Dữ liệu bảng (Iris, Diabetes, CSV) vẫn chạy bình thường bằng CPU; mở Máy & cài đặt để cài PyTorch.')
             except Exception as e:result.update(device='cpu',reason=str(e))

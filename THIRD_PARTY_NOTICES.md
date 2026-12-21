@@ -9,6 +9,8 @@ The production JavaScript bundles include React/React DOM (MIT), React Flow / @x
 
 Python environments install FastAPI, Starlette, Pydantic, uvicorn, psutil and optional NumPy, pandas, scikit-learn, SciPy, Pillow, PyTorch, torchvision, Hugging Face and other packages. Their licenses are distributed with the installed packages. Lock files identify pinned versions and artifact hashes. Bundled uv is MIT OR Apache-2.0; its license files are included with the executable in source release ZIPs.
 
+The Server distribution includes PyYAML (MIT) for operator-owned CDI YAML configuration. Its wheel includes its license; the pinned version and hashes are in gpu-broker.lock. GPU runtime wheels and system drivers may have vendor-specific terms and are downloaded separately by the operator, not bundled in the personal Client ZIP.
+
 ## LAILA branding
 
 LAILA's logo is used to identify the developing club. It was supplied through the club's public website at https://laila.thvphuong.id.vn/assets/logo.webp. The MIT code license does not imply endorsement or grant trademark rights to LAILA's name or branding.

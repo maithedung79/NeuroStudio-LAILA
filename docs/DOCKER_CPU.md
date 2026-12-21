@@ -1,5 +1,7 @@
 # Worker Docker cho dữ liệu bảng
 
+
+Cập nhật GPU: xem [GPU_ACCEPTANCE.md](GPU_ACCEPTANCE.md) cho build targets, readiness nền, máy thuê, bộ nghiệm thu opt-in và phạm vi bằng chứng. Phần số liệu/lộ trình lịch sử bên dưới không thay thế nghiệm thu GPU thật.
 ## Kiểm tra giới hạn trước triển khai
 
 Dùng [mẫu systemd và Nginx](PRODUCTION.md) với `neurostudio-broker --require-limits` trên máy đích. Cờ này chạy một container kiểm tra cgroup v2 trước khi mở socket, sau đó kiểm tra trong từng tác vụ. Chỉ nhận cờ Docker chưa chứng minh giới hạn có hiệu lực. Xem [kết quả trên máy thử](WEB_TEST_REPORT.md). Các ví dụ bên dưới giữ chế độ thử có dữ liệu giả.

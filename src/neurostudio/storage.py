@@ -86,7 +86,7 @@ def _project(row):
 
 _JOB_SELECT = (
     "SELECT j.*, jc.started_at AS started_at, jc.finished_at AS finished_at, "
-    "coalesce(jc.compute_seconds, 0.0) AS compute_seconds "
+    "coalesce(jc.compute_seconds, 0.0) AS compute_seconds, coalesce(jc.resource, 'cpu') AS compute_resource "
     "FROM jobs j LEFT JOIN job_compute jc ON jc.job_id = j.id"
 )
 
@@ -409,13 +409,15 @@ class Workspace:
         with self.connect() as db:
             return {"active": self._active_count(db), "limit": ACCOUNT_JOB_LIMIT}
 
-    def compute_usage(self, *, now=None):
+    def compute_usage(self, *, now=None, resource="cpu"):
         if self.owner_id is None:
             return None
         with self.connect(snapshot=True) as db:
-            return quota.compute_usage(db, self, now=now)
+            return quota.compute_usage(db, self, now=now, resource=resource)
 
-    def enqueue(self, kind, spec, project_id=None, parent=None, key=None):
+    def enqueue(self, kind, spec, project_id=None, parent=None, key=None, *, resource="cpu"):
+        if resource not in {"cpu", "gpu"}:
+            raise ValueError("INVALID_COMPUTE_RESOURCE")
         id, now = uuid.uuid4().hex, time.time()
         if key is not None and (not isinstance(key, str) or not 1 <= len(key) <= 256):
             raise ValueError("IDEMPOTENCY_KEY_INVALID")
@@ -455,6 +457,8 @@ class Workspace:
                 if self._active_count(db) >= ACCOUNT_JOB_LIMIT:
                     raise QueueFull
                 quota.check_compute(db, self, now=now)
+                if resource == "gpu":
+                    quota.check_compute(db, self, now=now, resource="gpu")
             db.execute(
                 "INSERT INTO jobs(id,kind,state,spec,project_id,parent_id,created,updated,idempotency,owner_id) "
                 "VALUES(?,?,'QUEUED',?,?,?,?,?,?,?)",
@@ -471,8 +475,8 @@ class Workspace:
                 ),
             )
             db.execute(
-                "INSERT INTO job_compute(job_id,owner_id,kind,queued_at,compute_seconds) VALUES(?,?,?,?,0.0)",
-                (id, self.owner_id, kind, now),
+                "INSERT INTO job_compute(job_id,owner_id,kind,queued_at,compute_seconds,resource) VALUES(?,?,?,?,0.0,?)",
+                (id, self.owner_id, kind, now, resource),
             )
             quota.check(db, self)
             return _job(_owned_job_row(db, id, self.owner_id))
@@ -664,6 +668,8 @@ class Store(Workspace):
             cols = {row[1] for row in db.execute("PRAGMA table_info(job_compute)").fetchall()}
             if "last_heartbeat_at" not in cols:
                 db.execute("ALTER TABLE job_compute ADD COLUMN last_heartbeat_at REAL")
+            if "resource" not in cols:
+                db.execute("ALTER TABLE job_compute ADD COLUMN resource TEXT NOT NULL DEFAULT 'cpu'")
             db.execute(
                 "CREATE INDEX IF NOT EXISTS idx_jobs_active ON jobs(owner_id, created) "
                 f"WHERE state NOT IN {_TERMINAL_SQL}"

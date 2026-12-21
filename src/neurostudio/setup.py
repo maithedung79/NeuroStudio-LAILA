@@ -107,11 +107,13 @@ def start_setup(root,profile,supervisor):
     nlp=profile.startswith('nlp-')
     if nlp:profile=profile[4:]
     if profile=='auto':
-        try:
-            hardware=subprocess.run(['nvidia-smi','--query-gpu=compute_cap,driver_version','--format=csv,noheader'],capture_output=True,text=True,check=True,timeout=5)
-            profile=recommend_profile(hardware.stdout)
-        except (OSError,subprocess.SubprocessError,ValueError):profile='cpu'
-    if profile not in {'tabular','cpu','cuda','cuda-legacy'}:raise ValueError('PROFILE_UNSUPPORTED')
+        from .hardware import hardware_inventory
+        profile=hardware_inventory()['recommended_profile']
+    if profile not in {'tabular','cpu','cuda','cuda-legacy','rocm','xpu','mps'}:raise ValueError('PROFILE_UNSUPPORTED')
+    if profile=='rocm' and sys.platform!='linux':raise ValueError('PROFILE_PLATFORM: ROCm requires Linux.')
+    if profile=='mps':
+        import platform
+        if sys.platform!='darwin' or platform.machine().lower() not in {'arm64','aarch64'}:raise ValueError('PROFILE_PLATFORM: MPS requires native Apple Silicon macOS.')
     if nlp and profile=='tabular':raise ValueError('NLP cần PyTorch.')
     label=('full-' if full else 'nlp-' if nlp else 'analysis-' if analysis else '')+profile
     if not _lock.acquire(blocking=False):raise ValueError('SETUP_RUNNING')
@@ -129,7 +131,8 @@ def start_setup(root,profile,supervisor):
             lock=Path(__file__).with_name('engine-base.lock')
             commands.append([uv,'pip','install','--python',str(python),'-r',str(lock),'--require-hashes'])
             if profile!='tabular':
-                torch_lock=Path(__file__).with_name(f'torch-{profile}.lock')
+                suffix='xpu-windows' if profile=='xpu' and os.name=='nt' else profile
+                torch_lock=Path(__file__).with_name(f'torch-{suffix}.lock')
                 commands.append([uv,'pip','install','--python',str(python),'-r',str(torch_lock),'--require-hashes'])
             if nlp:
                 commands.append([uv,'pip','install','--python',str(python),'-r',str(Path(__file__).with_name('engine-nlp.lock')),'--require-hashes','--no-deps'])
@@ -147,9 +150,17 @@ def start_setup(root,profile,supervisor):
                 session.command(command,progress)
             update('RUNNING','Kiểm tra mô hình scikit-learn…' if profile=='tabular' else 'Kiểm tra import và phép tính PyTorch…')
             probe='import sklearn; from sklearn.datasets import load_iris; from sklearn.linear_model import LogisticRegression; d=load_iris(); LogisticRegression(max_iter=500).fit(d.data,d.target)' if profile=='tabular' else 'import torch, torchvision, sklearn; x=torch.ones(2,requires_grad=True); x.sum().backward(); print(torch.__version__)'
+            if profile in {'cuda','cuda-legacy','rocm','xpu','mps'}:
+                helper=Path(__file__).with_name('engine')/'accelerators.py'
+                expected='cuda' if profile in {'cuda','cuda-legacy'} else profile
+                probe=('import torch,torchvision,sklearn,importlib.util; '
+                       f's=importlib.util.spec_from_file_location("accelerators",{str(helper)!r}); '
+                       'a=importlib.util.module_from_spec(s); s.loader.exec_module(a); '
+                       'd,_=a.choose_device("auto",strict=True); '
+                       f'assert a.backend(d)=={expected!r}; print(torch.__version__,a.backend(d),d)')
             if analysis:probe+='; import umap; print(umap.__version__)'
             if nlp:probe+='; import transformers, peft; print(transformers.__version__,peft.__version__)'
-            session.command([str(python),'-c',probe],lambda line:logs.append(line),timeout=90)
+            session.command([str(python),'-I','-c',probe],lambda line:logs.append(line),timeout=90)
             if session.cancelled.is_set():raise RuntimeError('Cài đặt bị gián đoạn khi ứng dụng dừng. Có thể thử lại.')
             previous=read_json(root_path/'engine.json')
             history=read_json(root_path/'engine-history.json',[])

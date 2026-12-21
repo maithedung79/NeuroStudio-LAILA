@@ -116,8 +116,8 @@ function TemplateArt({ model }: { model: string }) {
   );
 }
 
-export function DemoGallery({ onCreate, busy, tabularOnly = false }: { tabularOnly?: boolean; onCreate: (key: string) => void; busy: boolean }) {
-  const available = tabularOnly ? demos.filter(([key]) => !TORCH_TEMPLATES.has(key)) : demos;
+export function DemoGallery({ onCreate, busy, tabularOnly = false, torchEnabled = false }: { tabularOnly?: boolean; torchEnabled?:boolean; onCreate: (key: string) => void; busy: boolean }) {
+  const available = tabularOnly ? demos.filter(([key]) => torchEnabled ? key!=='cifar10' : !TORCH_TEMPLATES.has(key)) : demos;
   const [all, setAll] = useState(false);
   const en = getLanguage() === 'en';
   return (

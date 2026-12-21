@@ -26,6 +26,7 @@ class StorageFull(Exception):
 
 
 class CpuQuotaExceeded(Exception):
+    resource = "CPU"
     def __init__(
         self, reset_at: float | None, used_seconds: float, limit_seconds: float
     ):
@@ -33,9 +34,13 @@ class CpuQuotaExceeded(Exception):
         self.used_seconds = used_seconds
         self.limit_seconds = limit_seconds
         super().__init__(
-            "CPU_QUOTA_EXCEEDED: Tài khoản đã dùng hết hạn mức thời gian CPU trong chu kỳ. "
+            f"{self.resource}_QUOTA_EXCEEDED: Tài khoản đã dùng hết hạn mức thời gian {self.resource} trong chu kỳ. "
             "Hãy chờ đến khi hồi hạn mức; bạn vẫn có thể xem, lưu, dọn dữ liệu và tải kết quả cũ."
         )
+
+
+class GpuQuotaExceeded(CpuQuotaExceeded):
+    resource = "GPU"
 
 
 @dataclass(frozen=True)
@@ -44,9 +49,12 @@ class ComputeLimits:
     window_seconds: int
 
     @classmethod
-    def configured(cls):
-        limit = float(os.environ.get("NEUROSTUDIO_CPU_SECONDS_DAILY", "3600"))
-        window = int(os.environ.get("NEUROSTUDIO_CPU_WINDOW_SECONDS", "86400"))
+    def configured(cls, resource="cpu"):
+        if resource not in {"cpu", "gpu"}:
+            raise ValueError("Unknown compute resource")
+        prefix = resource.upper()
+        limit = float(os.environ.get(f"NEUROSTUDIO_{prefix}_SECONDS_DAILY", "1800" if resource == "gpu" else "3600"))
+        window = int(os.environ.get(f"NEUROSTUDIO_{prefix}_WINDOW_SECONDS", "86400"))
         if not math.isfinite(limit) or limit <= 0 or window < 1:
             raise ValueError("Compute limits must be positive numbers")
         return cls(limit, window)
@@ -422,13 +430,14 @@ def record_compute_state(
         )
 
 
-def compute_usage(db, workspace, *, now: float | None = None) -> dict | None:
+def compute_usage(db, workspace, *, now: float | None = None, resource="cpu") -> dict | None:
     owner = workspace.owner_id
     if not owner:
         return None
-    limits = ComputeLimits.configured()
+    limits = ComputeLimits.configured(resource)
     now_ts = time.time() if now is None else float(now)
-    if not _has_compute_table(db):
+    has_resource = any(row[1] == "resource" for row in db.execute("PRAGMA table_info(job_compute)"))
+    if not _has_compute_table(db) or resource == "gpu" and not has_resource:
         return {
             "used_seconds": 0.0,
             "limit_seconds": limits.limit_seconds,
@@ -437,16 +446,18 @@ def compute_usage(db, workspace, *, now: float | None = None) -> dict | None:
             "reset_at": None,
         }
     cutoff = now_ts - limits.window_seconds
+    completed_filter = " AND resource='gpu'" if resource == "gpu" else ""
+    active_filter = " AND jc.resource='gpu'" if resource == "gpu" else ""
     completed = db.execute(
         "SELECT finished_at, compute_seconds FROM job_compute "
         "WHERE owner_id=? AND finished_at IS NOT NULL AND finished_at>? AND compute_seconds>0 "
-        "ORDER BY finished_at ASC",
+        f"{completed_filter} ORDER BY finished_at ASC",
         (owner, cutoff),
     ).fetchall()
     active = db.execute(
         "SELECT jc.started_at, coalesce(jc.compute_seconds, 0.0) AS prior "
         "FROM job_compute jc JOIN jobs j ON j.id=jc.job_id "
-        f"WHERE jc.owner_id=? AND j.{ACTIVE}",
+        f"WHERE jc.owner_id=? AND j.{ACTIVE}{active_filter}",
         (owner,),
     ).fetchall()
     active_used = 0.0
@@ -479,12 +490,13 @@ def compute_usage(db, workspace, *, now: float | None = None) -> dict | None:
     }
 
 
-def check_compute(db, workspace, *, now: float | None = None):
+def check_compute(db, workspace, *, now: float | None = None, resource="cpu"):
     if workspace.owner_id is None:
         return
-    report = compute_usage(db, workspace, now=now)
+    report = compute_usage(db, workspace, now=now, resource=resource)
     if report and report["used_seconds"] >= report["limit_seconds"]:
-        raise CpuQuotaExceeded(
+        error = GpuQuotaExceeded if resource == "gpu" else CpuQuotaExceeded
+        raise error(
             report["reset_at"], report["used_seconds"], report["limit_seconds"]
         )
 

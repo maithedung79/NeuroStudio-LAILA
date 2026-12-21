@@ -34,7 +34,11 @@ export interface SystemStatus {
   engine_peft?: boolean;
   data_directory: string | null;
   engine_python: string | null;
-  worker_mode: 'process' | 'docker-cpu';
+  worker_mode: 'process' | 'docker-cpu' | 'docker-gpu';
+  accelerator_backend?: 'cpu' | 'cuda' | 'rocm' | 'xpu' | 'mps';
+  gpu_memory_limit_mib?:number|null;
+  gpu_fallback_reason?:string|null;
+  gpu_compute?:ComputeUsage|null;
   worker_service: boolean;
   queue: QueueUsage;
   queue_position?: number | null;
@@ -45,6 +49,7 @@ export interface SystemStatus {
 }
 
 export interface GpuInfo {
+  backend?:string;
   index?: number;
   name?: string;
   memory_mb?: number;
@@ -59,6 +64,7 @@ export interface HardwareInfo {
 }
 
 export interface DoctorResult {
+  accelerator_backend?:string;
   engine_python?: string;
   device?: string;
   device_name?: string;

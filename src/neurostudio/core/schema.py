@@ -89,7 +89,7 @@ class Training(MetricSettings):
     gamma: float = Field(default=0.5, gt=0, le=1)
     patience: int = Field(default=5, ge=1, le=1000)
     seed: int = Field(default=42, ge=0, le=2147483647)
-    device: str = Field(default="auto", pattern=r"^(auto|cpu|cuda:[0-9]+)$")
+    device: str = Field(default="auto", pattern=r"^(auto|cpu|mps|(?:cuda|rocm|xpu):[0-9]+)$")
     gpu_memory_fraction: float = Field(default=0.2, ge=0.05, le=0.9)
     precision: Literal["fp32", "amp"] = "fp32"
     deterministic: bool = True

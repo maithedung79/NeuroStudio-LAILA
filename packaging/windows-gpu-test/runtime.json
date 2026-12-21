@@ -1,0 +1,12 @@
+{
+  "python": {
+    "filename": "python.tar.gz",
+    "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20250521/cpython-3.12.10%2B20250521-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+    "sha256": "63f1bed266f980a64c1742b4c5dc8d0f5cdb8d1967eab57e24c41ba026793b9e"
+  },
+  "visual_cpp": {
+    "filename": "vc_redist.x64.exe",
+    "url": "https://download.visualstudio.microsoft.com/download/pr/ced55bd0-7b56-4221-832d-ba87f2f40e8c/CC0FF0EB1DC3F5188AE6300FAEF32BF5BEEBA4BDD6E8E445A9184072096B713B/VC_redist.x64.exe",
+    "sha256": "cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b"
+  }
+}

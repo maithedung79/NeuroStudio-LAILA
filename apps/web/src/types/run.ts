@@ -32,6 +32,7 @@ export interface RunSummary {
   split_summary?: string;
   name?: string;
   compute_seconds?: number;
+  compute_resource?: 'cpu'|'gpu';
   sha256?: string;
   bytes?: number;
   profile?: string;

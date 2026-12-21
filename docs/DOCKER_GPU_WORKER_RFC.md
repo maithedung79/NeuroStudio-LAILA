@@ -1,5 +1,7 @@
 # RFC: Isolated PyTorch CPU & Future GPU Worker Profiles (Web 4 / #111)
 
+
+Cập nhật GPU: xem [GPU_ACCEPTANCE.md](GPU_ACCEPTANCE.md) cho build targets, readiness nền, máy thuê, bộ nghiệm thu opt-in và phạm vi bằng chứng. Phần số liệu/lộ trình lịch sử bên dưới không thay thế nghiệm thu GPU thật.
 ## 1. Context & Problem Statement
 Multi-tenant LAILA account mode (`--production` / `--worker-socket`) currently runs exclusively with `--profile tabular` (`neurostudio-worker:cpu`), supporting built-in `scikit-learn` models, PCA/t-SNE exploration, and bounded tabular CSV inference inside unprivileged, network-isolated Docker containers.
 

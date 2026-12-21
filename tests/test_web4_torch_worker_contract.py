@@ -54,9 +54,9 @@ def test_torch_cpu_profile_allows_builtin_tabular_and_seq_only():
     assert {"model.safetensors", "preprocessor.joblib"} <= torch_outputs
 
     with pytest.raises(ValueError, match="WORKER_PROFILE_UNSUPPORTED"):
-        docker_worker.validate_task("train", _torch_tabular_spec(), profile="torch-gpu")
+        docker_worker.validate_task("train", _torch_tabular_spec(), profile="torch-unknown")
     with pytest.raises(ValueError, match="WORKER_PROFILE_UNSUPPORTED"):
-        transport.output_files("train", profile="torch-gpu")
+        transport.output_files("train", profile="torch-unknown")
 
 
 def test_torch_cpu_strictly_blocks_custom_code_and_untrusted_weights():

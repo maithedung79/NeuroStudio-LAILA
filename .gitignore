@@ -46,8 +46,12 @@ Neuros_Studio_LAILA_Source_and_Preview.pdf
 !/scripts/bootstrap.py
 !/scripts/bootstrap-uv.ps1
 !/scripts/run_browser_suite.py
+!/scripts/lock_accelerator_profiles.py
 !/scripts/staging_rehearsal.sh
 !/scripts/build_distributions.py
+!/scripts/build_windows_gpu_test.py
+!/scripts/build_linux_gpu_test.py
+!/scripts/build_local_acceptance.py
 /packaging/*
 !/packaging/core.lock
 !/packaging/uv.json
@@ -56,10 +60,18 @@ Neuros_Studio_LAILA_Source_and_Preview.pdf
 /.github/workflows/*
 !/.github/workflows/ci.yml
 !/.github/workflows/distributions.yml
+!/.github/workflows/gpu-acceptance.yml
 /assets/*
 !/assets/screenshots/
 !/packaging/worker/
 !/packaging/server/
+!/packaging/windows-gpu-test/
+!/packaging/nvidia-test/
+!/packaging/linux-gpu-test/
+!/.github/workflows/windows-gpu-test.yml
+!/.github/workflows/linux-gpu-test.yml
+!/packaging/local-acceptance/
+!/.github/workflows/local-acceptance.yml
 
 !/start-local.sh
 !/Start LAILA Local.cmd

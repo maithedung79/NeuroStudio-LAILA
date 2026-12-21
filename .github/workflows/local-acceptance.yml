@@ -1,0 +1,112 @@
+name: Local acceptance kits
+
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - 'scripts/build_windows_gpu_test.py'
+      - 'packaging/uv.json'
+      - 'packaging/windows-gpu-test/**'
+      - 'packaging/linux-gpu-test/runtime.json'
+      - 'packaging/local-acceptance/**'
+      - 'scripts/build_local_acceptance.py'
+      - 'tests/test_local_acceptance.py'
+      - 'tests/ops/local_acceptance_bundle.py'
+      - '.github/workflows/local-acceptance.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: Windows
+          - os: ubuntu-22.04
+            platform: Ubuntu
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 007e718af87ad080f4b55ed0eebae0455b066797
+          path: work/local-previous
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.7.8'
+          python-version: '3.12'
+      - run: uv sync --extra engine --extra dev --locked
+      - run: uv run --no-sync pytest -q tests/test_local_acceptance.py
+      - run: uv build --wheel
+      - name: Build real Client profiles and generic legacy-upgrade bridge with pinned hashes
+        run: uv run --no-sync python scripts/build_local_acceptance.py --previous-source work/local-previous --wheel dist/neurostudio-0.0.1b1-py3-none-any.whl
+      - name: Extract exact kit for artifact delivery
+        shell: bash
+        run: |
+          uv run --no-sync python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          bundles = list(Path('dist/local-acceptance').glob('*.zip'))
+          assert len(bundles) == 1
+          with ZipFile(bundles[0]) as archive:
+              archive.extractall('dist/local-kit-delivery')
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: LAILA-Local-Acceptance-${{ matrix.platform }}-x64
+          path: dist/local-kit-delivery/LAILA-Local-Acceptance/
+          include-hidden-files: true
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+  verify:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: Windows
+          - os: ubuntu-22.04
+            platform: Ubuntu
+          - os: ubuntu-24.04
+            platform: Ubuntu
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: LAILA-Local-Acceptance-${{ matrix.platform }}-x64
+          path: work/Bộ nghiệm thu ! & (máy mới)
+      - name: Run delivered BAT or SH, verify all cases and automatic cleanup
+        shell: bash
+        run: python tests/ops/local_acceptance_bundle.py 'work/Bộ nghiệm thu ! & (máy mới)'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: Local-acceptance-CI-reports-${{ matrix.os }}
+          path: work/**/Reports/**
+          include-hidden-files: true
+          retention-days: 30
+          if-no-files-found: warn

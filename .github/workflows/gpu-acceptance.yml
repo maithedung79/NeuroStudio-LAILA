@@ -1,0 +1,87 @@
+name: Operator GPU acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: 'Audited full commit SHA already merged into main'
+        required: true
+        type: string
+      profile:
+        description: 'One runtime for this node'
+        required: true
+        type: choice
+        options: [cuda, cuda-legacy, rocm, xpu]
+      device:
+        description: 'One CDI selector installed by the operator (never all)'
+        required: true
+        type: string
+      memory_mib:
+        description: 'Acceptance budget in MiB (256..16384)'
+        required: true
+        default: '1024'
+        type: string
+      confirm:
+        description: 'Type DEDICATED_TRUSTED_GPU_HOST after reviewing the source'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: operator-gpu-acceptance
+  cancel-in-progress: false
+jobs:
+  acceptance:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, x64, neurostudio-gpu]
+    environment: gpu-acceptance
+    timeout-minutes: 60
+    env:
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      GPU_PROFILE: ${{ inputs.profile }}
+      GPU_DEVICE: ${{ inputs.device }}
+      GPU_MEMORY: ${{ inputs.memory_mib }}
+      CONFIRM: ${{ inputs.confirm }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Refuse unreviewed or unmerged code before using Docker
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$CONFIRM" == DEDICATED_TRUSTED_GPU_HOST ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$GPU_MEMORY" =~ ^[0-9]+$ ]]
+          git merge-base --is-ancestor "$SOURCE_SHA" origin/main
+          git checkout --detach "$SOURCE_SHA"
+          test -z "$(git status --porcelain)"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.7.8'
+          python-version: '3.12'
+      - name: Install host broker/test dependencies (no host Torch)
+        run: uv sync --locked --extra engine --extra dev --extra gpu-broker
+      - name: Build the one selected worker runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv run --no-sync --with pip==25.1.1 python packaging/worker/build.py "$GPU_PROFILE"
+      - name: Real GPU acceptance, strict limits and no skipped cases
+        shell: bash
+        run: |
+          set -euo pipefail
+          backend="$GPU_PROFILE"
+          if [[ "$backend" == cuda-legacy ]]; then backend=cuda; fi
+          uv run --no-sync python tests/ops/gpu_acceptance.py \
+            --commit "$SOURCE_SHA" --image "neurostudio-worker:torch-$GPU_PROFILE" \
+            --backend "$backend" --gpu-device "$GPU_DEVICE" --memory-mib "$GPU_MEMORY" \
+            --dedicated-host --report-dir "work/gpu-report-${{ github.run_id }}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: gpu-acceptance-${{ inputs.profile }}
+          path: work/gpu-report-${{ github.run_id }}
+          retention-days: 7
+          if-no-files-found: warn

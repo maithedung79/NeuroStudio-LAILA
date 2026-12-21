@@ -76,7 +76,7 @@ export function formatWorkspaceError(error: unknown): string {
   const e = asErrorLike(error);
   if (e.code === 'WORKER_UNAVAILABLE') return workerErrorMessage();
   if (e.code === 'STORAGE_LIMIT') return storageErrorMessage();
-  if (e.code === 'CPU_QUOTA_EXCEEDED') return computeQuotaMessage(getLanguage() === 'en', e.payload?.reset_at);
+  if (e.code === 'CPU_QUOTA_EXCEEDED'||e.code==='GPU_QUOTA_EXCEEDED') return computeQuotaMessage(getLanguage() === 'en', e.payload?.reset_at,e.code.startsWith('GPU')?'GPU':'CPU');
   if (e.code === 'JOB_LIMIT_REACHED') {
     return langTxt(
       e.message || '',

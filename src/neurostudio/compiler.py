@@ -15,6 +15,8 @@ def compile_project(project, destination):
     dest=Path(destination);dest.mkdir(parents=True,exist_ok=True)
     spec=resolve(project);atomic_json(dest/"config.json",spec)
     shutil.copy2(portable.__file__,dest/"runtime.py")
+    from .engine import accelerators
+    shutil.copy2(accelerators.__file__,dest/'accelerators.py')
     from .engine import objectives
     shutil.copy2(objectives.__file__,dest/'objectives.py')
     from .engine import layers

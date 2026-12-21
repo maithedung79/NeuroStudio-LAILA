@@ -29,7 +29,7 @@ class TaskTraining(MetricSettings):
     weight_decay:float=Field(default=.0001,ge=0,le=1)
     optimizer:Literal['AdamW','Adam','SGD']='AdamW'
     momentum:float=Field(default=.9,ge=0,lt=1)
-    device:str=Field(default='auto',pattern=r'^(auto|cpu|cuda:[0-9]+)$')
+    device:str=Field(default='auto',pattern=r'^(auto|cpu|mps|(?:cuda|rocm|xpu):[0-9]+)$')
     memory_fraction:float=Field(default=.2,ge=.05,le=.9)
     image_size:int=Field(default=128,ge=32,le=512)
     max_length:int=Field(default=64,ge=8,le=256)

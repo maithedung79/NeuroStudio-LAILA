@@ -31,17 +31,17 @@ export function formatResetTime(resetAt: number | null | undefined, en: boolean)
   return new Date(resetAt * 1000).toLocaleString(en ? 'en-US' : 'vi-VN');
 }
 
-export function computeQuotaMessage(en: boolean, resetAt?: number | null): string {
+export function computeQuotaMessage(en: boolean, resetAt?: number | null, resource='CPU'): string {
   const when = formatResetTime(resetAt, en);
   if (en) {
     return (
-      'CPU compute quota reached for this cycle' +
+      resource+' compute quota reached for this cycle' +
       (when ? ` (resets at ${when})` : '') +
       '. You can still view or save projects, free storage, and download existing results.'
     );
   }
   return (
-    'Tài khoản đã hết hạn mức thời gian CPU trong chu kỳ' +
+    'Tài khoản đã hết hạn mức thời gian '+resource+' trong chu kỳ' +
     (when ? ` (hồi lúc ${when})` : '') +
     '. Bạn vẫn có thể xem, lưu dự án, dọn dữ liệu và tải kết quả cũ.'
   );
