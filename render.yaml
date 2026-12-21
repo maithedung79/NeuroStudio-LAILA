@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: laila-cpu-demo
+    runtime: docker
+    plan: free
+    branch: main
+    dockerfilePath: ./packaging/public-demo/Dockerfile
+    dockerContext: .
+    autoDeployTrigger: off

@@ -71,6 +71,10 @@ Neuros_Studio_LAILA_Source_and_Preview.pdf
 !/.github/workflows/windows-gpu-test.yml
 !/.github/workflows/linux-gpu-test.yml
 !/packaging/local-acceptance/
+!/packaging/public-demo/
+!/railway.json
+!/render.yaml
+!/.github/workflows/public-cpu-demo.yml
 !/.github/workflows/local-acceptance.yml
 
 !/start-local.sh

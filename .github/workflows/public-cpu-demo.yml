@@ -1,0 +1,54 @@
+name: Public CPU demo
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'packaging/public-demo/**'
+      - 'tests/test_public_demo_start.py'
+      - 'render.yaml'
+      - 'railway.json'
+      - '.github/workflows/public-cpu-demo.yml'
+permissions:
+  contents: read
+jobs:
+  limited-container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Build deployable image
+        run: docker build -f packaging/public-demo/Dockerfile -t laila-public-demo:cpu .
+      - name: Start non-root CPU demo at 512 MiB and 0.1 CPU
+        run: >-
+          docker run -d --name laila-public-demo-check
+          --memory=512m --memory-swap=512m --cpus=0.1 --pids-limit=128
+          --read-only --cap-drop=ALL --security-opt=no-new-privileges
+          --tmpfs /tmp:rw,nosuid,nodev,size=64m
+          --tmpfs /app/data:rw,nosuid,nodev,uid=1000,gid=1000,size=128m
+          -e RAILWAY_PUBLIC_DOMAIN=laila-demo.example.org
+          -p 127.0.0.1:18808:8080 laila-public-demo:cpu
+      - name: Test actual HTTP, accounts, Iris, prediction and CSV
+        run: |
+          python3 -m venv work/demo-client
+          work/demo-client/bin/pip install httpx==0.28.1
+          work/demo-client/bin/python packaging/public-demo/smoke.py --origin https://laila-demo.example.org --target http://127.0.0.1:18808 --report work/demo-report.json
+      - name: Verify actual cgroup limits and collect peak memory
+        run: |
+          docker exec laila-public-demo-check python -c 'from pathlib import Path; p=Path("/sys/fs/cgroup"); m=int((p/"memory.max").read_text()); c,t=map(int,(p/"cpu.max").read_text().split()); assert m==512*1024**2 and 0<c<=t/10 and (p/"memory.swap.max").read_text().strip()=="0"; print("memory.max",m,"memory.peak",(p/"memory.peak").read_text().strip(),"cpu.max",c,t)' | tee work/demo-cgroup.txt
+          test "$(docker inspect --format '{{.State.OOMKilled}}' laila-public-demo-check)" = false
+      - name: Collect service log
+        if: always()
+        run: |
+          mkdir -p work
+          docker logs laila-public-demo-check > work/demo-service.log 2>&1 || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: public-cpu-demo-report
+          path: |
+            work/demo-report.json
+            work/demo-cgroup.txt
+            work/demo-service.log
+      - name: Remove only test container
+        if: always()
+        run: docker rm -f laila-public-demo-check || true
