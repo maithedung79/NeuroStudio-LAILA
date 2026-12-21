@@ -115,8 +115,10 @@ def maintenance(installation, action, options, outside, *, shell=False):
     if shell:
         if os.name == "nt":
             script = outside / "maintenance smoke.ps1"
+
             def literal(value):
                 return "'" + value.replace("'", "''") + "'"
+
             script.write_text(
                 "& "
                 + " ".join(literal(value) for value in command)
@@ -178,6 +180,18 @@ def exercise(bundle, tmp):
     outside = tmp / "Ngoài thư mục bản cài"
     outside.mkdir()
     with running(trusted_python, source, trusted) as api:
+        status = api.get("system/status").json()
+        assert status["installation_profile"] == manifest["profile"]
+        assert status["local_active_jobs"] == 0
+        assert status["engine_profile"] is None
+        # Change only the workspace's engine-selection metadata. This is not a
+        # claim that a second CPU/PyTorch engine has been installed.
+        engine_file = source / "engine.json"
+        engine_file.write_text('{"profile":"cpu"}', encoding="utf-8")
+        switched = api.get("system/status").json()
+        assert switched["engine_profile"] == "cpu"
+        assert switched["installation_profile"] == manifest["profile"]
+        engine_file.unlink()
         csv = "x,y,target\n" + "".join(f"{i},{i % 7},{i % 2}\n" for i in range(120))
         response = api.post(
             "datasets/import", files={"file": ("sample.csv", csv.encode(), "text/csv")}
@@ -253,6 +267,10 @@ def exercise(bundle, tmp):
         assert checked["stage"] == "ready"
         assert checked["source_changed_since_snapshot"] is False
     with running(new_python, copied, installation) as api:
+        assert (
+            api.get("system/status").json()["installation_profile"]
+            == manifest["profile"]
+        )
         assert len(api.get("projects/" + project["id"] + "/versions").json()) == 2
         assert api.get("learning").is_success
         for expected in runs:
@@ -295,6 +313,7 @@ def exercise(bundle, tmp):
                 old_workspace_preserved=True,
                 rollback_and_reopen=True,
                 maintenance_cli_outside_checkout=True,
+                package_profile_independent_of_engine=True,
                 learning_recorded=bool(learning),
             ),
             ensure_ascii=False,

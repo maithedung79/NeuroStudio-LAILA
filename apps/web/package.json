@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "check:no-any": "node scripts/check-no-any.mjs",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node --experimental-strip-types scripts/build-upgrade-guide.mjs",
     "test": "node scripts/check-no-any.mjs && node src/auth/test.mjs"
   },
   "dependencies": {

@@ -398,6 +398,11 @@ class Workspace:
             (self.owner_id,),
         ).fetchone()[0]
 
+    def active_job_count(self):
+        """Count every nonterminal job in this workspace/owner, without pagination."""
+        with self.connect() as db:
+            return self._active_count(db)
+
     def queue_usage(self):
         if self.owner_id is None:
             return None

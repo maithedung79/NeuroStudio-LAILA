@@ -80,7 +80,7 @@ Bạn có thể chạy nhiều workspace độc lập bằng cách trỏ `--data
   python -m neurostudio.maintenance restore --archive backup.zip --destination "D:\KhoiPhuc_Moi" --sha256 <SHA256>
   ```
 - **Mở kho vừa khôi phục trên giao diện**. Trong **Máy & cài đặt → Khôi phục từ tệp**, chọn ZIP sao lưu toàn kho, nhập SHA-256 đã lưu và tên thư mục mới. Chọn **Kiểm tra ZIP**, đối chiếu đường dẫn rồi **Xác nhận khôi phục**. Khi hoàn tất, dừng ứng dụng và chạy lại lệnh ở Cách B với đường dẫn mới hiện trên màn hình. Trên Linux dùng `bash start-local.sh --data-dir "/đường/dẫn/kho mới"` hoặc `bash "Start Local.sh" --data-dir "/đường/dẫn/kho mới"` nếu dùng gói ngoại tuyến. Đối chiếu hai lượt chạy và nhãn CSV trong kho mới trước khi tiếp tục.
-- **Nâng cấp phiên bản:** Tạo backup → dừng hẳn launcher đang chạy (tránh lỗi `WORKSPACE_BUSY`) → cập nhật mã nguồn / gói cài đặt → khởi động lại với cùng `--data-dir`. Toàn bộ dự án, dataset và lịch sử chạy được giữ nguyên.
+- **Nâng cấp phiên bản:** Lưu nháp → đợi tác vụ → dừng launcher/worker → xác minh nguồn gói → tạo ZIP + SHA-256 → cài bản mới cạnh bản cũ → khôi phục vào **kho sao chép mới**. Chỉ dùng bản mới mở kho sao chép. Quay lui bằng **ứng dụng cũ + kho cũ**, không đưa kho đã nâng schema vào bản cũ. Xem [lệnh cài cạnh](SIDE_BY_SIDE_UPGRADE.md). Ở **Máy & cài đặt → Nâng cấp ứng dụng an toàn**, lưu hướng dẫn ngoại tuyến trước khi tắt app; ZIP mới cũng kèm văn bản song ngữ trong README.txt. Biên nhận chỉ dùng đối chiếu các trường, không thay thế xác minh chữ ký bằng công cụ tin cậy.
 - **Đối chiếu Build ID khi nâng cấp / quay lại bản cũ:** Cùng một số phiên bản (`0.0.1b1`), mỗi bản dựng khác nhau ở mã Python hoặc giao diện web đều có **Build ID** riêng (`<version>+<content_sha256[:12]>`). Xem và sao chép trực tiếp tại trang **Về LAILA** (*About LAILA*), trong `GET /api/v1/system/status` (`build.build_id`), tệp chẩn đoán `neurostudio-diagnostics.json`, hoặc trường `build` của `OFFLINE_MANIFEST.json`.
 
 ---
@@ -113,4 +113,4 @@ Bạn có thể chạy nhiều workspace độc lập bằng cách trỏ `--data
 
 Chọn tên ZIP mới, trong thư mục có quyền ghi. Bộ tạo gói giữ nguyên thư mục trống có sẵn, từ chối thư mục chứa dữ liệu, liên kết và ZIP trùng tên. Trên Linux, tạo gói ở ổ hỗ trợ hard link (ví dụ ext4) rồi sao chép ZIP hoàn chỉnh sang USB nếu cần.
 
-Mỗi lần nâng cấp, sao lưu kho, giải nén toàn bộ ZIP vào thư mục **mới** rồi trỏ `--data-dir` đến kho đã chọn. Nếu báo `OFFLINE_UPGRADE`, giữ nguyên bản cũ để quay lui. Không giải nén chồng lên thư mục chứa `.venv` hoặc dùng lại dấu `offline-ready` của bản khác.
+Mỗi lần nâng cấp, sao lưu kho và SHA-256, giải nén toàn bộ ZIP vào thư mục **mới**, khôi phục backup sang **kho sao chép mới** rồi trỏ `--data-dir` của bản mới đến kho sao chép. Nếu báo `OFFLINE_UPGRADE`, giữ nguyên bản cũ và kho cũ để quay lui. Không giải nén chồng lên thư mục chứa `.venv` hoặc dùng lại dấu `offline-ready` của bản khác. Công việc mới ở bản sao không tự đồng bộ về kho cũ.

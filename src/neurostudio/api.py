@@ -27,6 +27,7 @@ from .auth.permissions import (
 )
 from . import __version__
 from .build_info import get_build_info
+from .installation import get_installation_profile
 from .core.schema import Project, effective_input_mode
 from .core.templates import template
 from .core.registry import REGISTRY
@@ -319,6 +320,8 @@ def create_app(
                 engine_torch=False, engine_nlp=False, data_directory=None, engine_python=None,
                 worker_mode="docker-cpu", worker_service=bool(supervisor.worker_socket),
                 queue=store.queue_usage(),
+                local_active_jobs=None if accounts else store.active_job_count(),
+                installation_profile=None if accounts else get_installation_profile(),
                 queue_position=supervisor.queue_position(store.owner_id),
                 compute=store.compute_usage(),
                 active_job=active,
@@ -350,6 +353,8 @@ def create_app(
         profile = read_json(store.root/'engine.json',{}).get('profile')
         return dict(version=__version__,build=get_build_info(),progress=progress,torch_version=torch_version,engine_profile=profile,engine_ready=engine_ready,engine_torch=engine_torch,engine_nlp=engine_nlp,engine_peft=engine_peft,data_directory=None if accounts else str(store.root),engine_python=None if accounts else supervisor.engine_python,
                     worker_mode="process",worker_service=False,queue=store.queue_usage(),
+                    local_active_jobs=None if accounts else store.active_job_count(),
+                    installation_profile=None if accounts else get_installation_profile(),
                     queue_position=supervisor.queue_position(store.owner_id),compute=store.compute_usage(),
                     active_job=active,disk_free_gb=round(shutil.disk_usage(store.root).free/1024**3,2),setup={'state':'IDLE'} if accounts else read_json(store.root/'setup.json',{'state':'IDLE'}))
     @maintenance.post('/api/v1/system/offline-bundle')
